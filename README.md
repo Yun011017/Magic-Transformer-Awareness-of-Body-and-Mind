@@ -80,8 +80,3 @@ docs/          實驗紀錄、報告與圖片
 - [Seeed Studio：Grove GSR Sensor](https://wiki.seeedstudio.com/Grove-GSR_Sensor/)
 - [TI LM358](https://www.ti.com/product/LM358)・[TI LM393](https://www.ti.com/product/LM393)
 - [Espressif：ESP32-S3 ADC](https://docs.espressif.com/projects/esp-idf/en/stable/esp32s3/api-reference/peripherals/adc/index.html)
-
-## 成員
-
-- 林芸萱：生理感測、訊號濾波與放大
-- 馮妍禎：互動回饋、比較器與驅動電路、外觀設計
