@@ -1,0 +1,265 @@
+// =====================================================================
+//  魔法變身器 Magic Transformer — ESP32-S3 主程式
+//  115-1 類比電子學實務 第一組
+//
+//  功能：
+//    1. 讀取 PPG_ADC（GPIO4）、GSR_ADC（GPIO5）與 LM393 數位脈衝（GPIO6）
+//    2. 由比較器脈衝計算 BPM；建立 GSR 個人基準並分級（平穩／有變化／變化明顯）
+//    3. Wi-Fi + WebSocket（/ws）每 40 ms 傳送一筆 JSON 給網頁
+//    4. 從 LittleFS 提供網頁（data/ 資料夾，含 three.js 與 3D 寵物）
+//    5. Serial 輸出 Serial Plotter 格式（STEP 10-1 驗證用，網頁 USB 模式也能讀）
+//    6. 預留 WS2812B／震動馬達／喇叭回饋（config.h 開關，預設關閉）
+//
+//  需要的函式庫（Arduino IDE → 程式庫管理員）：
+//    - ESP Async WebServer（作者 ESP32Async）
+//    - Async TCP（作者 ESP32Async）
+//    - Adafruit NeoPixel（只有 ENABLE_WS2812 = 1 時需要）
+//  開發板：ESP32S3 Dev Module（Arduino-ESP32 3.x）
+//    Partition Scheme：Default 4MB with spiffs（LittleFS 會使用這個分割區）
+//    USB CDC On Boot：Enabled（Super Mini 用 USB 看 Serial 需要開）
+// =====================================================================
+
+#include <Arduino.h>
+#include <WiFi.h>
+#include <ESPmDNS.h>
+#include <LittleFS.h>
+#include <AsyncTCP.h>
+#include <ESPAsyncWebServer.h>
+#include "config.h"
+
+#if ENABLE_WS2812
+#include <Adafruit_NeoPixel.h>
+Adafruit_NeoPixel pixels(WS2812_COUNT, PIN_WS2812, NEO_GRB + NEO_KHZ800);
+#endif
+
+AsyncWebServer server(80);
+AsyncWebSocket ws("/ws");
+
+// ---------- 心跳偵測（中斷） ----------
+volatile uint32_t beatTimes[2] = {0, 0};  // [0] 最新一次、[1] 前一次
+volatile uint32_t beatCount = 0;
+
+void IRAM_ATTR onPulseRise() {
+  uint32_t now = millis();
+  if (now - beatTimes[0] < BEAT_REFRACTORY_MS) return;
+  beatTimes[1] = beatTimes[0];
+  beatTimes[0] = now;
+  beatCount++;
+}
+
+// ---------- 狀態 ----------
+float ppgMv = 0, gsrV = 0, gsrSmooth = -1;
+int pulseLevel = 0;
+float bpm = 0;
+uint32_t intervals[BPM_AVG_COUNT] = {0};
+uint8_t intervalIdx = 0, intervalN = 0;
+uint32_t lastBeatSeen = 0;
+
+float gsrBaseline = -1;
+bool collecting = false;
+uint32_t baselineStart = 0;
+double baselineSum = 0;
+uint32_t baselineN = 0;
+
+uint32_t lastSample = 0, lastSend = 0, lastClean = 0;
+uint32_t motorOffAt = 0;
+
+// ---------- 小工具 ----------
+float median(uint32_t* a, uint8_t n) {
+  uint32_t b[BPM_AVG_COUNT];
+  memcpy(b, a, n * sizeof(uint32_t));
+  for (uint8_t i = 1; i < n; i++)
+    for (uint8_t j = i; j > 0 && b[j - 1] > b[j]; j--) { uint32_t t = b[j]; b[j] = b[j - 1]; b[j - 1] = t; }
+  return b[n / 2];
+}
+
+int gsrLevel() {
+  if (gsrBaseline < 0) return 0;
+  float base = max(gsrBaseline, GSR_FLOOR_V);
+  float d = fabs(gsrSmooth - gsrBaseline) / base;
+  if (d >= GSR_LEVEL2) return 2;
+  if (d >= GSR_LEVEL1) return 1;
+  return 0;
+}
+
+void startBaseline() {
+  collecting = true;
+  baselineStart = millis();
+  baselineSum = 0;
+  baselineN = 0;
+  Serial.println("# baseline start");
+}
+
+// ---------- 回饋（STEP 11～13，預設關閉） ----------
+void feedbackBeat() {
+#if ENABLE_MOTOR
+  digitalWrite(PIN_MOTOR, HIGH);
+  motorOffAt = millis() + 120;   // 每次心跳震動 120 ms（非阻塞）
+#endif
+#if ENABLE_SPEAKER
+  static const int tones[3] = {523, 659, 784};   // C5 / E5 / G5，依 GSR 分級
+  tone(PIN_SPEAKER, tones[gsrLevel()], 60);
+#endif
+}
+
+void feedbackUpdate() {
+#if ENABLE_MOTOR
+  if (motorOffAt && millis() > motorOffAt) { digitalWrite(PIN_MOTOR, LOW); motorOffAt = 0; }
+#endif
+#if ENABLE_WS2812
+  // 顏色依 GSR 分級：青綠 → 粉紅 → 紫；亮度在心跳後衰減
+  static const uint8_t colors[3][3] = {{40, 220, 200}, {255, 110, 190}, {170, 110, 255}};
+  uint32_t since = millis() - beatTimes[0];
+  float glow = since < 400 ? 1.0f - since / 400.0f : 0.0f;
+  float k = 0.15f + 0.85f * glow;
+  const uint8_t* c = colors[gsrLevel()];
+  for (int i = 0; i < WS2812_COUNT; i++) pixels.setPixelColor(i, pixels.Color(c[0] * k, c[1] * k, c[2] * k));
+  pixels.show();
+#endif
+}
+
+// ---------- WebSocket ----------
+void onWsEvent(AsyncWebSocket* server, AsyncWebSocketClient* client, AwsEventType type,
+               void* arg, uint8_t* data, size_t len) {
+  if (type == WS_EVT_CONNECT) {
+    Serial.printf("# ws client %u connected\n", client->id());
+  } else if (type == WS_EVT_DISCONNECT) {
+    Serial.printf("# ws client %u disconnected\n", client->id());
+  } else if (type == WS_EVT_DATA) {
+    AwsFrameInfo* info = (AwsFrameInfo*)arg;
+    if (info->final && info->index == 0 && info->len == len && info->opcode == WS_TEXT) {
+      String msg((const char*)data, len);
+      if (msg.indexOf("baseline") >= 0) startBaseline();   // 網頁送來 {"cmd":"baseline"}
+    }
+  }
+}
+
+void setupWifi() {
+#if USE_STA_MODE
+  WiFi.mode(WIFI_STA);
+  WiFi.begin(STA_SSID, STA_PASSWORD);
+  Serial.printf("# connecting to %s", STA_SSID);
+  uint32_t t0 = millis();
+  while (WiFi.status() != WL_CONNECTED && millis() - t0 < 15000) { delay(300); Serial.print("."); }
+  Serial.println();
+  if (WiFi.status() == WL_CONNECTED) {
+    Serial.printf("# open http://%s  (或 http://%s.local)\n", WiFi.localIP().toString().c_str(), MDNS_NAME);
+    MDNS.begin(MDNS_NAME);
+    return;
+  }
+  Serial.println("# STA failed, fallback to AP");
+#endif
+  WiFi.mode(WIFI_AP);
+  WiFi.softAP(AP_SSID, AP_PASSWORD);
+  Serial.printf("# AP \"%s\" ready, open http://%s\n", AP_SSID, WiFi.softAPIP().toString().c_str());
+}
+
+void setupServer() {
+  if (!LittleFS.begin(true)) {
+    Serial.println("# LittleFS mount failed — 請先上傳 data/ 資料夾");
+  }
+  ws.onEvent(onWsEvent);
+  server.addHandler(&ws);
+  // 有 .gz 檔時會自動送壓縮版（three.js 壓縮後約 170 KB）
+  server.serveStatic("/", LittleFS, "/").setDefaultFile("index.html").setCacheControl("max-age=600");
+  server.on("/api/status", HTTP_GET, [](AsyncWebServerRequest* req) {
+    char buf[160];
+    snprintf(buf, sizeof(buf), "{\"bpm\":%.1f,\"gsr\":%.3f,\"baseline\":%.3f,\"level\":%d,\"clients\":%u}",
+             bpm, gsrSmooth, gsrBaseline, gsrLevel(), ws.count());
+    req->send(200, "application/json", buf);
+  });
+  server.onNotFound([](AsyncWebServerRequest* req) { req->send(404, "text/plain", "Not found"); });
+  server.begin();
+}
+
+// ---------- setup / loop ----------
+void setup() {
+  Serial.begin(115200);
+  delay(300);
+  Serial.println("# Magic Transformer boot");
+
+  analogReadResolution(12);
+  analogSetPinAttenuation(PIN_PPG_ADC, ADC_11db);
+  analogSetPinAttenuation(PIN_GSR_ADC, ADC_11db);
+  pinMode(PIN_PULSE, INPUT);
+  attachInterrupt(digitalPinToInterrupt(PIN_PULSE), onPulseRise, RISING);
+
+#if ENABLE_MOTOR
+  pinMode(PIN_MOTOR, OUTPUT);
+  digitalWrite(PIN_MOTOR, LOW);
+#endif
+#if ENABLE_WS2812
+  pixels.begin();
+  pixels.setBrightness(80);
+  pixels.clear();
+  pixels.show();
+#endif
+
+  setupWifi();
+  setupServer();
+}
+
+void loop() {
+  uint32_t now = millis();
+
+  // --- 50 Hz 取樣 ---
+  if (now - lastSample >= SAMPLE_INTERVAL_MS) {
+    lastSample = now;
+    ppgMv = analogReadMilliVolts(PIN_PPG_ADC);
+    float gsrAdcMv = analogReadMilliVolts(PIN_GSR_ADC);
+    gsrV = gsrAdcMv / 1000.0f * GSR_DIVIDER;               // 還原 GSR_OUT 電壓
+    gsrSmooth = gsrSmooth < 0 ? gsrV : gsrSmooth * 0.9f + gsrV * 0.1f;
+    pulseLevel = digitalRead(PIN_PULSE);
+
+    // 新的心跳 → 更新 BPM
+    noInterrupts();
+    uint32_t b0 = beatTimes[0], b1 = beatTimes[1];
+    interrupts();
+    if (b0 != lastBeatSeen) {
+      if (b1 && lastBeatSeen) {
+        intervals[intervalIdx] = b0 - b1;
+        intervalIdx = (intervalIdx + 1) % BPM_AVG_COUNT;
+        if (intervalN < BPM_AVG_COUNT) intervalN++;
+        if (intervalN >= 2) bpm = 60000.0f / median(intervals, intervalN);
+      }
+      lastBeatSeen = b0;
+      feedbackBeat();
+    }
+    if (b0 && now - b0 > BEAT_TIMEOUT_MS) { bpm = 0; intervalN = 0; }
+
+    // 基準
+    if (collecting) {
+      baselineSum += gsrSmooth;
+      baselineN++;
+      if (now - baselineStart >= GSR_BASELINE_MS) {
+        gsrBaseline = baselineSum / max<uint32_t>(1, baselineN);
+        collecting = false;
+        Serial.printf("# baseline GSR = %.3f V\n", gsrBaseline);
+      }
+    }
+
+#if SERIAL_PLOTTER
+    // 與 STEP 10 測試程式相同的格式，可直接用 Serial Plotter 看
+    Serial.printf("PPG:%.1f\tGSR:%.1f\tPULSE:%d\tBPM:%.1f\n", ppgMv, gsrAdcMv, pulseLevel * 1000, bpm);
+#endif
+  }
+
+  // --- 25 Hz 傳給網頁 ---
+  if (now - lastSend >= WS_INTERVAL_MS) {
+    lastSend = now;
+    if (ws.count() > 0 && ws.availableForWriteAll()) {
+      char buf[160];
+      snprintf(buf, sizeof(buf),
+               "{\"t\":%lu,\"ppg\":%.1f,\"gsr\":%.4f,\"pulse\":%d,\"bpm\":%.1f,\"beats\":%lu,\"level\":%d}",
+               (unsigned long)now, ppgMv, gsrV, pulseLevel, bpm, (unsigned long)beatCount, gsrLevel());
+      ws.textAll(buf);
+    }
+  }
+
+  if (now - lastClean >= 1000) {
+    lastClean = now;
+    ws.cleanupClients();
+  }
+
+  feedbackUpdate();
+}

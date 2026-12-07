@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>魔法變身器｜身體與心靈的覺察</title>
+  <link rel="stylesheet" href="style.css">
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "./vendor/three.module.min.js",
+        "three/addons/": "./vendor/addons/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="logo">✦</span>
+      <div>
+        <h1>魔法變身器</h1>
+        <p>Awareness of Body and Mind</p>
+      </div>
+    </div>
+
+    <div class="source">
+      <label for="sourceSelect">訊號來源</label>
+      <select id="sourceSelect">
+        <option value="sim">模擬訊號（不需硬體）</option>
+        <option value="ws">ESP32 Wi-Fi（WebSocket）</option>
+        <option value="serial">ESP32 USB（Web Serial）</option>
+      </select>
+      <input id="wsHost" type="text" placeholder="192.168.4.1" title="ESP32 的 IP 位址">
+      <button id="connectBtn" class="btn">連線</button>
+      <span id="connStatus" class="status off">未連線</span>
+    </div>
+  </header>
+
+  <nav class="phases" id="phases">
+    <button data-phase="baseline" class="phase active"><b>1</b> 建立基準<small>Baseline</small></button>
+    <button data-phase="perception" class="phase"><b>2</b> 即時感知<small>Perception</small></button>
+    <button data-phase="exploration" class="phase"><b>3</b> 情境探索<small>Exploration</small></button>
+    <button data-phase="reflection" class="phase"><b>4</b> 結果回顧<small>Reflection</small></button>
+  </nav>
+
+  <main class="layout">
+    <section class="stage card">
+      <div id="petCanvas" class="pet-canvas"></div>
+      <div class="bubble" id="petBubble">把手指放上感測區，我們來建立你的基準吧！</div>
+      <div class="stage-hud">
+        <div class="hud-item"><span>心率</span><strong id="hudBpm">--</strong><em>BPM</em></div>
+        <div class="hud-item"><span>GSR</span><strong id="hudGsr">--</strong><em>V</em></div>
+        <div class="hud-item"><span>變化程度</span><strong id="hudLevel">--</strong></div>
+      </div>
+    </section>
+
+    <section class="side">
+      <!-- Phase panels -->
+      <div class="card panel" data-panel="baseline">
+        <h2>1. 建立基準 Baseline</h2>
+        <p>保持放鬆、手指輕放在感測區約 10 秒，記錄此刻的脈搏與皮膚電作為「你的基準」。之後的變化都和這個基準比較。</p>
+        <div class="progress"><div id="baselineBar"></div></div>
+        <p class="muted" id="baselineInfo">尚未建立基準</p>
+        <button id="baselineBtn" class="btn primary">開始建立基準（10 秒）</button>
+      </div>
+
+      <div class="card panel hidden" data-panel="perception">
+        <h2>2. 即時感知 Perception</h2>
+        <p id="resonance" class="resonance">共鳴連結中…</p>
+        <ul class="stats">
+          <li><span>基準心率</span><b id="pBaseBpm">--</b></li>
+          <li><span>目前心率</span><b id="pBpm">--</b></li>
+          <li><span>基準 GSR</span><b id="pBaseGsr">--</b></li>
+          <li><span>GSR 相對基準</span><b id="pGsrDelta">--</b></li>
+        </ul>
+        <p class="muted">寶石跟著每一次脈搏閃爍；GSR 偏離基準越多，寵物與周圍環境的變化越明顯。</p>
+      </div>
+
+      <div class="card panel hidden" data-panel="exploration">
+        <h2>3. 情境探索 Exploration</h2>
+        <p>選一個情境，觀察 30 秒內身體訊號怎麼變化。</p>
+        <div class="scenarios" id="scenarios">
+          <button class="btn" data-scenario="breath">🌬️ 深呼吸</button>
+          <button class="btn" data-scenario="happy">🌈 想一件開心的事</button>
+          <button class="btn" data-scenario="math">🧮 心算挑戰</button>
+          <button class="btn" data-scenario="music">🎵 聽一段音樂</button>
+        </div>
+        <div class="progress"><div id="scenarioBar"></div></div>
+        <p class="muted" id="scenarioInfo">尚未開始</p>
+        <p class="prompt" id="scenarioPrompt"></p>
+      </div>
+
+      <div class="card panel hidden" data-panel="reflection">
+        <h2>4. 結果回顧 Reflection</h2>
+        <div id="summary" class="summary"><p class="muted">完成基準與情境探索後，這裡會整理本次的訊號變化。</p></div>
+        <canvas id="historyChart" class="chart tall"></canvas>
+        <button id="exportBtn" class="btn">下載本次紀錄（CSV）</button>
+      </div>
+
+      <div class="card">
+        <h3>PPG 脈搏波形 <small id="ppgMeta"></small></h3>
+        <canvas id="ppgChart" class="chart"></canvas>
+        <h3>GSR 皮膚電趨勢 <small>（近 60 秒，虛線為基準）</small></h3>
+        <canvas id="gsrChart" class="chart"></canvas>
+      </div>
+
+      <div class="card sim-panel" id="simPanel">
+        <h3>模擬訊號（對應 ADALM2000 設定）</h3>
+        <label>W1 頻率（PPG）<output id="w1Out">1.20 Hz ≈ 72 BPM</output>
+          <input id="w1Freq" type="range" min="0.6" max="2.5" step="0.05" value="1.2">
+        </label>
+        <div class="chips">
+          <button class="chip" data-w1="1">1 Hz / 60</button>
+          <button class="chip" data-w1="1.2">1.2 Hz / 72</button>
+          <button class="chip" data-w1="2">2 Hz / 120</button>
+        </div>
+        <label>W2 電壓（GSR）<output id="w2Out">0.50 V</output>
+          <input id="w2Volt" type="range" min="0" max="2.5" step="0.05" value="0.5">
+        </label>
+        <div class="chips">
+          <button class="chip" data-w2="0.5">0.5 V</button>
+          <button class="chip" data-w2="1">1 V</button>
+          <button class="chip" data-w2="2">2 V</button>
+        </div>
+        <label class="inline"><input id="simShape" type="checkbox"> 使用擬真 PPG 波形（預設為正弦波，同 ADALM2000）</label>
+        <label class="inline"><input id="simFinger" type="checkbox" checked> 手指放在感測區</label>
+      </div>
+    </section>
+  </main>
+
+  <footer class="foot">
+    本裝置呈現的是「生理訊號相對於個人基準的變化程度」，不用來判定情緒或診斷疾病。
+    ・ 115-1 類比電子學實務 第一組
+  </footer>
+
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>

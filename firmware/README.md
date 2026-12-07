@@ -1,0 +1,76 @@
+# ESP32-S3 韌體
+
+`magic_transformer/` 是 Arduino IDE 專案：讀取 PPG／GSR／心跳脈衝、計算 BPM 與 GSR 分級，並透過 Wi-Fi 提供網頁與 WebSocket 即時資料。
+
+> ⚠️ 這份程式還沒有在實際的 ESP32-S3 上編譯、燒錄過，第一次上傳時如果有編譯錯誤，把錯誤訊息貼回來就能修。
+
+## 1. 安裝（只需做一次）
+
+1. Arduino IDE 2.x → 開發板管理員 → 安裝 **esp32 by Espressif Systems**（3.x 版）
+2. 程式庫管理員 → 安裝：
+   - **ESP Async WebServer**（作者 ESP32Async）
+   - **Async TCP**（作者 ESP32Async）
+   - （之後要接 WS2812B 才需要）**Adafruit NeoPixel**
+3. 安裝 LittleFS 上傳外掛：[arduino-littlefs-upload](https://github.com/earlephilhower/arduino-littlefs-upload)
+   （下載 `.vsix` 放到 `~/.arduinoIDE/plugins/`，Windows 是 `C:\Users\<你>\.arduinoIDE\plugins\`，重開 IDE）
+
+## 2. 開發板設定
+
+| 選項 | 設定 |
+| --- | --- |
+| 開發板 | ESP32S3 Dev Module |
+| USB CDC On Boot | Enabled |
+| Flash Size | 4MB |
+| Partition Scheme | Default 4MB with spiffs (1.2MB APP/1.5MB SPIFFS) |
+
+## 3. 上傳
+
+1. 開啟 `firmware/magic_transformer/magic_transformer.ino`，按「上傳」
+2. 上傳網頁：`Ctrl + Shift + P` → **Upload LittleFS to Pico/ESP8266/ESP32**
+   （上傳前要關掉 Serial Monitor / Plotter）
+3. 開 Serial Monitor（115200），會看到 `# AP "MagicTransformer" ready, open http://192.168.4.1`
+
+## 4. 使用
+
+- **STEP 10-1**：開 Serial Plotter，會看到 `PPG`、`GSR`、`PULSE`、`BPM` 四條線（和報告中的測試程式格式相同）
+- **STEP 10-2**：手機／筆電連 Wi-Fi `MagicTransformer`（密碼 `12345678`），開 http://192.168.4.1
+- **STEP 10-3**：在網頁上建立基準，用 Scopy 改 W1／W2，看寵物變化
+
+想連到現有 Wi-Fi（例如手機熱點）：在 `config.h` 把 `USE_STA_MODE` 改成 `1` 並填入帳密，IP 會印在 Serial Monitor，也可以開 http://magic.local。連不上 15 秒後會自動改回熱點模式。
+
+## 5. 修改網頁後
+
+網頁原始檔在 repo 根目錄的 `web/`。改完後執行：
+
+```bash
+python tools/build_web_data.py
+```
+
+它會把 `web/` 複製到 `magic_transformer/data/` 並 gzip 壓縮，再重新上傳 LittleFS 即可。
+
+## 資料格式
+
+WebSocket `/ws` 每 40 ms 送一筆：
+
+```json
+{"t":123456,"ppg":422.5,"gsr":0.9821,"pulse":1,"bpm":72.1,"beats":57,"level":0}
+```
+
+| 欄位 | 意義 |
+| --- | --- |
+| `ppg` | PPG_ADC 電壓（mV） |
+| `gsr` | GSR_OUT 電壓（V，已乘回 ADC 分壓的 2 倍） |
+| `pulse` | LM393 輸出目前是 HIGH(1) / LOW(0) |
+| `bpm` | 韌體算的心率（最近 5 次心跳間隔的中位數），0 表示沒有偵測到 |
+| `beats` | 心跳累計次數（中斷計數，網頁用它判斷每一次心跳） |
+| `level` | GSR 相對基準的分級 0／1／2（基準由網頁送 `{"cmd":"baseline"}` 觸發） |
+
+另有 `GET /api/status` 回傳目前狀態（JSON）。
+
+## 回饋元件（STEP 11～13）
+
+`config.h` 裡的 `ENABLE_WS2812`、`ENABLE_MOTOR`、`ENABLE_SPEAKER` 預設為 0。接好並單獨測試過後改成 1：
+
+- WS2812B：顏色依 GSR 分級（青綠 → 粉紅 → 紫），每次心跳亮一下後衰減
+- 震動馬達：每次心跳震 120 ms
+- 喇叭：每次心跳發出短音，音高依 GSR 分級

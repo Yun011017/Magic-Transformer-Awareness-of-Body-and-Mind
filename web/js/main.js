@@ -1,0 +1,216 @@
+import { SimSource, WsSource, SerialSource } from './sources.js';
+import { SignalState, CONFIG, LEVEL_TEXT } from './signal.js';
+import { drawPpg, drawGsr, drawHistory } from './charts.js';
+import { Pet3D } from './pet3d.js';
+
+const $ = (id) => document.getElementById(id);
+
+const SCENARIOS = {
+  breath: { name: '深呼吸', prompts: ['慢慢吸氣 4 秒…', '停住 2 秒…', '慢慢吐氣 6 秒…'] },
+  happy: { name: '想開心的事', prompts: ['閉上眼睛，想一件最近讓你開心的事', '那時候你在哪裡？身邊有誰？', '感受一下現在身體的感覺'] },
+  math: { name: '心算挑戰', prompts: ['從 100 開始，每次減 7：100、93…', '繼續往下算，不要停！', '快到了，加油！'] },
+  music: { name: '聽音樂', prompts: ['播放一段你喜歡的音樂', '跟著節奏感受身體', '注意寶石顏色的變化'] },
+};
+const SCENARIO_MS = 30000;
+
+const state = new SignalState();
+const pet = new Pet3D($('petCanvas'));
+let source = null;
+let phase = 'baseline';
+let scenarioRun = null; // {key, start}
+const scenarioResults = {}; // key -> {bpm, gsrDelta}
+
+// ---------- 訊號來源 ----------
+function setStatus(kind, text) {
+  const el = $('connStatus');
+  el.className = 'status ' + kind;
+  el.textContent = text;
+}
+
+function onFrame(f) { state.push(f); }
+
+state.on('beat', () => pet.beat());
+
+async function connect() {
+  if (source) await source.stop();
+  const kind = $('sourceSelect').value;
+  $('simPanel').classList.toggle('hidden', kind !== 'sim');
+  if (kind === 'sim') {
+    source = new SimSource(onFrame, setStatus);
+    applySim();
+  } else if (kind === 'ws') {
+    const host = $('wsHost').value.trim() || '192.168.4.1';
+    localStorage.setItem('wsHost', host);
+    source = new WsSource(onFrame, setStatus, host);
+  } else {
+    source = new SerialSource(onFrame, setStatus);
+  }
+  source.start();
+}
+
+$('connectBtn').addEventListener('click', connect);
+$('sourceSelect').addEventListener('change', () => {
+  $('wsHost').classList.toggle('hidden', $('sourceSelect').value !== 'ws');
+});
+
+// 如果網頁是由 ESP32 提供（非 localhost / 檔案），預設使用 Wi-Fi 連到同一台主機
+const servedByEsp = location.protocol === 'http:' && !['localhost', '127.0.0.1', ''].includes(location.hostname);
+$('wsHost').value = servedByEsp ? location.host : (localStorage.getItem('wsHost') || '192.168.4.1');
+$('sourceSelect').value = servedByEsp ? 'ws' : 'sim';
+$('wsHost').classList.toggle('hidden', $('sourceSelect').value !== 'ws');
+
+// ---------- 模擬控制 ----------
+function applySim() {
+  if (!(source instanceof SimSource)) return;
+  source.freq = parseFloat($('w1Freq').value);
+  source.w2 = parseFloat($('w2Volt').value);
+  source.realistic = $('simShape').checked;
+  source.finger = $('simFinger').checked;
+  $('w1Out').textContent = `${source.freq.toFixed(2)} Hz ≈ ${Math.round(source.freq * 60)} BPM`;
+  $('w2Out').textContent = `${source.w2.toFixed(2)} V`;
+}
+for (const id of ['w1Freq', 'w2Volt', 'simShape', 'simFinger']) $(id).addEventListener('input', applySim);
+document.querySelectorAll('[data-w1]').forEach((b) => b.addEventListener('click', () => { $('w1Freq').value = b.dataset.w1; applySim(); }));
+document.querySelectorAll('[data-w2]').forEach((b) => b.addEventListener('click', () => { $('w2Volt').value = b.dataset.w2; applySim(); }));
+
+// ---------- 階段切換 ----------
+function setPhase(p) {
+  phase = p;
+  document.querySelectorAll('.phase').forEach((b) => b.classList.toggle('active', b.dataset.phase === p));
+  document.querySelectorAll('.panel').forEach((el) => el.classList.toggle('hidden', el.dataset.panel !== p));
+  if (p === 'reflection') renderSummary();
+}
+document.querySelectorAll('.phase').forEach((b) => b.addEventListener('click', () => setPhase(b.dataset.phase)));
+
+// ---------- 1. 建立基準 ----------
+$('baselineBtn').addEventListener('click', () => {
+  state.startBaseline();
+  source?.send?.({ cmd: 'baseline' });
+  $('baselineBtn').disabled = true;
+  $('baselineInfo').textContent = '記錄中，請保持放鬆…';
+});
+
+// ---------- 3. 情境探索 ----------
+document.querySelectorAll('[data-scenario]').forEach((b) => b.addEventListener('click', () => {
+  if (!state.baseline) { say('請先完成「建立基準」喔！'); setPhase('baseline'); return; }
+  scenarioRun = { key: b.dataset.scenario, start: performance.now(), bpm: [], gsr: [] };
+  state.scenario = scenarioRun.key;
+  document.querySelectorAll('[data-scenario]').forEach((x) => x.classList.toggle('active', x === b));
+}));
+
+function updateScenario() {
+  if (!scenarioRun) return;
+  const k = (performance.now() - scenarioRun.start) / SCENARIO_MS;
+  const sc = SCENARIOS[scenarioRun.key];
+  $('scenarioBar').style.width = `${Math.min(100, k * 100)}%`;
+  $('scenarioPrompt').textContent = sc.prompts[Math.min(sc.prompts.length - 1, Math.floor(k * sc.prompts.length))];
+  if (state.bpm) scenarioRun.bpm.push(state.bpm);
+  const d = state.gsrDelta();
+  if (d !== null) scenarioRun.gsr.push(d);
+  $('scenarioInfo').textContent = `「${sc.name}」進行中，剩 ${Math.max(0, Math.ceil((1 - k) * SCENARIO_MS / 1000))} 秒`;
+  if (k >= 1) {
+    const mean = (a) => (a.length ? a.reduce((s, x) => s + x, 0) / a.length : null);
+    const maxAbs = (a) => (a.length ? a.reduce((m, x) => (Math.abs(x) > Math.abs(m) ? x : m), 0) : null);
+    scenarioResults[scenarioRun.key] = { bpm: mean(scenarioRun.bpm), gsrMean: mean(scenarioRun.gsr), gsrPeak: maxAbs(scenarioRun.gsr) };
+    $('scenarioInfo').textContent = `「${sc.name}」完成！可以再試其他情境，或到「結果回顧」看看。`;
+    $('scenarioPrompt').textContent = '';
+    document.querySelectorAll('[data-scenario]').forEach((x) => x.classList.remove('active'));
+    scenarioRun = null;
+    state.scenario = null;
+  }
+}
+
+// ---------- 4. 結果回顧 ----------
+function fmtPct(x) { return x === null || x === undefined ? '--' : `${x >= 0 ? '+' : ''}${(x * 100).toFixed(0)}%`; }
+function fmtBpm(x) { return x ? x.toFixed(0) : '--'; }
+
+function renderSummary() {
+  const el = $('summary');
+  const b = state.baseline;
+  if (!b) { el.innerHTML = '<p class="muted">尚未建立基準。</p>'; drawHistory($('historyChart'), state.history, {}); return; }
+  const bpms = state.history.map((h) => h.bpm).filter(Boolean);
+  const rows = Object.entries(scenarioResults).map(([k, r]) => `
+    <tr><td>${SCENARIOS[k].name}</td><td>${fmtBpm(r.bpm)}${r.bpm && b.bpm ? `（${r.bpm - b.bpm >= 0 ? '+' : ''}${(r.bpm - b.bpm).toFixed(0)}）` : ''}</td>
+    <td>${fmtPct(r.gsrMean)}</td><td>${fmtPct(r.gsrPeak)}</td></tr>`).join('');
+  el.innerHTML = `
+    <ul class="stats">
+      <li><span>基準心率</span><b>${fmtBpm(b.bpm)} BPM</b></li>
+      <li><span>基準 GSR</span><b>${b.gsr.toFixed(2)} V</b></li>
+      <li><span>本次心率範圍</span><b>${bpms.length ? `${Math.min(...bpms).toFixed(0)}–${Math.max(...bpms).toFixed(0)}` : '--'}</b></li>
+      <li><span>紀錄長度</span><b>${state.history.length} 秒</b></li>
+    </ul>
+    ${rows ? `<table><tr><th>情境</th><th>平均心率</th><th>GSR 平均變化</th><th>GSR 最大變化</th></tr>${rows}</table>`
+      : '<p class="muted">還沒有完成的情境探索。</p>'}
+    <p class="muted">這些數字描述的是身體訊號相對於你自己基準的變化，不代表特定情緒。</p>`;
+  const used = {};
+  for (const k of Object.keys(scenarioResults)) used[k] = SCENARIOS[k].name;
+  drawHistory($('historyChart'), state.history, used);
+}
+
+$('exportBtn').addEventListener('click', () => {
+  const lines = ['time_s,bpm,gsr_v,level,scenario'];
+  for (const h of state.history) {
+    lines.push([h.t.toFixed(1), h.bpm ? h.bpm.toFixed(1) : '', h.gsr?.toFixed(4) ?? '', h.level, h.scenario || ''].join(','));
+  }
+  const blob = new Blob([lines.join('\n')], { type: 'text/csv' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `magic-transformer-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.csv`;
+  a.click();
+});
+
+// ---------- 畫面更新 ----------
+let lastSay = '';
+function say(text) {
+  if (text !== lastSay) { $('petBubble').textContent = text; lastSay = text; }
+}
+
+function petLine() {
+  if (!source) return '按右上角「連線」開始。';
+  if (!state.fingerOn()) return '把手指放上感測區，我們來建立你的基準吧！';
+  if (state.collecting) return '正在認識你…保持放鬆 ✨';
+  if (!state.baseline) return '共鳴連結成功！按「開始建立基準」吧。';
+  if (scenarioRun) return SCENARIOS[scenarioRun.key].name + '中…我在感受你的身體訊號';
+  return ['你的訊號很平穩，我也跟著放鬆了～', '我感覺到你的訊號在變化！', '哇！訊號變化好明顯，貝殼都打開了！'][state.level()];
+}
+
+let lastUi = 0;
+function tick() {
+  const now = performance.now();
+  if (state.updateBaseline()) {
+    const b = state.baseline;
+    $('baselineInfo').textContent = `基準完成：心率 ${fmtBpm(b.bpm)} BPM、GSR ${b.gsr.toFixed(2)} V`;
+    $('baselineBtn').disabled = false;
+    $('baselineBtn').textContent = '重新建立基準';
+    document.querySelector('[data-phase=baseline]').classList.add('done');
+    setTimeout(() => setPhase('perception'), 800);
+  }
+  $('baselineBar').style.width = `${state.baselineProgress() * 100}%`;
+  updateScenario();
+
+  pet.setState({ intensity: state.intensity(), bpm: state.bpm, active: state.fingerOn() });
+
+  drawPpg($('ppgChart'), state.ppg, state.ppg.length ? state.ppg[state.ppg.length - 1].t : now);
+  drawGsr($('gsrChart'), state.gsr, state.gsr.length ? state.gsr[state.gsr.length - 1].t : now,
+    state.baseline?.gsr, CONFIG.gsrLevels, CONFIG.gsrFloor);
+
+  if (now - lastUi > 200) {
+    lastUi = now;
+    $('hudBpm').textContent = fmtBpm(state.bpm);
+    $('hudGsr').textContent = state.gsrNow !== null ? state.gsrNow.toFixed(2) : '--';
+    $('hudLevel').textContent = state.baseline ? LEVEL_TEXT[state.level()] : '--';
+    $('ppgMeta').textContent = state.bpm ? `（${state.bpm.toFixed(1)} BPM）` : '';
+    $('pBaseBpm').textContent = state.baseline ? fmtBpm(state.baseline.bpm) : '--';
+    $('pBpm').textContent = fmtBpm(state.bpm);
+    $('pBaseGsr').textContent = state.baseline ? `${state.baseline.gsr.toFixed(2)} V` : '--';
+    $('pGsrDelta').textContent = fmtPct(state.gsrDelta());
+    $('resonance').textContent = state.fingerOn() ? '✦ 共鳴連結成功！' : '共鳴連結中…請放上手指';
+    say(petLine());
+    if (phase === 'reflection') renderSummary();
+  }
+  requestAnimationFrame(tick);
+}
+
+// 打開網頁就自動連線：從 ESP32 開啟時接 Wi-Fi，否則先用模擬訊號
+connect();
+requestAnimationFrame(tick);
