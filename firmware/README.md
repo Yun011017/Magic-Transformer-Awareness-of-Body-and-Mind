@@ -67,10 +67,19 @@ WebSocket `/ws` 每 40 ms 送一筆：
 
 另有 `GET /api/status` 回傳目前狀態（JSON）。
 
-## 回饋元件（STEP 11～13）
+## 兩個版本（config.h 的 `FULL_FEEDBACK`）
 
-`config.h` 裡的 `ENABLE_WS2812`、`ENABLE_MOTOR`、`ENABLE_SPEAKER` 預設為 0。接好並單獨測試過後改成 1：
+同一份程式，改 `config.h` 的 `FULL_FEEDBACK` 一行就能切換，網頁（LittleFS）兩版共用：
 
-- WS2812B：顏色依 GSR 分級（青綠 → 粉紅 → 紫），每次心跳亮一下後衰減
-- 震動馬達：每次心跳震 120 ms
-- 喇叭：每次心跳發出短音，音高依 GSR 分級
+| 版本 | `FULL_FEEDBACK` | 內容 | 供電 | 用途 |
+| --- | --- | --- | --- | --- |
+| 數據＋網頁版 | `0` | 只讀 PPG（GPIO4）、GSR（GPIO5）、脈衝（GPIO6），經 Wi-Fi 傳到網頁 | ESP32 USB，類比電路 ADALM2000 | 第一階段 Demo、只驗證訊號 |
+| 實體＋網頁版 | `1`（預設） | 再加上燈環、喇叭、震動馬達回饋 | USB 或電池（升壓 5 V → 滑動開關） | STEP 15 第二階段 Demo |
+
+實體＋網頁版的回饋（依 GSR 相對基準的分級 0／1／2）：
+
+- WS2812B（GPIO9，16 顆）：青綠 → 粉紅 → 紫，每次心跳亮一下後衰減
+- 震動馬達（GPIO7，H9013）：每次心跳震 150 ms，PWM 40%／50%／60%（上限 60%，馬達平均約 3 V）
+- 喇叭（GPIO8，PAM8403）：每次心跳發出短音 523／659／784 Hz
+
+改電池供電前先拔掉 ADALM2000 V+ 和 USB，兩組電源不要並聯。

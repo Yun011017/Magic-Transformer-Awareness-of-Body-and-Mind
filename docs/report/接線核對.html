@@ -1,0 +1,620 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>生理訊號電路 接線核對手冊</title>
+<style>
+:root{
+  --bg:#f6f7f9; --surface:#ffffff; --fg:#1b2230; --muted:#5b6577; --line:#dde2ea; --accent:#0f6e6a; --accent-soft:#e3f1f0;
+  --warn:#a14a00; --warn-soft:#fff3e4; --bad:#b42318; --bad-soft:#fdecea; --ok:#1a7f4b; --ok-soft:#e8f5ee;
+  --w-pwr:#d93b3b; --w-gnd:#6f7887; --w-3v3:#e07b00; --w-ppg:#1f9d55; --w-gsr:#2f6fed; --w-pulse:#8a5cf5; --w-ref:#0f8f8a; --w-fb:#c2410c; --w-aud:#b83280;
+  --board:#e9ecf1; --gap:#d6dbe3; --hole:#8b94a3; --ic:#262a31; --metal:#9aa1ab; --res:#d8c39a; --cap:#3b7bd8; --ecap:#3a3f47; --led:#e5484d;
+  --font-body:"Noto Sans TC","Microsoft JhengHei","PingFang TC",system-ui,sans-serif;
+  --font-mono:"JetBrains Mono",ui-monospace,Consolas,monospace;
+}
+@media (prefers-color-scheme:dark){:root{
+  --bg:#12161d; --surface:#1a2029; --fg:#e6e9ef; --muted:#9aa4b5; --line:#2c3442; --accent:#4fc2bb; --accent-soft:#173331;
+  --warn:#ffb067; --warn-soft:#3a2614; --bad:#ff8a80; --bad-soft:#3b1d1b; --ok:#6fd39b; --ok-soft:#16301f;
+  --w-pwr:#ff6b6b; --w-gnd:#9aa4b5; --w-3v3:#ffa94d; --w-ppg:#45c47c; --w-gsr:#6d9bff; --w-pulse:#ad8cff; --w-ref:#4fc2bb; --w-fb:#ff8a4c; --w-aud:#f17ab8;
+  --board:#262d38; --gap:#1b2129; --hole:#0d1015; --ic:#0e1116; --metal:#a9b0ba; --res:#b9a57c; --cap:#5a8fe0; --ecap:#6b7280; --led:#ff6369; color-scheme:dark}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font-family:var(--font-body);font-size:15px;line-height:1.65}
+.wrap{max-width:960px;margin:0 auto;padding:28px 16px 64px;display:grid;gap:36px}
+h1,h2,h3{line-height:1.3;margin:0}
+h1{font-size:1.75rem}h2{font-size:1.3rem}h3{font-size:1.05rem}
+p{margin:0}
+.lead{color:var(--muted);max-width:70ch}
+section{display:grid;gap:14px;min-width:0}
+.mono,code{font-family:var(--font-mono);font-size:.88em}
+code{background:var(--accent-soft);padding:1px 5px;border-radius:4px}
+.tbl{overflow-x:auto;border:1px solid var(--line);border-radius:8px;background:var(--surface)}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{padding:8px 12px;text-align:left;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-size:12px;letter-spacing:.06em;color:var(--muted);font-weight:500;background:var(--bg);white-space:nowrap}
+tr:last-child td{border-bottom:none}
+.nw{white-space:nowrap}
+.w{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.w::before{content:"";width:18px;height:4px;border-radius:2px;background:var(--c)}
+.note{border-left:3px solid var(--warn);background:var(--warn-soft);padding:10px 14px;border-radius:0 6px 6px 0;font-size:14px}
+.note b{color:var(--warn)}
+.note.bad{border-color:var(--bad);background:var(--bad-soft)}.note.bad b{color:var(--bad)}
+.note.ok{border-color:var(--ok);background:var(--ok-soft)}.note.ok b{color:var(--ok)}
+.note.info{border-color:var(--line);background:var(--surface)}.note.info b{color:var(--fg)}
+.fig{overflow-x:auto;background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:12px}
+.fig svg{display:block;max-width:none}
+.boards3{display:grid;grid-template-columns:repeat(2,1fr);gap:14px;width:min(1100px,calc(100vw - 32px));margin-left:calc(50% - min(550px,calc(50vw - 16px)))}
+.boards3 .bc{grid-column:1/-1;justify-self:center;width:calc(50% - 7px)}
+.boards3 .fig{padding:6px;overflow:visible}.boards3 .fig svg{width:100%;height:auto}
+.boards3 h3{margin:0 0 6px}
+@media(max-width:800px){.boards3{grid-template-columns:1fr}.boards3 .bc{width:100%}}
+svg text{font-family:var(--font-mono)}
+.chips{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:14px}
+.chipbox{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:12px 14px}
+.chip{display:grid;grid-template-columns:1fr 1fr;font-family:var(--font-mono);font-size:12.5px;margin-top:6px}
+.chip div{padding:3px 8px;border-bottom:1px solid var(--line)}
+.chip div:nth-child(odd){border-right:2px solid var(--fg)}
+.chip div:nth-child(even){text-align:right}
+.chip .na{color:var(--muted)}
+.ctrl{display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:14px}
+.ctrl button,.btn{font:inherit;font-size:13px;background:var(--surface);border:1px solid var(--line);color:var(--fg);border-radius:6px;padding:3px 10px;cursor:pointer}
+.ctrl button[aria-pressed="true"]{background:var(--accent);color:var(--bg);border-color:var(--accent)}
+.progress{position:sticky;top:0;z-index:5;background:var(--bg);padding-block:10px;display:flex;align-items:center;gap:12px;border-bottom:1px solid var(--line)}
+.bar{flex:1;height:8px;background:var(--line);border-radius:4px;overflow:hidden}
+.bar i{display:block;height:100%;width:0;background:var(--accent);transition:width .25s}
+.progress span{font-family:var(--font-mono);font-size:13px;color:var(--muted);min-width:7ch;text-align:right}
+.step{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:18px;display:grid;gap:10px;min-width:0}
+.step.flag{box-shadow:inset 3px 0 0 var(--warn)}
+.step-head{display:flex;gap:12px;align-items:baseline;flex-wrap:wrap}
+.num{font-family:var(--font-mono);font-weight:600;color:var(--accent);font-size:1.1rem}
+.todo{list-style:none;margin:0;padding:0;display:grid;gap:4px}
+.todo label{display:flex;gap:10px;align-items:flex-start;cursor:pointer;padding:4px 6px;border-radius:6px}
+.todo label:hover{background:var(--accent-soft)}
+.todo input{margin-top:5px;width:16px;height:16px;accent-color:var(--accent);flex:none}
+.todo input:checked + span{color:var(--muted);text-decoration:line-through}
+.tag{display:inline-block;font-size:11.5px;font-weight:500;border-radius:4px;padding:0 6px;margin-left:6px;vertical-align:1px;white-space:nowrap}
+.tag.diff{background:var(--warn-soft);color:var(--warn);border:1px solid var(--warn)}
+.tag.span{background:var(--bad-soft);color:var(--bad);border:1px solid var(--bad)}
+.tag.rm{background:var(--line);color:var(--muted)}
+.tag.plan{background:var(--accent-soft);color:var(--accent)}
+.sub{font-size:13px;color:var(--muted)}
+.legend{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:13px;color:var(--muted)}
+#tip{position:fixed;display:none;z-index:50;max-width:340px;background:var(--surface,#fff);color:var(--fg);border:1px solid var(--line);border-radius:8px;padding:8px 10px;font-size:13px;line-height:1.55;box-shadow:0 4px 16px rgba(0,0,0,.18);pointer-events:none}
+#tip .tn{font-family:ui-monospace,monospace;font-size:12px;color:var(--muted)}#tip .tp{font-size:12px;color:var(--muted)}
+</style>
+</head>
+<body><div id="tip"></div>
+<div class="wrap">
+
+<header style="display:grid;gap:10px">
+  <h1>生理訊號電路 接線核對手冊</h1>
+  <p class="lead">A 板是 PPG 前級、比較器和 GSR RC；B 板是 GSR 緩衝和 ADC 分壓；C 板是 ESP32 和回饋模組。</p>
+</header>
+
+<section id="summary">
+  <h2>核對結論</h2>
+  <div id="autoSummary"></div>
+  <div id="issueList" style="display:grid;gap:10px"></div>
+</section>
+
+<section>
+  <h2>整體架構</h2>
+  <div class="fig" id="archFig"></div>
+</section>
+
+<section>
+  <h2>總表 1：訊號節點</h2>
+  <p class="lead">「A 左 40」是 A 板 A–E 那一側的第 40 排，「A 右 49」是 F–J 那一側。圖中同一個節點的線用同一個顏色。</p>
+  <div class="tbl"><table id="nodeTbl"></table></div>
+</section>
+
+<section>
+  <h2>總表 2：IC 腳位</h2>
+  <p class="lead">缺口朝第 1 排，跨在 E／F 之間。Pin 1–4 在 E 那一側（圖中左邊），Pin 8–5 在 F 那一側（圖中右邊）。</p>
+  <div class="chips" id="chips"></div>
+</section>
+
+<section id="boards">
+  <h2>麵包板接法</h2>
+  <div class="ctrl"><span>顯示到：</span><span id="stepPick"></span></div>
+  <div class="legend" id="legend"></div>
+  <div class="boards3">
+   <div><h3>B 板（照片左邊）</h3><div class="fig" id="figB"></div></div>
+   <div><h3>A 板（照片右邊）</h3><div class="fig" id="figA"></div></div>
+   <div class="bc"><h3>C 板（新 ESP32、回饋、電池）</h3><div class="fig" id="figC"></div></div>
+  </div>
+</section>
+
+<section id="ext">
+  <h2>總表 3：板外接線</h2>
+  <div class="tbl"><table id="extTbl"></table></div>
+</section>
+
+
+</div>
+<script>
+/* ---------------- 步驟說明（摘自紀錄） ---------------- */
+const STEPS = {
+ 1:{t:'IC 電源與去耦電容',d:'A 板放 U1 LM358（第 3–6 排）、U2 LM393（第 13–16 排）；B 板放 U3 LM358（第 10–13 排）。照片：Pin 8 用紅色短線接「右側」正軌、Pin 4 用黑色短線接左側地軌；去耦 100 nF 跨中央溝插在 IC 下方第 3 排（U1 第 9 排、U2 第 19 排、U3 第 16 排），兩條黃色短線把 Pin 4、Pin 8 拉到那一排。A、B 板電源軌用紅黑跨板線相連，左右兩側電源軌也各有橋接。',ph:['p04'],dg:[],chk:'各 IC Pin 8 對 Pin 4 約 5 V'},
+ 2:{t:'1 V 參考電壓分壓',d:'照片：從左側正軌（第 22 排紅線）往下串 4 顆電阻到第 34 排（推測 4 × 10 kΩ ≈ 40 kΩ，對應紀錄的 39 kΩ），第 34–37 排一顆下臂電阻接地，旁邊還有一顆電解電容。VREF_DIV 在左 34，理論約 1 V。',ph:['p04'],dg:[],chk:'VREF_DIV 對 GND 約 1 V'},
+ 3:{t:'LM358 電壓緩衝器（VREF）',d:'第 34 排綠色短線跨中央溝，再用綠色長線往上接 U1 Pin 5（右 6）；Pin 7 與 Pin 6 用橘色短線相接（右 4–5），Pin 7 輸出 VREF。',ph:['p04'],dg:[],chk:'VREF 約 1 V（實測 969.6 mV）'},
+ 4:{t:'PPG 高通濾波器',d:'W1 → PPG_RAW（A 左 40）→ 1 µF → PPG_HPF（A 左 42）→ 330 kΩ（左 42–45）→ 第 45 排黃線跨到右側，再由 J 列黃線接到 VREF（U1 Pin 7）。fc ≈ 0.48 Hz。',ph:['p04'],dg:['d04'],chk:'W1 1.2 Hz、100 mVpp、offset 1.5 V；1+ 量 RAW、2+ 量 HPF'},
+ 5:{t:'PPG 非反相放大器（增益 11）',d:'PPG_HPF 用黃色長線接回 U1 Pin 3；Rf 100 kΩ 直立插在左 3–4（Pin 1–2）；Rg 10 kΩ 從 IC 上方拱過去，接 Pin 2 和 Pin 7（VREF）。',ph:['p05'],dg:['d05'],chk:'1+ 量 RAW、2+ 量 PPG_AMP，約 1.15 Vpp'},
+ 6:{t:'PPG 低通濾波器',d:'PPG_AMP 由 A 列黃色長線拉到第 48 排 → 33 kΩ（左 48–51）→ PPG_OUT（A 左 51）→ 1 µF（左 51–53）→ 第 53 排黑線接地。fc ≈ 4.8 Hz。',ph:['p06'],dg:['d06'],chk:'1+ PPG_AMP、2+ PPG_OUT，量 1.2 Hz 與 20 Hz'},
+ 7:{t:'LM393 比較器',d:'PPG_OUT 用綠色長線接回 U2 Pin 3（左 15）；可變電阻在 A 板左下（第 56–62 排），白線把中腳 VTH 接到 Pin 2（左 14）；4.7 kΩ 上拉直接從左側正軌插到左 13（PULSE_OUT）。',ph:['p07'],dg:['d07'],chk:'VTH 約 1 V，PULSE_OUT 隨 PPG_OUT 穿越 VTH 切換'},
+ 8:{t:'H9013 LED 驅動',d:'PULSE_OUT 綠線從左 13 繞到右 37 → 10 kΩ（右 37–41）→ H9013 B（右 41）；E（右 40）黑線接右側地軌；C（右 42）接 LED 負極；LED 正極（右 46）經 1 kΩ 接右側正軌。',ph:['p08'],dg:['d08'],chk:'PULSE_OUT 高時 LED 亮、LED_C 下降'},
+ 9:{t:'GSR 低通濾波與緩衝器',d:'W2 → GSR_RAW（A 右 49）→ 100 kΩ → GSR_FILTER（A 右 52）→ 10 µF → 右側地軌；GSR_FILTER 黃色長線跨板到 B 板 U3 Pin 3（左 12）。U3 Pin 1–2 橘色短線相接成隨耦器；未用通道 Pin 5 接地、Pin 6–7 橘色短線相接。',ph:['p09'],dg:['d09a','d09b'],chk:'W2 0.5／1／1.5／2 V，GSR_OUT ≈ GSR_RAW'},
+ 10:{t:'ESP32-S3 訊號讀取',d:'照片：A 板的 4.7 kΩ 拔掉，PULSE_OUT 綠線從 A 左 13 拉到 B 左 51，4.7 kΩ 插在 B 左 51–55。B 板加兩組 100 kΩ／100 kΩ 分壓：PPG（左 20–26，有 100 nF）、GSR（左 36–42，照片沒有 100 nF，要補）。照片中 B 板第 56–64 排是舊 ESP32；改成換一顆新的放 C 板第 2–10 排：上拉電阻的綠線改接 C 板 ESP32 3V3，PPG_ADC、GSR_ADC、PULSE_OUT 拉到 GPIO4／5／6，B、C 板共地。依報告，接 GPIO6 前先拔掉 STEP 8 的 LED 驅動支路。',ph:['p10'],dg:['d10'],chk:'接 GPIO 前先量 PPG_ADC、GSR_ADC、PULSE_OUT 最大最小值'},
+ 11:{t:'WS2812B 燈光回饋',d:'C 板：GPIO9 → 330 Ω → DIN；外部 5 V 供燈環；1000 µF 跨電源入口。',ph:['p11'],dg:['d11'],chk:'心跳控制亮度、GSR 控制顏色'},
+ 12:{t:'震動馬達驅動',d:'C 板：GPIO7 → 330 Ω → H9013 B（10 kΩ 下拉）；C 接馬達負端；馬達正端接 5 V（沒有 3 V 穩壓器，GPIO7 用 PWM 約 60% 工作週期，平均約 3 V）；1N4007 反向並聯馬達續流。',ph:[],dg:['d12'],chk:'先核對 H9013 腳序與 1N4007 色環端'},
+ 13:{t:'PAM8403 音效',d:'C 板：GPIO8 → 1 kΩ／100 nF 低通 → 33 kΩ／1 kΩ 衰減 → 1 µF 耦合 → PAM8403 L-IN；L+／L− 接喇叭。',ph:[],dg:['d13'],chk:'GPIO8 觸發音效，喇叭出聲'},
+ 14:{t:'電池供電與系統整合',d:'503040 電池 → 充電升壓模組 → 滑動開關 → 系統 5 V，取代實驗電源與 USB，分配到 A 板類比 5 V、C 板回饋 5 V、ESP32 5 V。',ph:[],dg:['d14'],chk:'模組輸出約 5 V、馬達兩端平均約 3 V（PWM）、開關能切斷'}
+};
+const PHOTO_NAMES={p04:'STEP04 實體接線',p05:'STEP05 實體接線',p06:'STEP06 實體接線',p07:'STEP07 實體接線',p08:'STEP08 實體接線',p09:'STEP09 實體接線與節點便條',p10:'STEP10 整合接線與 ADC 便條',p11:'STEP11 WS2812B 實體接線',d04:'STEP04 電路圖',d05:'STEP05 電路圖',d06:'STEP06 電路圖',d07:'STEP07 電路圖',d08:'STEP08 電路圖',d09a:'STEP09 GSR 低通電路圖',d09b:'STEP09 緩衝器電路圖',d10:'STEP10 ADC 分壓電路圖',d11:'STEP11 電路圖',d12:'STEP12 電路圖',d13:'STEP13 電路圖',d14:'STEP14 電源規劃圖'};
+
+/* ---------------- 疑點 ---------------- */
+const ISSUES = [
+ {lv:'mid',step:7,items:['U2'],t:'LM393 的 B 通道（Pin 5、6）浮接',d:'照片中 U2 右側 Pin 5、6 沒有接線。比較器未用輸入浮接可能讓輸出亂跳、增加雜訊。建議 Pin 5、Pin 6 都接 GND，Pin 7 空著。U3 的未用通道有處理 ✓。'},
+ {lv:'mid',step:11,items:['r330d'],t:'WS2812B 資料線電壓偏邊緣',d:'WS2812B 在 5 V 供電時 DIN 高電位門檻約 0.7 × VDD = 3.5 V，ESP32-S3 輸出 3.3 V 略低於門檻。之前實測正常時燈環是暫用 4.5 V 供電（門檻約 3.15 V）；換成正式 5 V 後門檻升到 3.5 V，若出現亂色或不亮，可加 74AHCT125 電位轉換。'},
+ {lv:'mid',step:14,items:['bat','sw'],t:'共用同一組 5 V 的雜訊風險',d:'VREF、VTH 都是直接從 5 V 分壓。改成電池升壓共用 5 V 後，馬達、燈環、PAM8403 的電流脈動會反映到 VREF 與比較門檻上。照片中 VREF 那顆電解電容剛好有幫助；類比 5 V 與回饋 5 V 之間可再加 10 Ω＋100 µF 的 RC。'},
+];
+
+/* ---------------- 元件與接線資料 ----------------
+ 端點寫法：'A:D42' 麵包板孔；'A:+@22' 左側正軌第 22 排旁；'A:R-@40' 右側地軌第 40 排旁；'X:PSU.+5V' 板外儀器
+ net 可為字串，或 {起始步驟:節點名} 表示隨步驟改變
+ ph: ok 照片相符 / diff 照片不同 / unk 看不清 / plan Codex 自訂新配置 */
+const W = (id,step,a,b,net,color,label,o={}) => Object.assign({id,step,kind:'wire',ends:[{at:a,net},{at:b,net}],color,label},o);
+const C2 = (id,step,kind,a,na,b,nb,label,value,o={}) => Object.assign({id,step,kind,ends:[{at:a,net:na},{at:b,net:nb}],label,value},o);
+const PU = {7:'+5V_A',10:'3V3'};
+const ITEMS = [
+ // STEP 1 電源
+ W('psu5',1,'X:PSU.+5V','A:+@1','+5V_A','#d0342c','類比供電正線',{until:14,ph:'unk',phn:'照片 A 板左上角有一個杜邦排母（橘、紅、藍、黑線）插在左側電源軌附近，看不出哪條是 5 V。'}),
+ W('psug',1,'X:PSU.GND','A:-@1','GND','#222','類比供電地線',{ph:'unk'}),
+ W('abr5',1,'A:+@62','A:R+@62','+5V_A','#d0342c','A 板左右正軌橋接',{ph:'ok',phn:'照片 A 板第 61–62 排有一紅一黑長線，從左側電源軌拉到右側電源軌。'}),
+ W('abrg',1,'A:-@61','A:R-@61','GND','#222','A 板左右地軌橋接',{ph:'ok'}),
+ W('ab5',1,'B:R+@59','A:+@59','+5V_A','#d0342c','B→A 跨板正線',{ph:'ok',phn:'照片 B 板右側電源軌第 58–59 排有紅黑線接到 A 板左側電源軌。'}),
+ W('abg',1,'B:R-@58','A:-@58','GND','#222','B→A 跨板地線',{ph:'ok'}),
+ W('bbr5',1,'B:+@3','B:R+@3','+5V_A','#d0342c','B 板左右正軌橋接',{ph:'ok',phn:'照片 B 板第 3–4 排有一紅一黑長線橫跨整塊板。'}),
+ W('bbrg',1,'B:-@4','B:R-@4','GND','#222','B 板左右地軌橋接',{ph:'ok'}),
+ W('ja1',1,'A:+@31','A:+@33','+5V_A','#d0342c','電源軌中段橋接',{ph:'ok',phn:'長麵包板電源軌在中間（約第 31–32 排）是斷開的，照片四條電源軌都有紅黑短線橋接。'}),
+ W('ja2',1,'A:-@31','A:-@33','GND','#222','地軌中段橋接',{ph:'ok'}),
+ W('ja3',1,'A:R+@31','A:R+@33','+5V_A','#d0342c','電源軌中段橋接',{ph:'ok'}),
+ W('ja4',1,'A:R-@31','A:R-@33','GND','#222','地軌中段橋接',{ph:'ok'}),
+ W('jb1',1,'B:+@31','B:+@33','+5V_A','#d0342c','電源軌中段橋接',{ph:'ok'}),
+ W('jb2',1,'B:-@31','B:-@33','GND','#222','地軌中段橋接',{ph:'ok'}),
+ W('jb3',1,'B:R+@31','B:R+@33','+5V_A','#d0342c','電源軌中段橋接',{ph:'ok'}),
+ W('jb4',1,'B:R-@31','B:R-@33','GND','#222','地軌中段橋接',{ph:'ok'}),
+ // STEP 1 IC
+ {id:'U1',step:1,kind:'ic',board:'A',row:3,label:'U1 LM358',ph:'ok',phn:'照片 A 板第 3–6 排。',pins:{1:['PPG_AMP',5],2:['PPG_FB',5],3:['PPG_HPF',5],4:['GND',1],5:['VREF_DIV',3],6:['VREF',3],7:['VREF',3],8:['+5V_A',1]}},
+ {id:'U2',step:1,kind:'ic',board:'A',row:13,label:'U2 LM393',ph:'ok',phn:'照片 A 板第 13–16 排。B 通道 Pin 5/6 照片看起來沒接。',pins:{1:['PULSE_OUT',7],2:['VTH',7],3:['PPG_OUT',7],4:['GND',1],5:[null],6:[null],7:[null],8:['+5V_A',1]}},
+ {id:'U3',step:1,kind:'ic',board:'B',row:10,label:'U3 LM358',ph:'ok',phn:'照片 B 板第 10–13 排。',pins:{1:['GSR_OUT',9],2:['GSR_OUT',9],3:['GSR_FILTER',9],4:['GND',1],5:['GND',9],6:['U3B_OUT',9],7:['U3B_OUT',9],8:['+5V_A',1]}},
+ W('u1v',1,'A:R+@3','A:J3','+5V_A','#d0342c','U1 Pin 8 供電',{ph:'ok',phn:'照片：紅色短線從「右側」正軌接到右 3（紀錄寫左側正軌）。'}),
+ W('u1g',1,'A:-@6','A:A6','GND','#222','U1 Pin 4 地',{ph:'ok',phn:'照片：黑色短線從左側地軌接到左 6。'}),
+ W('u1dg',1,'A:C6','A:C9','GND','#f2c230','去耦地線（Pin 4 → 第 9 排）',{ph:'ok',phn:'照片左 6→9 有黃色短線。'}),
+ W('u1dv',1,'A:H3','A:H9','+5V_A','#f2c230','去耦正線（Pin 8 → 第 9 排）',{ph:'ok',phn:'照片右 3→9 有黃色短線。'}),
+ C2('c_u1',1,'cap','A:E9','GND','A:F9','+5V_A','U1 去耦（跨中央溝）','100 nF',{ph:'ok',phn:'照片藍色電容跨中央溝插在第 9 排。'}),
+ W('u2v',1,'A:R+@13','A:J13','+5V_A','#d0342c','U2 Pin 8 供電',{ph:'ok',phn:'照片：紅色短線從右側正軌接到右 13。'}),
+ W('u2g',1,'A:-@16','A:A16','GND','#222','U2 Pin 4 地',{ph:'ok'}),
+ W('u2dg',1,'A:C16','A:C19','GND','#f2c230','去耦地線（Pin 4 → 第 19 排）',{ph:'ok',phn:'照片左 16→19 有黃色短線。'}),
+ W('u2dv',1,'A:H13','A:H19','+5V_A','#f2c230','去耦正線（Pin 8 → 第 19 排）',{ph:'ok',phn:'照片右 13→19 有黃色短線。'}),
+ C2('c_u2',1,'cap','A:E19','GND','A:F19','+5V_A','U2 去耦（跨中央溝）','100 nF',{ph:'ok'}),
+ W('u3v',1,'B:R+@10','B:J10','+5V_A','#d0342c','U3 Pin 8 供電',{ph:'ok',phn:'照片：紅色短線從 B 板右側正軌接到右 10。'}),
+ W('u3g',1,'B:-@13','B:A13','GND','#222','U3 Pin 4 地',{ph:'ok'}),
+ W('u3dg',1,'B:C13','B:C16','GND','#f2c230','去耦地線（Pin 4 → 第 16 排）',{ph:'ok'}),
+ W('u3dv',1,'B:H10','B:H16','+5V_A','#f2c230','去耦正線（Pin 8 → 第 16 排）',{ph:'ok'}),
+ C2('c_u3',1,'cap','B:E16','GND','B:F16','+5V_A','U3 去耦（跨中央溝）','100 nF',{ph:'ok'}),
+ // STEP 2 VREF 分壓：照片是 4 顆串聯（≈39 kΩ）＋1 顆下臂＋電解電容
+ W('vrefp',2,'A:+@22','A:A22','+5V_A','#d0342c','分壓 5 V 短線',{ph:'ok',phn:'照片左 22 有紅色短線接左側正軌。'}),
+ C2('rv1',2,'res','A:B22','+5V_A','A:B25','VREF_S1','VREF 上臂 1/4','10 kΩ',{ph:'ok',phn:'STEP 5 照片最清楚：左 22–25。材料表 10 kΩ 共 8 顆，扣掉 Rg、基極、馬達下拉剛好剩 5 顆給 VREF（4 顆串聯 ≈ 40 kΩ 代替 39 kΩ）。'}),
+ C2('rv2',2,'res','A:C25','VREF_S1','A:C28','VREF_S2','VREF 上臂 2/4','10 kΩ',{ph:'ok',phn:'STEP 5 照片可見。'}),
+ C2('rv3',2,'res','A:B28','VREF_S2','A:B31','VREF_S3','VREF 上臂 3/4','10 kΩ',{ph:'ok',phn:'STEP 5 照片可見。'}),
+ C2('rv4',2,'res','A:C31','VREF_S3','A:C34','VREF_DIV','VREF 上臂 4/4','10 kΩ',{ph:'ok',phn:'STEP 5 照片可見。'}),
+ C2('rvl',2,'res','A:B34','VREF_DIV','A:B37','GND','VREF 下臂','10 kΩ',{ph:'ok',phn:'STEP 5 照片左 34–37。VREF = 5 × 10/50 = 1.0 V，和實測 969.6 mV 吻合。'}),
+ C2('cvref',2,'ecap','A:D34','VREF_DIV','A:D37','GND','VREF 濾波電容（＋朝 VREF_DIV）','10 µF',{ph:'ok',phn:'照片左 34–36 的電解電容。材料表 10 µF 共 2 顆，一顆是 GSR 低通，另一顆就是這顆。'}),
+ W('vrefg',2,'A:-@37','A:A37','GND','#222','分壓地線',{ph:'ok'}),
+ // STEP 3
+ W('vrefj',3,'A:E34','A:F34','VREF_DIV','#2aa84a','VREF_DIV 跨中央溝',{ph:'ok',phn:'照片第 34 排綠色短線跨中央溝。'}),
+ W('vrefu',3,'A:G34','A:G6','VREF_DIV','#2aa84a','VREF_DIV → U1 Pin 5',{ph:'ok',phn:'STEP 5 照片：綠線從右 G6（U1 Pin 5）往下到第 34 排。'}),
+ W('vfb',3,'A:I4','A:I5','VREF','#e67e22','VREF 緩衝回授（Pin 7→6）',{ph:'unk',phn:'照片右 4–5 有一小段橘色短線。'}),
+ // STEP 4
+ W('w1',4,'X:ADALM.W1','A:C40','PPG_RAW','#f2c230','W1 訊號線',{ph:'ok',phn:'照片左 40 有杜邦接頭＋黃線。便條：PPG_RAW 左 40 ✓'}),
+ W('adgnd',4,'X:ADALM.GND','A:-@2','GND','#222','ADALM2000 地線',{ph:'unk',phn:'照片 A 板左上排母的黑線接地軌。'}),
+ C2('c_hpf',4,'ecap','A:B40','PPG_RAW','A:B42','PPG_HPF','HPF 電容（＋朝 W1）','1 µF',{ph:'ok',phn:'照片左 40–42 電解電容。'}),
+ C2('r330k',4,'res','A:C42','PPG_HPF','A:C45','VREF','HPF 電阻','330 kΩ',{ph:'ok',phn:'STEP 5、6 照片：C 列小電阻（橙橙黃金），上腳 C42 被 HPF 電容擋住，下腳 C45；第 45 排再用黃線接到 VREF。'}),
+ W('vrefh',4,'A:J4','A:D45','VREF','#f2c230','VREF 黃線（U1 Pin 7 → 右 J 列往下 → 左 45）',{ph:'ok',phn:'STEP 8 照片：同一條黃線從左 45 橫跨中央溝，沿右側 J 列往上接到 U1 Pin 7（右 4）。'}),
+ // STEP 5
+ W('hpfj',5,'A:B5','A:D42','PPG_HPF','#f2c230','PPG_HPF → U1 Pin 3',{ph:'ok',phn:'STEP 7 照片：B 列黃線從第 5 排（Pin 3）往下。'}),
+ C2('rf',5,'res','A:C3','PPG_AMP','A:C4','PPG_FB','Rf（Pin 1–2）','100 kΩ',{ph:'ok',phn:'STEP 5 照片：U1 左側 C 列直立電阻（100 kΩ，棕黑黃）。'}),
+ C2('rg',5,'res','A:D4','PPG_FB','A:G4','VREF','Rg（Pin 2–Pin 7，跨過 IC 頂端）','10 kΩ',{ph:'ok',phn:'STEP 5 照片：電阻從 U1 上方拱過去，左腳插 D4、右腳插 G4。'}),
+ // STEP 6
+ W('ampj',6,'A:A3','A:A48','PPG_AMP','#f2c230','PPG_AMP 往下到低通',{ph:'ok',phn:'STEP 7 照片：A 列黃線從第 3 排（Pin 1）往下。'}),
+ C2('r33k',6,'res','A:B48','PPG_AMP','A:B51','PPG_OUT','LPF 電阻','33 kΩ',{ph:'ok',phn:'STEP 8 照片：B 列直立，左 48–51。'}),
+ C2('c_lpf',6,'ecap','A:C51','PPG_OUT','A:C53','GND','LPF 電容（＋朝 PPG_OUT）','1 µF',{ph:'ok',phn:'照片左 51–53 電解電容。便條：PPG_OUT 左 51 ✓'}),
+ W('lpfg',6,'A:-@53','A:A53','GND','#222','LPF 地線',{ph:'ok'}),
+ // STEP 7
+ W('cmpin',7,'A:B15','A:B51','PPG_OUT','#2aa84a','PPG_OUT → U2 Pin 3',{ph:'unk',phn:'照片 B 列有綠色長線從第 15 排附近往下到第 50–51 排。'}),
+ W('vthw',7,'A:B14','A:B58','VTH','#c9c3b4','VTH 白線（可變電阻中腳 → U2 Pin 2）',{ph:'ok',phn:'STEP 7 照片：白線下端插在左 A58，上端到 U2。'}),
+ {id:'pot',step:7,kind:'pot',ends:[{at:'A:C56',net:'GND',pin:'外腳'},{at:'A:C58',net:'VTH',pin:'中腳'},{at:'A:C60',net:'+5V_A',pin:'外腳'}],label:'VTH 可變電阻',value:'10 kΩ',ph:'ok',phn:'接地腳 C56（第 56 排黑線）、中腳 C58（第 58 排白線）、5 V 腳 C60。'},
+ W('potg',7,'A:-@56','A:A56','GND','#222','可變電阻地線',{ph:'ok',phn:'照片左 56 有黑色短線接地軌。'}),
+ W('potv',7,'A:+@60','A:A60','+5V_A','#d0342c','可變電阻 5 V',{ph:'ok',phn:'可變電阻 5 V 腳在 C60，第 60 排接紅線到 5 V。'}),
+ C2('pu47',7,'res','A:+@13','+5V_A','A:A13','PULSE_OUT','上拉電阻（直接插電源軌）','4.7 kΩ',{until:10,ph:'ok',phn:'照片（STEP 7、9）：從左側正軌橫插到左 13。'}),
+ // STEP 8
+ W('basej',8,'A:I38','A:C13','PULSE_OUT','#2aa84a','PULSE_OUT 綠線 → 基極電阻',{ph:'ok',phn:'綠線從左 C13（LM393 Pin 1）繞到右側，接到右 I38。'}),
+ C2('rbase',8,'res','A:H38','PULSE_OUT','A:H41','LED_B','基極電阻','10 kΩ',{until:10,ph:'ok',phn:'STEP 10 拔掉這顆，讓 LED 支路不通（綠線留著）。'}),
+ {id:'q1',step:8,kind:'bjt',label:'H9013',ends:[{at:'A:G40',net:'GND',pin:'E'},{at:'A:G41',net:'LED_B',pin:'B'},{at:'A:G42',net:'LED_C',pin:'C'}],ph:'ok',phn:'便條：E 右 40、B 右 41、C 右 42 ✓'},
+ W('qe',8,'A:J40','A:R-@40','GND','#222','射極地線（右側地軌）',{ph:'ok'}),
+ {id:'led',step:8,kind:'led',label:'LED',ends:[{at:'A:I42',net:'LED_C',pin:'K'},{at:'A:I46',net:'LED_ANODE',pin:'A'}],ph:'ok',phn:'便條：LED_ANODE 右 46 ✓'},
+ C2('rled',8,'res','A:J46','LED_ANODE','A:R+@46','+5V_A','LED 限流（接右側正軌）','1 kΩ',{ph:'ok'}),
+ // STEP 9
+ W('w2',9,'X:ADALM.W2','A:J49','GSR_RAW','#c9c3b4','W2 訊號線',{ph:'ok',phn:'照片右 49 杜邦接頭＋白線。便條：GSR_RAW 右 49 ✓'}),
+ C2('rgsr',9,'res','A:H49','GSR_RAW','A:H52','GSR_FILTER','GSR 低通電阻','100 kΩ',{ph:'ok',phn:'照片右 49–52。'}),
+ C2('cgsr',9,'ecap','A:I52','GSR_FILTER','A:I54','GND','GSR 低通電容（＋朝 FILTER）','10 µF',{ph:'ok',phn:'照片右 52–54 電解電容。'}),
+ W('cgsrg',9,'A:J54','A:R-@54','GND','#222','GSR 電容地線',{ph:'ok'}),
+ W('gsrx',9,'A:F52','B:C12','GSR_FILTER','#f2c230','GSR_FILTER 跨板 → U3 Pin 3',{ph:'ok',phn:'照片黃色長線從 A 右 52 繞到 B 板 U3。'}),
+ W('u3fb',9,'B:B10','B:B11','GSR_OUT','#e67e22','U3 回授（Pin 1→2）',{ph:'ok',phn:'照片 B 左 10–11 橘色短線。'}),
+ W('u3p5',9,'B:J13','B:R-@13','GND','#222','U3 Pin 5 接地',{ph:'ok'}),
+ W('u3b',9,'B:I11','B:I12','U3B_OUT','#e67e22','U3 Pin 7→6',{ph:'ok',phn:'照片 B 右 11–12 橘色短線。'}),
+ // STEP 10
+ W('pulse',10,'A:D13','B:C51','PULSE_OUT','#2aa84a','PULSE_OUT 跨板綠線',{ph:'ok',phn:'綠線從 A 左 D13 繞到 B 左 51。'}),
+ C2('r_pu',10,'res','B:B51','PULSE_OUT','B:B55','3V3','上拉電阻（改到 3V3）','4.7 kΩ',{ph:'ok',phn:'照片 B 左 51–55。'}),
+ W('pu33',10,'B:C55','C:J4','3V3','#2aa84a','上拉 → 新 ESP32 3V3（C 板）',{ph:'ok'}),
+ W('ppgx',10,'A:E51','B:D20','PPG_OUT','#f2c230','PPG_OUT 跨板線',{ph:'ok'}),
+ C2('r_pup',10,'res','B:A20','PPG_OUT','B:A23','PPG_ADC','PPG 分壓上臂','100 kΩ',{ph:'ok',phn:'照片 B 左 20–23。便條：PPG_ADC 左 23 ✓'}),
+ C2('r_pdn',10,'res','B:B23','PPG_ADC','B:B26','GND','PPG 分壓下臂','100 kΩ',{ph:'ok'}),
+ C2('c_padc',10,'cap','B:C23','PPG_ADC','B:C26','GND','PPG ADC 濾波','100 nF',{ph:'ok',phn:'照片藍色電容。'}),
+ W('padcg',10,'B:-@26','B:A26','GND','#222','PPG 分壓地線',{ph:'ok'}),
+ W('gsro',10,'B:D10','B:D36','GSR_OUT','#f2c230','GSR_OUT 往下到分壓',{ph:'ok',phn:'照片黃線從 U3 第 10 排往下到第 36 排。'}),
+ C2('r_gup',10,'res','B:A36','GSR_OUT','B:A39','GSR_ADC','GSR 分壓上臂','100 kΩ',{ph:'ok',phn:'照片 B 左 36–39。便條：GSR_ADC 左 39 ✓'}),
+ C2('r_gdn',10,'res','B:B39','GSR_ADC','B:B42','GND','GSR 分壓下臂','100 kΩ',{ph:'ok'}),
+ C2('c_gadc',10,'cap','B:C39','GSR_ADC','B:C42','GND','GSR ADC 濾波','100 nF',{ph:'ok'}),
+ W('gadcg',10,'B:-@42','B:A42','GND','#222','GSR 分壓地線',{ph:'ok'}),
+ W('espgnd',10,'C:J3','C:R-@3','GND','#222','ESP32 地線',{ph:'plan'}),
+ W('adc4',10,'B:E23','C:B7','PPG_ADC','#9b59b6','PPG_ADC → GPIO4（跨到 C 板）',{ph:'plan'}),
+ W('adc5',10,'B:E39','C:B8','GSR_ADC','#3498db','GSR_ADC → GPIO5（跨到 C 板）',{ph:'plan'}),
+ W('adc6',10,'B:E51','C:B9','PULSE_OUT','#2aa84a','PULSE_OUT → GPIO6（跨到 C 板）',{ph:'plan'}),
+ W('gndbc',10,'B:-@50','C:R-@50','GND','#222','B→C 共地線（C 板放在 B 板左邊）',{ph:'plan'}),
+ // STEP 11（C 板左半：WS2812B）
+ W('ext5p',11,'X:EXT.+5V','C:+@11','+5V_FB','#d0342c','外部 5 V 正線（C 板左正軌專給外部 5 V）',{until:14,ph:'plan'}),
+ W('ext5g',11,'X:EXT.GND','C:-@19','GND','#222','外部 5 V 地線（接 C 板左地軌）',{until:14,ph:'plan'}),
+ W('jc1',11,'C:+@31','C:+@33','+5V_FB','#d0342c','C 板左正軌中段橋接',{ph:'plan',phn:'長麵包板電源軌在第 31–32 排中間斷開，要橋接。'}),
+ W('jc2',11,'C:-@31','C:-@33','GND','#222','C 板左地軌中段橋接',{ph:'plan'}),
+ W('jc3',11,'C:R+@31','C:R+@33','+5V_FB','#d0342c','C 板右正軌中段橋接',{ph:'plan'}),
+ W('jc4',10,'C:R-@31','C:R-@33','GND','#222','C 板右地軌中段橋接',{ph:'plan',phn:'長麵包板電源軌在第 31–32 排中間斷開。ESP32 地線在右地軌上半段，靠這條才接到下半段的共地。'}),
+ W('cbrg',10,'C:-@62','C:R-@62','GND','#222','C 板左右地軌橋接',{ph:'plan'}),
+ W('cbr5',11,'C:+@63','C:R+@63','+5V_FB','#d0342c','C 板左右正軌橋接',{ph:'plan'}),
+ C2('r330d',11,'res','C:J9','GPIO9','C:J13','LED_DATA','資料電阻（GPIO9 → DIN）','330 Ω',{ph:'plan'}),
+ W('ws_vcc',11,'C:J14','C:R+@14','+5V_FB','#d0342c','燈環電源',{ph:'plan'}),
+ W('ws_gnd',11,'C:J15','C:R-@15','GND','#222','燈環地',{ph:'plan'}),
+ C2('c1000',11,'ecap','C:R+@17','+5V_FB','C:R-@17','GND','燈環電源電容（＋接正軌）','1000 µF',{ph:'plan'}),
+ // STEP 12（C 板右半：震動馬達）
+ W('mot5',12,'C:J21','C:R+@21','+5V_FB','#d0342c','馬達電源（5 V，靠 PWM 把平均電壓壓在約 3 V）',{ph:'plan',phn:'沒有 3 V 穩壓器：馬達正端直接接 5 V，GPIO7 用 PWM（工作週期約 60%）控制，平均電壓約 3 V。'}),
+ {id:'mot',step:12,kind:'motor',label:'1027 馬達',ends:[{at:'C:F21',net:'+5V_FB',pin:'+'},{at:'C:F24',net:'MOTOR_LOW',pin:'−'}],ph:'plan'},
+ {id:'d1',step:12,kind:'diode',label:'1N4007',ends:[{at:'C:G21',net:'+5V_FB',pin:'K'},{at:'C:G24',net:'MOTOR_LOW',pin:'A'}],ph:'plan',phn:'有色環那端（K）朝第 21 排。'},
+ W('g7',12,'C:B10','C:I22','GPIO7','#8e44ad','GPIO7 引線',{ph:'plan'}),
+ C2('rmb',12,'res','C:J22','GPIO7','C:J25','MOTOR_B','基極電阻','330 Ω',{ph:'plan'}),
+ {id:'q2',step:12,kind:'bjt',label:'H9013',ends:[{at:'C:H24',net:'MOTOR_LOW',pin:'C'},{at:'C:H25',net:'MOTOR_B',pin:'B'},{at:'C:H26',net:'GND',pin:'E'}],ph:'plan',phn:'平面朝自己時腳位由左到右是 E、B、C，插的時候對好方向。'},
+ C2('rmpd',12,'res','C:I25','MOTOR_B','C:I28','GND','基極下拉','10 kΩ',{ph:'plan'}),
+ W('qeg',12,'C:J26','C:R-@26','GND','#222','射極地線',{ph:'plan'}),
+ W('rpdg',12,'C:J28','C:R-@28','GND','#222','下拉電阻地線',{ph:'plan'}),
+ // STEP 13（C 板左半：PAM8403）
+ W('g8',13,'C:I10','C:B21','GPIO8','#c0392b','GPIO8 引線',{ph:'plan'}),
+ C2('ra1',13,'res','C:C21','GPIO8','C:C24','AUDIO_LPF','RC 串聯','1 kΩ',{ph:'plan'}),
+ C2('ca1',13,'cap','C:A24','AUDIO_LPF','C:-@24','GND','RC 電容','100 nF',{ph:'plan'}),
+ C2('ra2',13,'res','C:D24','AUDIO_LPF','C:D27','AUDIO_ATT','衰減上臂','33 kΩ',{ph:'plan'}),
+ C2('ra3',13,'res','C:A27','AUDIO_ATT','C:-@27','GND','衰減下臂','1 kΩ',{ph:'plan'}),
+ C2('ca2',13,'cap','C:C27','AUDIO_ATT','C:C29','AUDIO_IN','交流耦合（無極性）','1 µF',{ph:'plan'}),
+ W('ain',13,'C:A29','C:A36','AUDIO_IN','#c0392b','音訊輸入線 → PAM8403 L-IN',{ph:'plan'}),
+ W('pamg',13,'C:A37','C:-@37','GND','#222','PAM8403 地',{ph:'plan'}),
+ W('pamv',13,'C:A38','C:+@38','+5V_FB','#d0342c','PAM8403 電源',{ph:'plan'}),
+ W('spk1',13,'C:B40','C:B43','SPK+','#7f8c8d','喇叭線 L+',{ph:'plan'}),
+ W('spk2',13,'C:A41','C:A44','SPK−','#7f8c8d','喇叭線 L−',{ph:'plan'}),
+ // STEP 14（C 板右半：電池、升壓、開關，靠近 B 板）
+ W('bat',14,'C:J41','C:J44','BAT+','#d0342c','電池正線',{ph:'plan'}),
+ W('batn',14,'C:I42','C:I45','BAT−','#222','電池負線',{ph:'plan'}),
+ W('bog',14,'C:J47','C:R-@47','GND','#222','升壓 OUT− → 系統地（C 板右地軌，經共地線到 B 板）',{ph:'plan'}),
+ W('bo',14,'C:I46','C:I53','+5V_A','#d0342c','升壓 OUT+ → 開關 COM',{ph:'plan'}),
+ W('sw',14,'C:G53','C:G52','+5V_A','#888','滑動開關（導通時）',{ph:'plan',dash:true}),
+ W('swo',14,'C:J52','B:+@52','+5V_A','#d0342c','開關導通端 → 系統 5 V（接 B 板左正軌，經跨板線到 A 板）',{ph:'plan'}),
+ W('a2c',14,'B:+@36','C:R+@36','+5V_A','#d0342c','系統 5 V → C 板右正軌',{ph:'plan'}),
+ W('esp5',14,'C:R+@2','C:J2','+5V_A','#d0342c','ESP32 5 V 輸入',{ph:'plan'})
+
+ ,{id:'m_esp',step:10,kind:'module',board:'C',label:'ESP32-S3 SuperMini（新）',where:'換新的一顆放 C 板第 2–10 排跨中央溝，USB 朝第 1 排那端（板外）；TX～GPIO7 那排插 C 列、5V～GPIO8 那排插 H 列（正面朝上、USB 朝上時 5V 在右邊）。B 板第 56–64 排的舊 ESP32 拔掉',pins:[]}
+ ,{id:'m_ws',step:11,kind:'module',board:'C',label:'燈環接線端子',short:'燈環端子',where:'C 板右 H13–H15（DIN／VCC／GND），三條杜邦線接到 WS2812B 燈環',pins:[['C:H13','DIN'],['C:H14','VCC'],['C:H15','GND']]}
+ ,{id:'m_pam',step:13,kind:'module',board:'C',label:'PAM8403',where:'C 板左 C36–C41（L-IN／GND／5V，L+／L−），實際腳序依模組絲印',pins:[['C:C36','L-IN'],['C:C37','GND'],['C:C38','5V'],['C:C40','L+'],['C:C41','L−']]}
+ ,{id:'m_spk',step:13,kind:'module',board:'C',label:'喇叭線',short:'喇叭',where:'C 板左 C43–C44，喇叭兩條線',pins:[['C:C43','喇叭+'],['C:C44','喇叭−']]}
+ ,{id:'m_bat',step:14,kind:'module',board:'C',label:'電池接頭',short:'電池',where:'C 板右 H41–H42（＋／−），接 503040 電池',pins:[['C:H41','BAT+'],['C:H42','BAT−']]}
+ ,{id:'m_bst',step:14,kind:'module',board:'C',label:'充電升壓模組',short:'升壓模組',where:'C 板右 H44–H47（B+／B−／OUT+／OUT−），實際腳序依模組絲印',pins:[['C:H44','B+'],['C:H45','B−'],['C:H46','OUT+'],['C:H47','OUT−']]}
+ ,{id:'m_sw',step:14,kind:'module',board:'C',label:'滑動開關',short:'開關',where:'C 板右 H52–H54（導通端／COM／空腳）',pins:[['C:H52','ON'],['C:H53','COM'],['C:H54','—']]}
+];
+const NET_ALIAS = s => s>=14 ? {'+5V_FB':'+5V_A'} : {};
+const NET_DESC = {'+5V_A':'類比 5 V（A、B 板正軌）','VREF_S1':'VREF 串聯電阻中間點 1','VREF_S2':'VREF 串聯電阻中間點 2','VREF_S3':'VREF 串聯電阻中間點 3','GND':'共地','VREF_DIV':'VREF 分壓中點','VREF':'緩衝後 VREF（U1 Pin 7）','PPG_RAW':'PPG 輸入（A 左 40）','PPG_HPF':'高通輸出（A 左 42）','PPG_FB':'U1 Pin 2 回授點','PPG_AMP':'放大輸出（U1 Pin 1）','PPG_OUT':'低通輸出（A 左 51）','VTH':'比較門檻','PULSE_OUT':'比較器輸出（U2 Pin 1）','3V3':'ESP32 3.3 V','LED_B':'H9013 基極','LED_C':'H9013 集極','LED_ANODE':'LED 正極','GSR_RAW':'GSR 輸入（A 右 49）','GSR_FILTER':'GSR 低通中點（A 右 52）','GSR_OUT':'GSR 緩衝輸出（U3 Pin 1）','U3B_OUT':'U3 未用通道','PPG_ADC':'PPG 分壓（B 左 23）','GSR_ADC':'GSR 分壓（B 左 39）','+5V_FB':'回饋 5 V（C 板正軌）','GPIO9':'GPIO9','LED_DATA':'WS2812B DIN','+3V_MOTOR':'馬達 3 V','GPIO7':'GPIO7','MOTOR_B':'H9013 基極','MOTOR_LOW':'馬達低側','GPIO8':'GPIO8 PWM','AUDIO_LPF':'音訊低通','AUDIO_ATT':'音訊衰減','AUDIO_IN':'PAM8403 輸入'};
+
+
+
+/* ================= 共用 ================= */
+function present(it,s){return it.step<=s && !(it.until && it.until<=s);}
+function netAt(n,s){if(n==null)return null;let v=n;if(typeof n==='object'){let best=null;for(const k of Object.keys(n).map(Number).sort((a,b)=>a-b)){if(k<=s)best=n[k];}v=best;}const al=NET_ALIAS(s);return al[v]||v;}
+const railRow=n=>3+(n-1)*4;
+function parse(at){const [b,r]=at.split(':');
+ if(b==='X'){const k=r.indexOf('.');return {ext:true,mod:r.slice(0,k),pin:r.slice(k+1),key:at};}
+ if(/^R?[+-]/.test(r)){const bot=r[0]==='R';const t=bot?r.slice(1):r;const sg=t[0];const rest=t.slice(1);let n,c=null;if(rest[0]==='@'){c=+rest.slice(1);n=c;}else n=+rest;
+  return {board:b,rail:sg,bot,n,c,key:b+':rail'+(bot?'R':'L')+sg};}
+ const col=r[0],row=+r.slice(1);const side='ABCDE'.includes(col)?'L':'R';return {board:b,col,row,side,key:b+':'+side+row};}
+function icPinHole(it,k){return it.board+':'+(k<=4?'E'+(it.row+k-1):'F'+(it.row+8-k));}
+function endpoints(s){const out=[];for(const it of ITEMS){if(!present(it,s)||it.kind==='module')continue;
+  if(it.kind==='ic'){for(let k=1;k<=8;k++){const [n,from]=it.pins[k];out.push({it,at:icPinHole(it,k),net:(n&&s>=from)?n:null,pin:'Pin '+k});}}
+  else for(const e of it.ends)out.push({it,at:e.at,net:netAt(e.net,s),pin:e.pin});}return out;}
+function analyze(s){const par={};const f=x=>{while(par[x]!==x){par[x]=par[par[x]];x=par[x];}return x;};
+ const add=x=>{if(par[x]===undefined)par[x]=x;};const uni=(a,b)=>{add(a);add(b);par[f(a)]=f(b);};
+ const eps=endpoints(s);for(const e of eps)add(parse(e.at).key);
+ for(const it of ITEMS)if(present(it,s)&&it.kind==='wire')uni(parse(it.ends[0].at).key,parse(it.ends[1].at).key);
+ const byNet={},byRoot={};for(const e of eps){const r=f(parse(e.at).key);if(e.net){(byNet[e.net]=byNet[e.net]||new Set()).add(r);(byRoot[r]=byRoot[r]||new Set()).add(e.net);}}
+ const opens=Object.entries(byNet).filter(([n,s])=>s.size>1).map(([n])=>n);
+ const shorts=Object.values(byRoot).filter(s=>s.size>1).map(s=>[...s]);
+ const spans=[];for(const it of ITEMS){if(!present(it,s)||['wire','ic','bjt','module'].includes(it.kind))continue;const ons=it.ends.filter(e=>{const p=parse(e.at);return !p.ext&&!p.rail;});
+  if(ons.length===2){const a=parse(ons[0].at),b=parse(ons[1].at);const cx={A:0,B:1,C:2,D:3,E:4,F:6,G:7,H:8,I:9,J:10};const d=Math.hypot(cx[a.col]-cx[b.col],a.row-b.row);if(d>10)spans.push({it,d:Math.round(d)});}}
+ return {opens,shorts,spans};}
+const SPAN={};for(let s=1;s<=14;s++)for(const x of analyze(s).spans)SPAN[x.it.id]=x.d;
+
+
+/* ================= ESP32-S3 Super Mini（C 板第 2–10 排，USB 朝第 1 排） ================= */
+const ESPTOP=['TX','RX','GPIO1','GPIO2','GPIO3','GPIO4','GPIO5','GPIO6','GPIO7'];
+const ESPBOT=['5V','GND','3V3','GPIO13','GPIO12','GPIO11','GPIO10','GPIO9','GPIO8'];
+const ESPHOLE={};ESPTOP.forEach((p,i)=>{ESPHOLE['C:B'+(i+2)]=p;ESPHOLE['C:A'+(i+2)]=p;});ESPBOT.forEach((p,i)=>{ESPHOLE['C:I'+(i+2)]=p;ESPHOLE['C:J'+(i+2)]=p;});
+function espPin(at){return ESPHOLE[at]||null;}
+const MODPIN={};ESPTOP.forEach((p,i)=>MODPIN['C:L'+(i+2)]='ESP32 '+p);ESPBOT.forEach((p,i)=>MODPIN['C:R'+(i+2)]='ESP32 '+p);
+function buildModPins(){for(const it of ITEMS)if(it.kind==='module')for(const [h,n] of it.pins)MODPIN[parse(h).key]=it.label+' '+n;}
+function modPin(at){const p=parse(at);return p.ext||p.rail?null:MODPIN[p.key]||null;}
+const EXTNAME={PSU:'實驗電源',ADALM:'ADALM2000',EXT:'外部回饋 5 V',ESP:'ESP32',WS:'WS2812B',REG:'3 V 穩壓',PAM:'PAM8403',SPK:'喇叭',BAT:'電池',BST:'升壓模組',SW:'開關'};
+function fmtAt(at){if(modPin(at))return at+'（'+modPin(at)+'）';const p=parse(at);if(p.ext)return EXTNAME[p.mod]+' '+p.pin;if(p.rail)return p.board+' 板'+(p.bot?'右側':'左側')+(p.rail==='+'?'正軌':'地軌')+(p.c?'（第 '+p.c+' 排旁）':'');return p.board+':'+p.col+p.row;}
+function shortOther(at){if(modPin(at))return modPin(at)+'（'+at[0]+' 板 '+at.slice(2)+'）';const p=parse(at);if(p.ext)return EXTNAME[p.mod]+' '+p.pin;if(p.rail)return p.board+' 板'+(p.bot?'右':'左')+(p.rail==='+'?'＋軌':'−軌');return p.board+' 板 '+p.col+p.row;}
+function netColor(n){if(!n)return 'var(--fg)';
+ if(/^\+5V/.test(n))return 'var(--w-pwr)';if(n==='GND'||n==='BAT−'||n==='SPK−')return 'var(--w-gnd)';if(n==='3V3'||n==='+3V_MOTOR')return 'var(--w-3v3)';
+ if(/^VREF|PPG_FB/.test(n))return 'var(--w-ref)';if(/^PPG/.test(n))return 'var(--w-ppg)';if(/^GSR|U3B/.test(n))return 'var(--w-gsr)';
+ if(/PULSE|VTH|^LED/.test(n)||n==='GPIO9')return 'var(--w-pulse)';if(/MOTOR|GPIO7/.test(n))return 'var(--w-fb)';if(/AUDIO|GPIO8|SPK/.test(n))return 'var(--w-aud)';if(/BAT/.test(n))return 'var(--w-pwr)';return 'var(--fg)';}
+const NS='http://www.w3.org/2000/svg';
+function el(t,a,p){const e=document.createElementNS(NS,t);for(const k in a)e.setAttribute(k,a[k]);if(p)p.appendChild(e);return e;}
+function tx(p,x,y,s,a={}){const e=el('text',Object.assign({x,y,'font-size':9,fill:'var(--fg)'},a),p);e.textContent=s;return e;}
+
+
+/* ================= 電阻四色環 ================= */
+const BANDC=['#111','#8b4513','#d32f2f','#f57c00','#fdd835','#2e7d32','#1565c0','#7b1fa2','#9e9e9e','#ffffff'];
+const BANDN=['黑','棕','紅','橙','黃','綠','藍','紫','灰','白'];
+function resBands(v){const m=/([\d.]+)\s*(k|M)?Ω/.exec(v||'');if(!m)return null;let ohm=parseFloat(m[1])*(m[2]==='k'?1e3:m[2]==='M'?1e6:1);
+ let e=Math.floor(Math.log10(ohm))-1;let two=Math.round(ohm/Math.pow(10,e));if(two>=100){two=Math.round(two/10);e++;}
+ return [Math.floor(two/10),two%10,e];}
+function bandText(v){const b=resBands(v);return b?`${BANDN[b[0]]}${BANDN[b[1]]}${BANDN[b[2]]}金`:'';}
+/* ================= 麵包板幾何（橫放） ================= */
+const P=12,X0=46,BT=150;
+const ROWY={j:BT+48,i:BT+60,h:BT+72,g:BT+84,f:BT+96,e:BT+124,d:BT+136,c:BT+148,b:BT+160,a:BT+172};
+const RAILY={'+':BT+14,'-':BT+26};const RAILB={'+':BT+196,'-':BT+208};
+const BOARDROWS={A:64,B:64,C:64};
+const cx=c=>X0+(c-1)*P;
+const EXTPT={C:{'X:EXT.+5V':{x:cx(11),y:BT+245},'X:EXT.GND':{x:cx(19),y:BT+245}}};
+function holePt(p,hintCol){if(p.rail){const col=p.c||hintCol||railRow(p.n);return {x:cx(col),y:(p.bot?RAILY:RAILB)[p.rail],top:!!p.bot};}
+ const k=p.col.toLowerCase();return {x:cx(p.row),y:ROWY[k],top:'fghij'.includes(k)};}
+function onBoard(at,b){const p=parse(at);return !p.ext&&p.board===b;}
+
+
+/* ================= 滑鼠提示 ================= */
+const SIDE=['一側','另一側'];
+function hum(at){const p=parse(at);if(p.ext||p.rail)return fmtAt(at);const m=modPin(at);return p.board+' 板'+(p.side==='L'?'左':'右')+' '+p.col+p.row+(m?'（'+m+'）':'');}
+function mates(at,it,upTo){const p=parse(at);if(p.ext)return '';const k=p.key;const out=new Set();
+ for(const e of endpoints(upTo)){if(e.it===it)continue;if(parse(e.at).key===k)out.add(e.it.kind==='ic'?e.it.label.split(' ')[0]+' '+e.pin:e.it.label);}
+ for(const m of ITEMS){if(m.kind==='module'&&present(m,upTo))for(const [h,n] of m.pins)if(parse(h).key===k)out.add((m.short||m.label)+' '+n);}
+ if(it.kind!=='module'&&modPin(at))out.add(modPin(at));
+ const a=[...out];return a.length?`<br><span class="tp">　同排還接：${a.slice(0,4).join('、')}${a.length>4?' 等':''}</span>`:'';}
+function tipText(it,upTo){const name=(it.label||'')+(it.value?' '+it.value:'');const band=it.kind==='res'&&bandText(it.value)?'（色環 '+bandText(it.value)+'）':'';
+ const L=[`<b>${name}</b>${band}`];
+ const nn=n=>{const v=netAt(n,upTo);return v?`<span class="tn">${v}</span>`:'<span class="tn">未接</span>';};
+ if(it.kind==='ic'){for(let k=1;k<=8;k++){const [n,from]=it.pins[k];L.push(`Pin ${k}（${hum(icPinHole(it,k))}）${n&&upTo>=from?nn(n):'—'}`);}}
+ else if(it.kind==='module'){if(it.id==='m_esp'){L.push(it.where);}else{L.push(it.where);for(const [h,n] of it.pins)L.push(`${n} 腳插 ${hum(h)}${mates(h,it,upTo)}`);}}
+ else if(it.kind==='wire'){L.push(`一端接 ${hum(it.ends[0].at)}${mates(it.ends[0].at,it,upTo)}`);L.push(`另一端接 ${hum(it.ends[1].at)}${mates(it.ends[1].at,it,upTo)}`);L.push(`節點：${nn(it.ends[0].net)}`);}
+ else{it.ends.forEach((e,i)=>{const who=e.pin?e.pin+(e.pin.endsWith('腳')?'':' 腳'):(it.kind==='ecap'?(i===0?'正極（＋）':'負極（−）'):SIDE[i]||'第 '+(i+1)+' 腳');L.push(`${who}接 ${hum(e.at)}　${nn(e.net)}${mates(e.at,it,upTo)}`);});}
+ if(it.phn)L.push(`<span class="tp">${it.phn}</span>`);
+ return L.join('<br>');}
+function attachTip(g,it,upTo){g.style.cursor='help';g.addEventListener('mouseenter',ev=>{const t=document.getElementById('tip');t.innerHTML=tipText(it,upTo);t.style.display='block';moveTip(ev);});
+ g.addEventListener('mousemove',moveTip);g.addEventListener('mouseleave',()=>{document.getElementById('tip').style.display='none';});}
+function moveTip(ev){const t=document.getElementById('tip');const w=t.offsetWidth,h=t.offsetHeight;let x=ev.clientX+14,y=ev.clientY+14;
+ if(x+w>innerWidth-8)x=ev.clientX-w-14;if(y+h>innerHeight-8)y=ev.clientY-h-14;t.style.left=x+'px';t.style.top=y+'px';}
+
+function renderBoard(b,upTo,hl){
+ const N=BOARDROWS[b];const W=X0+(N-1)*P+30,H=BT+222+175;
+ const svg=el('svg',{viewBox:`0 0 ${W} ${H}`,width:W,height:H,role:'img'});
+ const g0=el('g',{},svg);
+ el('rect',{x:X0-26,y:BT,width:(N-1)*P+52,height:222,rx:8,fill:'var(--board)',stroke:'var(--line)'},g0);
+ el('rect',{x:X0-26,y:BT+106,width:(N-1)*P+52,height:10,fill:'var(--gap)'},g0);
+ for(const [r,y] of Object.entries(RAILY)){el('line',{x1:X0-12,x2:cx(N)+12,y1:y-6,y2:y-6,stroke:r==='+'?'var(--w-pwr)':'var(--w-gsr)','stroke-width':1.2},g0);
+  tx(g0,X0-20,y+3,r==='+'?'+':'−',{fill:'var(--muted)','font-size':10,'text-anchor':'middle'});}
+ for(const [r,y] of Object.entries(RAILB)){el('line',{x1:X0-12,x2:cx(N)+12,y1:y+6,y2:y+6,stroke:r==='+'?'var(--w-pwr)':'var(--w-gsr)','stroke-width':1.2},g0);
+  tx(g0,X0-20,y+3,r==='+'?'+':'−',{fill:'var(--muted)','font-size':10,'text-anchor':'middle'});}
+
+ for(let c=1;c<=N;c++){const x=cx(c);
+  for(const y of [...Object.values(ROWY),...Object.values(RAILY),BT+196,BT+208])el('rect',{x:x-2,y:y-2,width:4,height:4,rx:1,fill:'var(--hole)'},g0);
+  if(c===1||c%5===0){tx(g0,x,BT+40,c,{fill:'var(--muted)','font-size':8,'text-anchor':'middle'});tx(g0,x,BT+190,c,{fill:'var(--muted)','font-size':8,'text-anchor':'middle'});}}
+ for(const k of 'abcdefghij')tx(g0,X0-16,ROWY[k]+3,k.toUpperCase(),{fill:'var(--muted)','font-size':8,'text-anchor':'middle'});
+
+ if(b==='C'&&upTo>=10){const gE=el('g',{},g0);attachTip(gE,ITEMS.find(i=>i.id==='m_esp'),upTo);const g0_=g0;{const g0=gE;const x1=cx(1)+4,x2=cx(10)+8,y1=ROWY.h-8,y2=ROWY.c+8;
+  el('rect',{x:x1,y:y1,width:x2-x1,height:y2-y1,rx:4,fill:'#1d2733'},g0);
+  el('rect',{x:x1-14,y:(y1+y2)/2-11,width:16,height:22,rx:3,fill:'var(--metal)'},g0);
+  tx(g0,x1-6,(y1+y2)/2-15,'USB',{'font-size':7,fill:'var(--muted)','text-anchor':'middle'});
+  el('rect',{x:cx(5)-9,y:(y1+y2)/2-9,width:18,height:18,rx:2,fill:'#3a4554'},g0);
+  tx(g0,cx(6)+2,(y1+y2)/2+3,'ESP32-S3 SuperMini',{'font-size':7.5,fill:'#fff'});
+  ESPTOP.forEach((p,i)=>{const x=cx(i+2);el('rect',{x:x-2.5,y:ROWY.c-2.5,width:5,height:5,fill:'#d9b44a'},g0);tx(g0,0,0,p.replace('GPIO','G'),{'font-size':6.5,fill:'#fff','text-anchor':'end',transform:`translate(${x+2.5},${ROWY.c-6}) rotate(90)`});});
+  ESPBOT.forEach((p,i)=>{const x=cx(i+2);el('rect',{x:x-2.5,y:ROWY.h-2.5,width:5,height:5,fill:'#d9b44a'},g0);tx(g0,0,0,p.replace('GPIO','G'),{'font-size':6.5,fill:'#fff',transform:`translate(${x+2.5},${ROWY.h+6}) rotate(90)`});});}}
+
+ for(const it of ITEMS){if(it.kind!=='module'||it.board!==b||!present(it,upTo)||!it.pins.length)continue;
+  const cols=it.pins.map(([h])=>parse(h).row);const top='fghij'.includes(parse(it.pins[0][0]).col.toLowerCase());
+  const x1=cx(Math.min(...cols))-7,x2=cx(Math.max(...cols))+7;const y1=top?ROWY.h-8:ROWY.e-2,y2=top?ROWY.f+2:ROWY.c+8;
+  const gm=el('g',{opacity:hl&&it.step!==hl?0.25:1},g0);attachTip(gm,it,upTo);
+  el('rect',{x:x1,y:y1,width:x2-x1,height:y2-y1,rx:3,fill:'#1e5f8c'},gm);
+  for(const [h,n] of it.pins){const q=holePt(parse(h));el('rect',{x:q.x-2.5,y:q.y-2.5,width:5,height:5,fill:'#d9b44a'},gm);
+   tx(gm,0,0,n,{'font-size':6.5,fill:'#fff','text-anchor':top?'start':'end',transform:`translate(${q.x+2.3},${top?q.y+5:q.y-5}) rotate(90)`});}
+  tx(gm,(x1+x2)/2,top?y2+9:y1-3,it.short||it.label,{'font-size':7.5,fill:'var(--fg)','text-anchor':'middle','font-weight':600});}
+ // 外部 5 V 電源（畫在 C 板左側，接左側電源軌）
+ const exI=ITEMS.filter(i=>i.id==='ext5p'||i.id==='ext5g');
+ if(EXTPT[b]&&exI.some(i=>present(i,upTo))){const ge=el('g',{opacity:hl&&hl!==11?0.25:1},g0);attachTip(ge,{id:'extbox',kind:'note',label:'外部 5 V 電源',step:11,ends:[],phn:'＋ 接 C 板左正軌（第 11 排旁），− 接 C 板左地軌（第 19 排旁）。C 板左側這組電源軌專給外部 5 V，STEP 14 拆掉外部電源後改由系統 5 V 供電。'},upTo);
+  const y1=BT+245,y2=BT+355,x1=cx(10)-6,x2=cx(20)+6;
+  el('rect',{x:x1,y:y1,width:x2-x1,height:y2-y1,rx:4,fill:'#5b4a2f'},ge);
+  tx(ge,(x1+x2)/2-7,y1+62,'外部 5 V 電源',{'font-size':9,fill:'#fff','text-anchor':'middle','font-weight':700});
+  tx(ge,(x1+x2)/2+8,y1+62,'只接 C 板左側電源軌',{'font-size':7.5,fill:'#f3e3c3','text-anchor':'middle'});
+  for(const [k,pt] of Object.entries(EXTPT[b])){el('rect',{x:pt.x-4,y:pt.y-4,width:8,height:8,rx:1,fill:'#d9b44a'},ge);tx(ge,pt.x,pt.y+18,k.endsWith('GND')?'−':'+',{'font-size':10,'font-weight':700,fill:'#fff','text-anchor':'middle'});}}
+ const gw=el('g',{},svg),gc=el('g',{},svg);
+
+ // 電源軌孔位配置：有同板的孔就放在那一欄；否則找一個空欄，避免板外短線重疊
+ const taken=new Set(),RC={};
+ for(const it of ITEMS){if(!present(it,upTo)||it.kind==='ic'||!it.ends)continue;
+  for(const e of it.ends){const p=parse(e.at);if(p.ext||p.board!==b||p.rail)continue;
+   const others=it.ends.filter(x=>x!==e);const offb=others.some(x=>!onBoard(x.at,b));const railO=others.some(x=>{const q=parse(x.at);return !q.ext&&q.board===b&&q.rail;});
+   if(offb||railO||it.kind==='pot')taken.add(p.row);}}
+ for(const it of ITEMS){if(!present(it,upTo)||it.kind==='ic'||!it.ends)continue;
+  const rails=it.ends.filter(e=>{const p=parse(e.at);return !p.ext&&p.board===b&&p.rail;});if(!rails.length)continue;
+  const hole=it.ends.find(e=>{const p=parse(e.at);return !p.ext&&p.board===b&&!p.rail;});if(hole&&it.kind!=='pot')continue;
+  if(it.kind==='pot'){for(const e of rails){let c=parse(hole.at).row+(e.at.includes('+')?-3:-2);while(taken.has(c))c--;taken.add(c);RC[it.id+e.at]=c;}continue;}
+  const pref=parse(rails[0].at).c||railRow(parse(rails[0].at).n);let c=null;
+  for(let d=0;d<N;d++){for(const cand of [pref+d,pref-d]){if(cand>=1&&cand<=N&&!taken.has(cand)){c=cand;break;}}if(c)break;}
+  taken.add(c);for(const e of rails)RC[it.id+e.at]=c;}
+ const op=it=>hl&&it.step!==hl?0.15:1;
+ const stubUse={};const stub=(g,pt,label,color)=>{const up=pt.top;const key=Math.round(pt.x)+(up?'u':'d');const k=stubUse[key]=(stubUse[key]||0)+1;const x2=pt.x+(k-1)*10;
+  const yE=up?BT-2:BT+224,y2=up?BT-14:BT+236;const d=x2===pt.x?`M${pt.x} ${pt.y} V${y2}`:`M${pt.x} ${pt.y} V${yE} H${x2} V${y2}`;
+  el('path',{d,fill:'none',stroke:'var(--board)','stroke-width':6,'stroke-linecap':'round','stroke-linejoin':'round'},g);
+  el('path',{d,fill:'none',stroke:color,'stroke-width':3,'stroke-linecap':'round','stroke-linejoin':'round'},g);
+  el('circle',{cx:pt.x,cy:pt.y,r:2.8,fill:color},g);el('circle',{cx:x2,cy:y2,r:2.8,fill:color},g);
+  tx(g,0,0,label,{'font-size':9,fill:color,'text-anchor':up?'start':'end',transform:`translate(${x2+3},${up?y2-4:y2+4}) rotate(-90)`});};
+ let laneK=0;const laneUse={};const orth=(a,b)=>{if(a.x===b.x||(a.y===b.y&&Math.abs(a.x-b.x)<=2*P))return `M${a.x} ${a.y} L${b.x} ${b.y}`;
+  const key=Math.round(a.y);const k=laneUse[key]=(laneUse[key]||0)+1;const offs=[6,-6,3,-3,9,-9,4.5,-4.5];const off=offs[(k-1)%offs.length];const ly=a.y+(a.top?-off:off);return `M${a.x} ${a.y} V${ly} H${b.x} V${b.y}`;};
+ const wire=(g,a,b,color)=>{const d=orth(a,b);el('path',{d,fill:'none',stroke:'var(--board)','stroke-width':6,'stroke-linecap':'round','stroke-linejoin':'round'},g);
+  el('path',{d,fill:'none',stroke:color,'stroke-width':3,'stroke-linecap':'round','stroke-linejoin':'round'},g);
+  el('circle',{cx:a.x,cy:a.y,r:2.8,fill:color},g);el('circle',{cx:b.x,cy:b.y,r:2.8,fill:color},g);};
+ for(const it of ITEMS){if(!present(it,upTo)||it.kind==='module')continue;
+  const g=el('g',{opacity:op(it)},it.kind==='wire'?gw:gc);attachTip(g,it,upTo);
+  if(it.kind==='ic'){if(it.board!==b)continue;const x1=cx(it.row)-6,x2=cx(it.row+3)+6;
+   el('rect',{x:x1,y:ROWY.f+5,width:x2-x1,height:ROWY.e-ROWY.f-10,rx:2,fill:'var(--ic)'},g);
+   el('path',{d:`M${x1} ${(ROWY.e+ROWY.f)/2-5} a5 5 0 0 1 0 10`,fill:'var(--board)'},g);
+   tx(g,(x1+x2)/2+3,(ROWY.e+ROWY.f)/2+3,it.label.split(' ')[0],{fill:'#fff','font-size':8,'text-anchor':'middle'});
+   for(let k=1;k<=8;k++){const p=holePt(parse(icPinHole(it,k)));el('rect',{x:p.x-2.5,y:p.y-2.5,width:5,height:5,fill:'var(--metal)'},g);
+    tx(g,p.x,k<=4?p.y+12:p.y-6,k,{'font-size':7,fill:'var(--muted)','text-anchor':'middle'});}
+   continue;}
+  const ends=it.ends;const mine=ends.filter(e=>onBoard(e.at,b));if(!mine.length)continue;
+  const hint=()=>{const h=ends.find(e=>{const p=parse(e.at);return !p.ext&&!p.rail&&p.board===b;});return h?parse(h.at).row:null;};
+  const pts=ends.map(e=>onBoard(e.at,b)?holePt(parse(e.at),RC[it.id+e.at]||hint()):null);
+  const n0=netAt(ends[0].net,upTo);const color=netColor(n0);
+  if(it.kind==='wire'){
+   if(pts[0]&&pts[1])wire(g,pts[0],pts[1],color);
+   else{const i=pts[0]?0:1;const o=ends[1-i].at;if(EXTPT[b]&&EXTPT[b][o])wire(g,pts[i],EXTPT[b][o],color);else stub(g,pts[i],'→ '+shortOther(o),color);}
+   continue;}
+  if(it.kind==='pot'&&pts.every(Boolean)&&ends.every(e=>!parse(e.at).rail)){const xs=pts.map(p=>p.x);const x1=Math.min(...xs)-8,x2=Math.max(...xs)+8;const yy=pts[0].y;
+   el('rect',{x:x1,y:yy-30,width:x2-x1,height:24,rx:10,fill:'var(--metal)',opacity:.85},g);tx(g,(x1+x2)/2,yy-15,'10k 旋鈕',{'font-size':8,'text-anchor':'middle',fill:'#fff'});
+   ends.forEach((e,i)=>{el('line',{x1:pts[i].x,y1:yy-6,x2:pts[i].x,y2:pts[i].y,stroke:'var(--metal)','stroke-width':2},g);el('circle',{cx:pts[i].x,cy:pts[i].y,r:2.4,fill:'var(--metal)'},g);tx(g,pts[i].x,pts[i].y+12,e.pin,{'font-size':7,'text-anchor':'middle'});});continue;}
+  if(it.kind==='pot'){stub(g,pts[0],'→ 10k 可變電阻 中腳','var(--w-pulse)');stub(g,pts[1],'→ 可變電阻 外腳','var(--w-pwr)');stub(g,pts[2],'→ 可變電阻 外腳','var(--w-gnd)');continue;}
+  if(it.kind==='bjt'){const ps=pts.filter(Boolean);const xs=ps.map(p=>p.x);const top=ps[0].top;const by=top?ps[0].y+10:ps[0].y-18;
+   const x1=Math.min(...xs)-6,x2=Math.max(...xs)+6;
+   ends.forEach((e,i)=>{const p=pts[i];if(!p)return;el('line',{x1:p.x,y1:p.y,x2:p.x,y2:by+(top?0:8),stroke:'var(--metal)','stroke-width':2},g);el('circle',{cx:p.x,cy:p.y,r:2.4,fill:'var(--metal)'},g);
+    tx(g,p.x,top?by+20:by-4,e.pin,{'font-size':8,'font-weight':600,'text-anchor':'middle'});});
+   el('rect',{x:x1,y:by,width:x2-x1,height:8,rx:2,fill:'var(--ic)'},g);tx(g,x2+4,by+7,it.label,{'font-size':8,fill:'var(--muted)'});continue;}
+  // 兩腳元件
+  if(!(pts[0]&&pts[1])){const i=pts[0]?0:1;stub(g,pts[i],'→ '+shortOther(ends[1-i].at),color);continue;}
+  const a=pts[0],c2=pts[1];let d,mx,my,vert;
+  if(a.x===c2.x||a.y===c2.y){d=`M${a.x} ${a.y} L${c2.x} ${c2.y}`;mx=(a.x+c2.x)/2;my=(a.y+c2.y)/2;vert=a.x===c2.x;}
+  else{const ly=a.y+(a.top?-6:6);d=`M${a.x} ${a.y} V${ly} H${c2.x} V${c2.y}`;mx=(a.x+c2.x)/2;my=ly;vert=false;}
+  el('path',{d,fill:'none',stroke:'var(--metal)','stroke-width':1.6,'stroke-dasharray':SPAN[it.id]?'4 3':''},g);
+  el('circle',{cx:a.x,cy:a.y,r:2.4,fill:'var(--metal)'},g);el('circle',{cx:c2.x,cy:c2.y,r:2.4,fill:'var(--metal)'},g);
+  const isR=it.kind==='res';const bw=vert?(isR?10:8):(isR?28:20),bh=vert?(isR?28:16):(isR?10:8);let fill='var(--res)';
+  if(it.kind==='cap')fill='var(--cap)';if(it.kind==='ecap')fill='var(--ecap)';if(it.kind==='led')fill='var(--led)';if(it.kind==='diode')fill='var(--ic)';if(it.kind==='motor')fill='var(--metal)';
+  if(it.kind==='led'||it.kind==='motor')el('circle',{cx:mx,cy:my,r:6,fill},g);
+  else el('rect',{x:mx-bw/2,y:my-bh/2,width:bw,height:bh,rx:it.kind==='cap'?4:3,fill,stroke:isR?'#8a7650':'none','stroke-width':.6},g);
+  if(isR){const bd=resBands(it.value);if(bd){const cols=[BANDC[bd[0]],BANDC[bd[1]],BANDC[bd[2]],'#c9a227'];const off=[-9,-4,1,8];
+   cols.forEach((c,i)=>{if(vert)el('rect',{x:mx-bw/2,y:my+off[i]-1.5,width:bw,height:3,fill:c,stroke:c==='#ffffff'?'#999':'none','stroke-width':.4},g);else el('rect',{x:mx+off[i]-1.5,y:my-bh/2,width:3,height:bh,fill:c,stroke:c==='#ffffff'?'#999':'none','stroke-width':.4},g);});}}
+  if(it.kind==='ecap')tx(g,a.x+(vert?5:4),a.y+(vert?(a.y<c2.y?10:-4):-5),'+',{'font-size':9,'font-weight':700,fill:'var(--w-pwr)'});
+  if(it.kind==='diode'){const kx=pts[0].x<pts[1].x?mx-bw/2:mx+bw/2-3;el('rect',{x:kx,y:my-bh/2,width:3,height:bh,fill:'var(--metal)'},g);}
+  if(['led','diode','motor'].includes(it.kind))ends.forEach((e,i)=>tx(g,pts[i].x,pts[i].y+(pts[i].top?-6:12),e.pin,{'font-size':7.5,'font-weight':700,'text-anchor':'middle'}));
+  const lab=(it.value||'')+(SPAN[it.id]?' ⚠':'');
+  if(lab)tx(g,mx+(vert?8:0),my+(vert?3:(a.top?-8:15)),lab,{'font-size':7.5,fill:SPAN[it.id]?'var(--bad)':'var(--muted)','text-anchor':vert?'start':'middle'});
+ }
+ // 直放：整張順時針轉 90°（第 1 排在上、A 在左、J 在右，和照片同方向）；文字轉回水平
+ const VW=+svg.getAttribute('width'),VH=+svg.getAttribute('height');
+ const out=el('svg',{viewBox:`0 0 ${VH} ${VW}`,width:VH,height:VW,role:'img'});const gr=el('g',{transform:`translate(${VH},0) rotate(90)`},out);
+ while(svg.firstChild)gr.appendChild(svg.firstChild);
+ for(const t of gr.querySelectorAll('text')){const tf=t.getAttribute('transform')||'';
+  if(/rotate\(-90\)/.test(tf))continue;
+  if(/rotate\(90\)/.test(tf)){t.setAttribute('transform',tf.replace('rotate(90)','rotate(-90)'));const a=t.getAttribute('text-anchor')||'start';t.setAttribute('text-anchor',a==='start'?'end':a==='end'?'start':a);continue;}
+  const x=+t.getAttribute('x'),y=+t.getAttribute('y');t.setAttribute('transform',`rotate(-90 ${x} ${y})`);}
+ return out;}
+
+/* ================= 架構圖 ================= */
+function arch(){const svg=el('svg',{viewBox:'0 0 900 300',width:900,height:300,role:'img'});
+ const box=(x,y,w,t,s)=>{el('rect',{x,y,width:w,height:46,rx:8,fill:'var(--surface)',stroke:'var(--line)','stroke-width':1.5},svg);tx(svg,x+w/2,y+20,t,{'font-size':12,'font-weight':600,'text-anchor':'middle','font-family':'var(--font-body)'});if(s)tx(svg,x+w/2,y+36,s,{'font-size':10,fill:'var(--muted)','text-anchor':'middle'});};
+ const ln=(d,c,dash)=>el('path',{d,fill:'none',stroke:c,'stroke-width':3,'stroke-dasharray':dash||''},svg);
+ const lb=(x,y,s,c,a)=>tx(svg,x,y,s,{'font-size':10,fill:c||'var(--muted)','text-anchor':a||'start'});
+ box(10,20,90,'W1','1.2 Hz 正弦');box(130,20,110,'高通','1 µF／330 kΩ');box(270,20,110,'放大 ×11','U1 LM358 A');box(410,20,110,'低通','33 kΩ／1 µF');box(560,20,120,'比較器','U2 LM393');
+ box(130,100,250,'VREF ≈ 1 V','分壓 → U1 B 緩衝（Pin 7）');
+ box(10,180,90,'W2','0.5–2 V 直流');box(130,180,110,'低通','100 kΩ／10 µF');box(270,180,110,'緩衝器','U3 LM358 A');
+ box(560,180,120,'ADC 分壓 ÷2','100k/100k＋100nF');box(740,100,140,'ESP32-S3（新）','C 板');
+ box(740,190,140,'WS2812B／馬達','／PAM8403');
+ ln('M100 43 H130','var(--w-ppg)');ln('M240 43 H270','var(--w-ppg)');ln('M380 43 H410','var(--w-ppg)');ln('M520 43 H560','var(--w-ppg)');
+ ln('M680 43 H810 V100','var(--w-pulse)');lb(690,36,'PULSE_OUT → GPIO6','var(--w-pulse)');
+ ln('M185 100 V66','var(--w-ref)');ln('M325 100 V66','var(--w-ref)');lb(192,90,'VREF','var(--w-ref)');
+ ln('M540 43 V150 H600 V180','var(--w-ppg)');lb(546,140,'PPG_OUT','var(--w-ppg)');
+ ln('M100 203 H130','var(--w-gsr)');ln('M240 203 H270','var(--w-gsr)');ln('M380 203 H460 V215 H560','var(--w-gsr)');lb(388,196,'GSR_OUT','var(--w-gsr)');
+ ln('M680 203 H710 V123 H740','var(--w-gsr)');lb(600,262,'→ GPIO4（PPG_ADC）、GPIO5（GSR_ADC）','var(--w-gsr)');
+ ln('M810 146 V190','var(--w-fb)');lb(816,172,'GPIO7／8／9','var(--w-fb)');
+ lb(10,290,'A 板：高通、放大、低通、比較器、GSR 低通　B 板：GSR 緩衝、ADC 分壓　C 板：新 ESP32 與回饋模組','var(--muted)');
+ return svg;}
+
+/* ================= 版面 ================= */
+let UPTO=14,HL=null;
+function drawBoards(){for(const b of ['A','B','C']){const f=document.getElementById('fig'+b);f.innerHTML='';f.appendChild(renderBoard(b,UPTO,HL));}
+ document.querySelectorAll('#stepPick button').forEach(x=>x.setAttribute('aria-pressed',+x.dataset.s===UPTO));}
+function init(){buildModPins();
+ // 結論
+ const lines=[];for(let s=1;s<=14;s++){const a=analyze(s);const p=[];if(a.opens.length)p.push('開路 '+a.opens.join('、'));if(a.shorts.length)p.push('短路 '+a.shorts.map(x=>x.join('＋')).join('、'));if(p.length)lines.push(`STEP ${s}：${p.join('；')}`);}
+ const sp=[...new Set(Object.keys(SPAN))].map(id=>{const it=ITEMS.find(i=>i.id===id);return `${it.label} ${it.value}（跨約 ${SPAN[id]} 孔）`;});
+ document.getElementById('autoSummary').innerHTML=lines.length?`<p class="note bad"><b>自動檢查發現問題：</b>${lines.join('<br>')}</p>`:
+  `<p class="note ok"><b>電氣連接是對的。</b>依麵包板導通規則（同排 A–E 相通、同排 F–J 相通、同一電源軌相通）把 STEP 1–14 的孔位全部接起來檢查：沒有同名節點斷開，沒有不同節點被接在一起，所有模組都有共地。A、B 板的孔位這一版改成照你 STEP 4–10 照片逐孔判讀的實際位置（Codex「指定插孔」那套重排座標已不用）；照片角度或被線擋住、只能推測的地方，滑鼠移到元件上會看到「照片看不清」的說明。${sp.length?'有 '+sp.length+' 顆元件兩腳太遠：'+sp.join('、'):''}</p>`;
+ const cls={high:'bad',photo:'',mid:'',low:'info',good:'ok'},pre={high:'紀錄問題',photo:'和照片不同',mid:'電路建議',low:'小提醒',good:'檢查通過'};const order={high:0,photo:1,mid:2,low:3,good:4};
+ document.getElementById('issueList').innerHTML=ISSUES.slice().sort((a,b)=>order[a.lv]-order[b.lv]).map(x=>`<p class="note ${cls[x.lv]}"><b>${pre[x.lv]}${x.step?`｜STEP ${x.step}`:''}｜${x.t}</b><br>${x.d}</p>`).join('');
+ document.getElementById('archFig').appendChild(arch());
+ // 節點表
+ const pos={};for(const e of endpoints(14)){if(!e.net)continue;const p=parse(e.at);if(p.ext||p.rail)continue;(pos[e.net]=pos[e.net]||new Set()).add(p.board+' '+(p.side==='L'?'左':'右')+' '+p.row);}
+ let h='<tr><th>節點</th><th>說明</th><th>紀錄中的位置（排）</th><th>線色</th></tr>';
+ for(const [n,d] of Object.entries(NET_DESC)){const ps=pos[n]?[...pos[n]]:[];h+=`<tr><td class="mono nw">${n}</td><td>${d}</td><td class="mono">${ps.slice(0,5).join('、')}${ps.length>5?'…':''}</td><td><span class="w" style="--c:${netColor(n)}"></span></td></tr>`;}
+ document.getElementById('nodeTbl').innerHTML=h;
+ // IC
+ document.getElementById('chips').innerHTML=ITEMS.filter(i=>i.kind==='ic').map(it=>{const pn=k=>it.pins[k][0]||'未使用';const c=[];for(let k=1;k<=4;k++){c.push(`<div class="${it.pins[k][0]?'':'na'}"><b>${k}</b> ${pn(k)}</div>`);c.push(`<div class="${it.pins[9-k][0]?'':'na'}">${pn(9-k)} <b>${9-k}</b></div>`);}
+  return `<div class="chipbox"><b>${it.label}</b> <span class="sub">${it.board} 板第 ${it.row}–${it.row+3} 排</span><div class="chip">${c.join('')}</div>${it.id==='U2'?'<p class="sub" style="margin-top:6px">Pin 5、6 浮接，建議接 GND。</p>':''}</div>`;}).join('');
+ // 板外
+ let eh='<tr><th>板外模組腳位</th><th>接到</th><th>節點</th><th>STEP</th></tr>';
+ for(const it of ITEMS){if(it.kind!=='wire')continue;const x=it.ends.find(e=>e.at.startsWith('X:'));if(!x)continue;const o=it.ends.find(e=>e!==x);
+  eh+=`<tr><td class="nw">${fmtAt(x.at)}</td><td class="mono nw">${fmtAt(o.at)}</td><td><span class="w" style="--c:${netColor(netAt(x.net,14))}">${netAt(x.net,it.step)}</span></td><td class="mono">${it.step}${it.until?`（STEP ${it.until} 拔除）`:''}</td></tr>`;}
+ document.getElementById('extTbl').innerHTML=eh;
+ // 圖例
+ document.getElementById('legend').innerHTML=[['var(--w-pwr)','5 V'],['var(--w-gnd)','GND'],['var(--w-3v3)','3.3 V'],['var(--w-ref)','VREF'],['var(--w-ppg)','PPG'],['var(--w-gsr)','GSR'],['var(--w-pulse)','脈衝／燈光'],['var(--w-fb)','馬達'],['var(--w-aud)','音訊']].map(([c,t])=>`<span class="w" style="--c:${c}">${t}</span>`).join('')+'<span>虛線元件＝孔位太遠插不到</span>';
+ const sp2=document.getElementById('stepPick');for(let s=1;s<=14;s++){const bt=document.createElement('button');bt.type='button';bt.textContent='STEP '+s;bt.dataset.s=s;bt.onclick=()=>{UPTO=s;HL=null;drawBoards();};sp2.appendChild(bt);}
+ // 步驟卡
+ const saved=JSON.parse(localStorage.getItem('wiringCheck2')||'{}');let html='';
+ for(let s=1;s<=14;s++){const S=STEPS[s];const its=ITEMS.filter(i=>i.step===s||i.until===s);const flag=its.some(i=>i.ph==='diff'||SPAN[i.id]);
+  html+=`<div class="step${flag?' flag':''}"><div class="step-head"><span class="num">STEP ${String(s).padStart(2,'0')}</span><h3>${S.t}</h3><button type="button" class="btn" data-hl="${s}" style="margin-left:auto">在圖上標出</button></div><p class="sub">${S.d}</p><ul class="todo">`;
+  for(const it of its){const rm=it.until===s;const key=it.id+(rm?'-rm':'');let body;
+   if(it.kind==='module')body=`<b>放置 ${it.label}</b>：${it.where}`;
+   else if(it.kind==='ic')body=`<b>${it.label}</b>：插 ${it.board} 板第 ${it.row}–${it.row+3} 排，跨 E／F，缺口朝第 1 排`;
+   else body=`<b>${it.label}</b>${it.value?' '+it.value:''}${it.kind==='res'?`<span class="tag plan">${bandText(it.value)}</span>`:''}：`+it.ends.map(e=>`${e.pin?e.pin+' ':''}<span class="mono">${fmtAt(e.at)}</span>`).join(' → ')+`　<span class="sub">（${[...new Set(it.ends.map(e=>netAt(e.net,s)))].join(' → ')}）</span>`;
+   if(rm)body=`拆除 ${body}`;
+   const tags=(rm?'<span class="tag rm">這一步拆除</span>':'')+(it.until&&!rm?`<span class="tag rm">STEP ${it.until} 會拆</span>`:'')+(it.ph==='diff'&&!rm?'<span class="tag diff">和照片不同</span>':'')+(it.ph==='unk'&&!rm?'<span class="tag diff" style="opacity:.75">照片看不清，請確認</span>':'')+(SPAN[it.id]&&!rm?`<span class="tag span">跨 ${SPAN[it.id]} 孔插不到</span>`:'')+(it.ph==='plan'&&!rm?'<span class="tag plan">新配置</span>':'');
+   const note=((it.ph==='diff'||it.ph==='unk')&&it.phn&&!rm)?`<br><span class="sub">${it.phn}</span>`:'';
+   html+=`<li><label><input type="checkbox" data-k="${key}" ${saved[key]?'checked':''}><span>${body}${tags}${note}</span></label></li>`;}
+  html+='</ul>';
+  html+=`<p class="note info"><b>接完檢查：</b>${S.chk}</p>`;
+  for(const x of ISSUES.filter(x=>x.step===s&&x.lv!=='good'))html+=`<p class="note ${x.lv==='high'?'bad':x.lv==='low'?'info':''}"><b>${x.t}</b><br>${x.d}</p>`;
+  html+='</div>';}
+ const sl=document.getElementById('steplist');if(sl){sl.innerHTML=html;
+ const upd=()=>{const all=[...sl.querySelectorAll('input[data-k]')];const n=all.filter(c=>c.checked).length;document.getElementById('pct').textContent=`${n}/${all.length}`;document.getElementById('barfill').style.width=(100*n/all.length)+'%';};
+ sl.querySelectorAll('input[data-k]').forEach(c=>c.onchange=()=>{const sv=JSON.parse(localStorage.getItem('wiringCheck2')||'{}');sv[c.dataset.k]=c.checked;localStorage.setItem('wiringCheck2',JSON.stringify(sv));upd();});
+ document.getElementById('reset').onclick=()=>{localStorage.removeItem('wiringCheck2');sl.querySelectorAll('input[data-k]').forEach(c=>c.checked=false);upd();};
+ sl.querySelectorAll('button[data-hl]').forEach(bt=>bt.onclick=()=>{const s=+bt.dataset.hl;UPTO=s;HL=s;drawBoards();
+  const b=ITEMS.find(i=>i.step===s&&(i.board||(i.ends||[]).some(e=>!e.at.startsWith('X:'))));const bd=b?(b.board||parse(b.ends.find(e=>!e.at.startsWith('X:')).at).board):'A';document.getElementById('fig'+bd).scrollIntoView({behavior:'smooth',block:'center'});});
+ upd();}drawBoards();
+}
+init();
+</script>
+</body>
+</html>

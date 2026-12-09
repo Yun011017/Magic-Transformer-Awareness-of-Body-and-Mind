@@ -8,7 +8,7 @@
 //    3. Wi-Fi + WebSocket（/ws）每 40 ms 傳送一筆 JSON 給網頁
 //    4. 從 LittleFS 提供網頁（data/ 資料夾，含 three.js 與 3D 寵物）
 //    5. Serial 輸出 Serial Plotter 格式（STEP 10-1 驗證用，網頁 USB 模式也能讀）
-//    6. 預留 WS2812B／震動馬達／喇叭回饋（config.h 開關，預設關閉）
+//    6. WS2812B／震動馬達／喇叭回饋（config.h 的 FULL_FEEDBACK：0 數據＋網頁版、1 實體＋網頁版）
 //
 //  需要的函式庫（Arduino IDE → 程式庫管理員）：
 //    - ESP Async WebServer（作者 ESP32Async）
@@ -93,8 +93,10 @@ void startBaseline() {
 // ---------- 回饋（STEP 11～13，預設關閉） ----------
 void feedbackBeat() {
 #if ENABLE_MOTOR
-  digitalWrite(PIN_MOTOR, HIGH);
-  motorOffAt = millis() + 120;   // 每次心跳震動 120 ms（非阻塞）
+  // 強度依 GSR 分級：40%／50%／60%，上限 60%（馬達平均約 3 V）
+  static const int pwm[3] = {MOTOR_PWM_MIN, (MOTOR_PWM_MIN + MOTOR_PWM_MAX) / 2, MOTOR_PWM_MAX};
+  analogWrite(PIN_MOTOR, pwm[gsrLevel()]);
+  motorOffAt = millis() + MOTOR_BUZZ_MS;   // 非阻塞，時間到在 feedbackUpdate() 關掉
 #endif
 #if ENABLE_SPEAKER
   static const int tones[3] = {523, 659, 784};   // C5 / E5 / G5，依 GSR 分級
@@ -104,7 +106,7 @@ void feedbackBeat() {
 
 void feedbackUpdate() {
 #if ENABLE_MOTOR
-  if (motorOffAt && millis() > motorOffAt) { digitalWrite(PIN_MOTOR, LOW); motorOffAt = 0; }
+  if (motorOffAt && millis() > motorOffAt) { analogWrite(PIN_MOTOR, 0); motorOffAt = 0; }
 #endif
 #if ENABLE_WS2812
   // 顏色依 GSR 分級：青綠 → 粉紅 → 紫；亮度在心跳後衰減
@@ -186,11 +188,11 @@ void setup() {
 
 #if ENABLE_MOTOR
   pinMode(PIN_MOTOR, OUTPUT);
-  digitalWrite(PIN_MOTOR, LOW);
+  analogWrite(PIN_MOTOR, 0);
 #endif
 #if ENABLE_WS2812
   pixels.begin();
-  pixels.setBrightness(80);
+  pixels.setBrightness(WS2812_BRIGHT);
   pixels.clear();
   pixels.show();
 #endif

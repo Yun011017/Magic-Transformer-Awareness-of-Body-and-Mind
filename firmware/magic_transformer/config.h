@@ -7,17 +7,33 @@
 #define PIN_GSR_ADC     5   // GSR_OUT 經 100k/100k 分壓 + 100 nF
 #define PIN_PULSE       6   // LM393 PULSE_OUT（4.7 kΩ 上拉改接 3V3！）
 
-// ---------- 回饋輸出（STEP 11～13，現階段先不接） ----------
-#define PIN_MOTOR       7   // S9013 震動馬達驅動
-#define PIN_SPEAKER     8   // PAM8403 音效（PWM）
+// ---------- 回饋輸出（STEP 11～13） ----------
+#define PIN_MOTOR       7   // H9013 震動馬達驅動（經 330 Ω，Base–GND 10 kΩ，馬達並聯 1N4007）
+#define PIN_SPEAKER     8   // PAM8403 音效（PWM → 1 kΩ/100 nF → 33 kΩ/1 kΩ → 1 µF）
 #define PIN_WS2812      9   // WS2812B DATA（經 330 Ω）
 // GPIO 10～14：GC9A01 圓形螢幕（之後再加）
 
-// 要啟用哪些回饋元件：接好、測試過再改成 1
-#define ENABLE_WS2812   0   // 需要安裝 Adafruit NeoPixel 函式庫
+// ===== 版本切換（改這一行就好） =====
+// 0：數據＋網頁版 —— 只讀 PPG／GSR／脈衝，經 Wi-Fi 傳到網頁（USB 供電，第一階段 Demo）
+// 1：實體＋網頁版 —— 再加上燈環、喇叭、震動馬達回饋，可用電池供電（STEP 15 第二階段 Demo）
+#define FULL_FEEDBACK   0
+
+#if FULL_FEEDBACK
+#define ENABLE_WS2812   1   // 需要安裝 Adafruit NeoPixel 函式庫
+#define ENABLE_MOTOR    1
+#define ENABLE_SPEAKER  1
+#else
+#define ENABLE_WS2812   0
 #define ENABLE_MOTOR    0
 #define ENABLE_SPEAKER  0
-#define WS2812_COUNT    1
+#endif
+#define WS2812_COUNT    16  // 圓形燈環 16 顆
+#define WS2812_BRIGHT   25  // 0～255，與 STEP 11 的 MAX_BRIGHTNESS 相同
+
+// 震動馬達：沒有 3 V 穩壓器，馬達正端接 5 V，以 PWM 限制平均電壓（STEP 12）
+#define MOTOR_PWM_MIN   102 // 40%，約 2 V
+#define MOTOR_PWM_MAX   153 // 60%，約 3 V，不可再調高
+#define MOTOR_BUZZ_MS   150 // 每次心跳震動時間
 
 // ---------- Wi-Fi ----------
 // WIFI_MODE_AP：ESP32 自己開熱點，手機／電腦連上後開 http://192.168.4.1（不需要網路，Demo 最穩）

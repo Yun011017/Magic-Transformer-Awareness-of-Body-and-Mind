@@ -116,7 +116,7 @@ tools/
 signals/
   generate_signals.py     產生擬真 PPG／GSR 階梯波形 CSV（Scopy Buffer 模式）
 hardware/                 腳位表、BOM
-docs/                     實驗紀錄摘要、期中 Demo 流程
+docs/                     實驗紀錄摘要、階段 Demo 流程
 simulation/               （待補）LTspice .asc 檔與模擬結果
 enclosure/                （待補）3D 外殼模型
 ```

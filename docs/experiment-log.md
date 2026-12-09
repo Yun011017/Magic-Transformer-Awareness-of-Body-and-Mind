@@ -1,16 +1,25 @@
-# 實驗紀錄摘要（STEP 1～10）
+# 實驗紀錄摘要（STEP 1～15）
 
-完整的接線照片、示波器截圖與推導請見書面報告《生理訊號類比處理與回饋電路之設計、實作與驗證》。這裡整理每一步的設計值與實測結果，方便對照。
+完整的接線照片、示波器截圖與推導請見書面報告 [《生理訊號類比處理與回饋電路之設計、實作與驗證》](report/生理訊號類比處理與回饋電路之設計、實作與驗證.md)；麵包板孔位見 [訊號節點、元件位置與接線紀錄](report/訊號節點、元件位置與接線紀錄.md)，視覺化接線圖見 `report/接線核對.html`。這裡整理每一步的設計值與實測結果，方便對照。
 
 測試訊號（除另註明）：ADALM2000 W1，Sine 1.2 Hz（≈ 72 BPM）、100 mVpp、offset 1.5 V。
 
-## 前置電路（STEP 1～3）
+PPG、GSR 感測器與圓形螢幕目前還沒到貨，所以 STEP 4～15 都先用 ADALM2000 W1／W2 模擬 PPG 與 GSR 訊號，螢幕顯示也還沒接；到貨後只要換掉訊號來源。
 
-| 步驟 | 內容 | 結果 |
-| --- | --- | --- |
-| STEP 1 | IC 5 V 單電源、100 nF 去耦 | 完成 |
-| STEP 2 | 1 V 參考電壓分壓 | VREF 實測 **969.6 mV**（誤差 3.04%） |
-| STEP 3 | LM358 電壓緩衝器 | 完成 |
+## STEP 1｜運放與比較器電源（5 V 單電源）
+
+- LM358 ×2、LM393 的 Pin 8 接 5 V、Pin 4 接 GND，各顆旁加 100 nF 去耦
+- 實測：Pin 8 約 5 V、Pin 4 為 0 V
+
+## STEP 2｜1 V 參考電壓分壓（上臂 10 kΩ × 4 串聯、下臂 10 kΩ、並 10 µF）
+
+- 理論 VREF = 5 V × 10k / 50k = 1 V
+- 實測接近理論 1 V
+
+## STEP 3｜LM358 B 通道電壓追隨器（Pin 5／6／7）
+
+- 實測輸出接近 1 V
+- STEP 4 接入後 VREF **969.6 mV**（誤差 3.04%）
 
 ## STEP 4｜PPG 高通濾波（330 kΩ、1 µF）
 
@@ -40,7 +49,7 @@
 - VTH 實測 **1.036 V**（目標 1 V，誤差 3.6%，紋波 3.5 mV）
 - PULSE_OUT：5.161 Vpp 方波、約 1.2 Hz、週期約 833 ms、duty 約 48%
 
-## STEP 8｜H9013 LED 驅動（基極 10 kΩ、LED 1 kΩ）
+## STEP 8｜H9013 LED 驅動（基極 10 kΩ、LED 1 kΩ；STEP 10 拔掉基極電阻）
 
 - 集極與 PULSE_OUT 呈**反相方波**，LED 以約 1.2 Hz 閃爍
 - 接上後 PULSE_OUT 降到 3.715 Vpp：基極電流流過 4.7 kΩ 上拉，理論 HIGH ≈ 3.625 V，與實測接近
@@ -58,12 +67,33 @@
 - GSR_ADC：W2 = 1 V 時 **477.4 mV**（理論 500 mV）
 - LM393 上拉改 3.3 V、移除 LED 支路：PULSE_OUT 3.422 Vpp、約 1.2 Hz
 - Duty 降到約 **18%**：分壓讓 PPG_OUT 平均降到 0.860 V，門檻 1.036 V 相對偏高 → 建議把 VTH 調到約 **0.86 V**
-- 待補：Arduino Serial Plotter 截圖（STEP 10-1）→ 使用 `firmware/magic_transformer`，`SERIAL_PLOTTER = 1`
+- Serial Plotter：PPG 約 220～680 mV 週期波形、GSR 固定輸入下約 500 mV、PULSE 在 0／1000 正常切換
+- 新的 ESP32-S3 放 C 板第 2–10 排；GPIO4 PPG_ADC、GPIO5 GSR_ADC、GPIO6 PULSE_OUT
 
-## 接下來（STEP 10-1 ～ 10-3）
+## STEP 11｜WS2812B 燈光回饋（GPIO9 → 330 Ω → DIN，5 V 旁 1000 µF）
 
-| 步驟 | 驗證目標 | 怎麼做 |
-| --- | --- | --- |
-| 10-1 | Serial Plotter 看到 PPG、GSR、PULSE | 燒錄韌體，開 Serial Plotter（115200） |
-| 10-2 | 網頁即時收到 ESP32 資料 | 手機／電腦連 `MagicTransformer` Wi-Fi，開 http://192.168.4.1 |
-| 10-3 | 生理訊號控制虛擬寵物 | 照 [期中 Demo 流程](midterm-demo.md) 改 W1 頻率與 W2 電壓 |
+- 16 顆圓形燈環，外部 5 V 供電（C 板左側電源軌專給外部 5 V）
+- PULSE_OUT 上升緣 → 燈環亮起後 400 ms 衰減；GSR_ADC 經 EMA 平滑 + 遲滯（450／550 mV ± 10 mV）→ 青綠／粉紅／紫
+- 實測：W2 0.7／1.0／1.3 V 對應三種顏色，燈環隨 W1 心跳閃爍
+
+## STEP 12｜震動馬達（GPIO7 → 330 Ω → H9013，Base–GND 10 kΩ，馬達並聯 1N4007）
+
+- 沒有 3 V 穩壓器：馬達正端接 5 V，PWM 工作週期上限 60%（`analogWrite` 153），平均約 3 V
+- PULSE_OUT 每個有效上升緣震動 150 ms；GSR 450～550 mV 對應 PWM 40%～60%
+
+## STEP 13｜PAM8403 音效（GPIO8 PWM）
+
+- 1 kΩ／100 nF 低通，fc ≈ **1.59 kHz**；33 kΩ／1 kΩ 衰減，比例 ≈ **0.0294**（3.3 V → 約 0.1 V）；1 µF 無極性耦合 → L-IN
+- 理論：200／500 Hz 幾乎不衰減，1000 Hz 約降 1.5 dB；每次心跳發一聲
+
+## STEP 14｜電池供電
+
+- 503040 鋰電池（3.7 V、600 mAh）→ 充電升壓模組 5 V → 滑動開關 → 系統 5 V（A、B、C 板、ESP32、燈環、PAM8403、馬達）
+- 改電池供電前先拔 ADALM2000 V+ 與 ESP32 USB，兩組電源不並聯
+
+## STEP 15｜實體裝置 + 網頁整合展示
+
+- 韌體 `firmware/magic_transformer` 有兩版：`config.h` 的 `FULL_FEEDBACK` = 0 為數據＋網頁版、= 1 為實體＋網頁版（燈環、喇叭、震動），GSR 相對基準分 3 級
+- 分級對應：青綠／粉紅／紫、震動 40%／50%／60%、短音 523／659／784 Hz
+- 網頁經 Wi-Fi `MagicTransformer`（http://192.168.4.1）即時顯示 PPG、BPM、GSR 與 3D 寵物
+- 展示流程見 [Demo 流程](midterm-demo.md)
