@@ -121,7 +121,7 @@ function updateScenario() {
 }
 
 // ---------- 4. 結果回顧 ----------
-function fmtPct(x) { return x === null || x === undefined ? '--' : `${x >= 0 ? '+' : ''}${(x * 100).toFixed(0)}%`; }
+function fmtPct(x) { return x === null || x === undefined ? '--' : `${x >= 0 ? '+' : ''}${x.toFixed(3)} V`; }   // GSR 與基準的電壓差
 function fmtBpm(x) { return x ? x.toFixed(0) : '--'; }
 
 function renderSummary() {
@@ -192,7 +192,7 @@ function tick() {
 
   drawPpg($('ppgChart'), state.ppg, state.ppg.length ? state.ppg[state.ppg.length - 1].t : now);
   drawGsr($('gsrChart'), state.gsr, state.gsr.length ? state.gsr[state.gsr.length - 1].t : now,
-    state.baseline?.gsr, CONFIG.gsrLevels, CONFIG.gsrFloor);
+    state.baseline?.gsr, CONFIG.gsrLevels);
 
   if (now - lastUi > 200) {
     lastUi = now;

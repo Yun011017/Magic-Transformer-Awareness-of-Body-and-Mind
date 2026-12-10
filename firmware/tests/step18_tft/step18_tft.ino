@@ -13,10 +13,10 @@
 
 #define TFT_CS    10
 #define TFT_MOSI  11   // 模組標示 SDA
-#define TFT_SCK   12
-#define TFT_DC    13   // 模組標示 A0
+#define TFT_SCK   12   // 模組標示 SCL
+#define TFT_DC    13   // 模組標示 DC
 #define TFT_RST   3
-#define TFT_LED   1    // 背光
+#define TFT_LED   1    // 模組標示 BLK（背光）
 
 Adafruit_ST7735 tft = Adafruit_ST7735(TFT_CS, TFT_DC, TFT_MOSI, TFT_SCK, TFT_RST);
 

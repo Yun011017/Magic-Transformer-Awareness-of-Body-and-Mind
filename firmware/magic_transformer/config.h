@@ -11,7 +11,17 @@
 #define PIN_MOTOR 7    // H9013 震動馬達驅動（經 330 Ω，Base–GND 10 kΩ，馬達並聯 1N4007）
 #define PIN_SPEAKER 8  // PAM8403 音效（PWM → 1 kΩ/100 nF → 33 kΩ/1 kΩ → 1 µF）
 #define PIN_WS2812 9   // WS2812B DATA（經 330 Ω）
-// GPIO 10～14：GC9A01 圓形螢幕（之後再加）
+
+// ---------- 螢幕（STEP 18，1.44 吋 ST7735S，128×128） ----------
+// 模組腳位：GND、VCC(3V3)、SCL、SDA、RES、DC、CS、BLK；之後換 GC9A01 圓形螢幕沿用同一組 SPI 腳位
+#define ENABLE_TFT 1   // 需要 Adafruit GFX Library、Adafruit ST7735 and ST7789 Library；沒接螢幕改 0
+#define PIN_TFT_SCL 12
+#define PIN_TFT_SDA 11
+#define PIN_TFT_CS 10
+#define PIN_TFT_DC 13
+#define PIN_TFT_RES 3
+#define PIN_TFT_BLK 1
+#define TFT_TAB INITR_144GREENTAB  // 白屏、顏色怪或畫面偏移時改 INITR_BLACKTAB
 
 // ===== 版本切換（改這一行就好） =====
 // 0：數據＋網頁版 —— 只讀 PPG／GSR／脈衝，經 Wi-Fi 傳到網頁（USB 供電，第一階段 Demo）
@@ -59,8 +69,8 @@
 #define BEAT_TIMEOUT_MS 3000    // 超過 3 秒沒心跳 → 手指離開
 #define BPM_AVG_COUNT 5
 
-// ---------- GSR 分級（相對於基準的變化比例） ----------
+// ---------- GSR 分級（GSR_OUT 與基準的電壓差，單位 V） ----------
+// 實際 Grove GSR 感測器緊張時只變動約 0.1 V，所以改用絕對電壓差分級
 #define GSR_BASELINE_MS 10000
-#define GSR_LEVEL1 0.30f  // ≥ 30% → 有變化
-#define GSR_LEVEL2 1.50f  // ≥ 150% → 變化明顯
-#define GSR_FLOOR_V 0.10f
+#define GSR_LEVEL1 0.04f  // |ΔV| ≥ 0.04 V → 有變化
+#define GSR_LEVEL2 0.10f  // |ΔV| ≥ 0.10 V → 變化明顯

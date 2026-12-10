@@ -55,7 +55,7 @@ export function drawPpg(canvas, data, now) {
 }
 
 // GSR 趨勢 + 基準線 + 分級門檻
-export function drawGsr(canvas, data, now, baseline, levels, floor) {
+export function drawGsr(canvas, data, now, baseline, levels) {
   const { ctx, w, h } = fit(canvas);
   grid(ctx, w, h);
   if (data.length < 2) { label(ctx, '等待訊號…', 10, 18); return; }
@@ -69,13 +69,16 @@ export function drawGsr(canvas, data, now, baseline, levels, floor) {
   const Y = (v) => h - 6 - ((v - min) / (max - min)) * (h - 12);
 
   if (baseline) {
-    const base = Math.max(baseline, floor);
+    // 基準上下各畫兩段門檻（電壓差 levels[0]、levels[1]）
     const bands = [
-      [baseline + base * levels[0], baseline + base * levels[1], 'rgba(255,143,200,0.08)'],
-      [baseline + base * levels[1], max, 'rgba(169,139,255,0.12)'],
+      [baseline + levels[0], baseline + levels[1], 'rgba(255,143,200,0.08)'],
+      [baseline + levels[1], max, 'rgba(169,139,255,0.12)'],
+      [baseline - levels[1], baseline - levels[0], 'rgba(255,143,200,0.08)'],
+      [min, baseline - levels[1], 'rgba(169,139,255,0.12)'],
     ];
     for (const [a, b, c] of bands) {
-      if (a < max) { ctx.fillStyle = c; ctx.fillRect(0, Y(Math.min(b, max)), w, Y(a) - Y(Math.min(b, max))); }
+      const lo = Math.max(a, min), hi = Math.min(b, max);
+      if (hi > lo) { ctx.fillStyle = c; ctx.fillRect(0, Y(hi), w, Y(lo) - Y(hi)); }
     }
     ctx.setLineDash([5, 4]);
     ctx.strokeStyle = 'rgba(111,227,212,0.9)';

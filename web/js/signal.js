@@ -6,9 +6,8 @@ export const CONFIG = {
   noBeatTimeoutMs: 3000,    // 超過這段時間沒有心跳，就視為手指離開
   bpmWindow: 5,             // 以最近 5 個間隔的中位數計算 BPM
   baselineMs: 10000,        // 建立基準的時間
-  gsrFloor: 0.1,            // 計算比例時的最小基準電壓，避免除以 0
-  // GSR 相對基準的變化比例分級（對應 ADALM2000 測試：0.5 V → 1 V 為 +100%、→ 2 V 為 +300%）
-  gsrLevels: [0.3, 1.5],
+  // GSR 與基準的電壓差分級（V）：實際感測器緊張時約變動 0.1 V
+  gsrLevels: [0.04, 0.10],
 };
 
 export const LEVEL_TEXT = ['平穩', '有變化', '變化明顯'];
@@ -110,8 +109,7 @@ export class SignalState {
 
   gsrDelta() {
     if (!this.baseline || this.gsrNow === null) return null;
-    const base = Math.max(this.baseline.gsr, CONFIG.gsrFloor);
-    return (this.gsrNow - this.baseline.gsr) / base;
+    return this.gsrNow - this.baseline.gsr;   // 與基準的電壓差（V）
   }
 
   // 0：平穩、1：有變化、2：變化明顯

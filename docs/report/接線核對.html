@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>生理訊號電路 接線核對手冊</title>
+<title>生理訊號類比處理與回饋電路</title>
 <style>
 :root{
   --bg:#f6f7f9; --surface:#ffffff; --fg:#1b2230; --muted:#5b6577; --line:#dde2ea; --accent:#0f6e6a; --accent-soft:#e3f1f0;
@@ -87,15 +87,9 @@ svg text{font-family:var(--font-mono)}
 <div class="wrap">
 
 <header style="display:grid;gap:10px">
-  <h1>生理訊號電路 接線核對手冊</h1>
+  <h1>生理訊號類比處理與回饋電路</h1>
   <p class="lead">A 板是 PPG 前級、比較器和 GSR RC；B 板是 GSR 緩衝和 ADC 分壓；C 板是 ESP32 和回饋模組。</p>
 </header>
-
-<section id="summary">
-  <h2>核對結論</h2>
-  <div id="autoSummary"></div>
-  <div id="issueList" style="display:grid;gap:10px"></div>
-</section>
 
 <section>
   <h2>整體架構</h2>
@@ -121,8 +115,9 @@ svg text{font-family:var(--font-mono)}
   <div class="boards3">
    <div><h3>B 板（照片左邊）</h3><div class="fig" id="figB"></div></div>
    <div><h3>A 板（照片右邊）</h3><div class="fig" id="figA"></div></div>
-   <div class="bc"><h3>C 板（新 ESP32、回饋、電池）</h3><div class="fig" id="figC"></div></div>
+   <div class="bc"><h3>C 板（ESP32、回饋、電池）</h3><div class="fig" id="figC"></div></div>
   </div>
+  <div id="stepDetail" class="step" style="margin-top:16px"></div>
 </section>
 
 <section id="ext">
@@ -150,15 +145,15 @@ const STEPS = {
  13:{t:'PAM8403 音效',d:'C 板：GPIO8 → 1 kΩ／100 nF 低通 → 33 kΩ／1 kΩ 衰減 → 1 µF 耦合 → PAM8403 L；G、Power − 接地，Power + 接外部 5 V；Lout +／Lout − 接喇叭正負極，R、Rout +、Rout − 不接。',ph:[],dg:['d13'],chk:'GPIO8 觸發音效，喇叭出聲'},
  14:{t:'電池供電與系統整合',d:'503040 電池 → 充電升壓模組 → 滑動開關 → 系統 5 V，取代實驗電源與 USB，分配到 A 板類比 5 V、C 板回饋 5 V、ESP32 5 V。',ph:[],dg:['d14'],chk:'模組輸出約 5 V、馬達兩端平均約 3 V（PWM）、開關能切斷'},
  15:{t:'實體裝置與網頁整合展示',d:'沿用 STEP 14 的接線，不新增元件；燒錄實體＋網頁版韌體（FULL_FEEDBACK = 1），連 Wi-Fi MagicTransformer 開 http://192.168.4.1。',ph:[],dg:[],chk:'網頁顯示波形與 BPM，燈環、喇叭、馬達隨心跳回饋'},
- 16:{t:'接上實體 PPG 感測器',d:'拔掉 ADALM2000 W1，改由 Pulse Sensor 提供 PPG。感測器輸出約 730 mVpp，經 ×11 放大會飽和，所以 S 線先經 4.7 kΩ／1 kΩ 分壓（約 ÷5.7，剩約 130 mVpp）再進 PPG_RAW（A 左 40）。＋接 A 板左正軌、−接 A 板左地軌。W2 的 GSR 模擬訊號照舊。',ph:[],dg:[],chk:'PPG_RAW 約 100–150 mVpp、PPG_AMP 不削頂、PULSE_OUT 隨脈搏切換'},
+ 16:{t:'接上實體 PPG 感測器',d:'拔掉 ADALM2000 W1，改由 Pulse Sensor 提供 PPG。S 直接接 PPG_RAW（A 左 C40），不加分壓；手指放上時實測 PPG_RAW 約 60.9 mVpp、平均 2.585 V，直流由 HPF 電容隔開。＋接 A 板左正軌、−接 A 板左地軌。W2 的 GSR 模擬訊號照舊。',ph:[],dg:[],chk:'PPG_ADC 有脈搏起伏（實測 156 mVpp）；VTH 調到約 0.9 V 讓 PULSE_OUT 穩定觸發'},
  17:{t:'接上實體 GSR 感測器',d:'拔掉 ADALM2000 W2，改由 Grove GSR 感測器提供 GSR。SIG 直接接 GSR_RAW（A 右 49），VCC 接 A 板右正軌 5 V、GND 接右地軌；NC（白線）不接。輸出 0～5 V 範圍內，後面 100 kΩ／10 µF 低通與緩衝器照舊。',ph:[],dg:[],chk:'不碰電極時 SIG 約 2.5 V（用模組上的可變電阻調），手指戴上後電壓下降，網頁 GSR 曲線會變化'},
- 18:{t:'接上 1.44 吋 TFT 螢幕（測試用）',d:'1.44 吋 128×128 SPI TFT（ST7735S）以杜邦線接 ESP32：VCC→3V3、GND→GND、CS→GPIO10、SDA→GPIO11、SCK→GPIO12、A0（DC）→GPIO13、RESET→GPIO3、LED（背光）→GPIO1。最終成品改用 GC9A01 圓形螢幕，這組 SPI 腳位可沿用。',ph:[],dg:[],chk:'燒 STEP 18 測試程式後螢幕亮起並顯示 BPM 與 GSR'}
+ 18:{t:'接上 1.44 吋 TFT 螢幕（測試用）',d:'1.44 吋 128×128 SPI TFT（ST7735S）以杜邦線接 ESP32，模組 8 腳由左到右為 GND、VCC、SCL、SDA、RES、DC、CS、BLK：GND→GND、VCC→3V3、SCL→GPIO12、SDA→GPIO11、RES→GPIO3、DC→GPIO13、CS→GPIO10、BLK（背光）→GPIO1。最終成品改用 GC9A01 圓形螢幕，這組 SPI 腳位可沿用。',ph:[],dg:[],chk:'燒 STEP 18 測試程式後螢幕亮起並顯示 BPM 與 GSR'},
+ 19:{t:'電源 RC 濾波（全部改用電池升壓供電）',d:'馬達、燈環、喇叭的電流脈動會透過共用 5 V 影響 VREF、VTH 與心跳偵測。改成升壓 5 V 先進 C 板右正軌（ESP32 與回饋模組），再經 10 Ω 電阻送到 B 板左正軌（A、B 板類比電路），並在 B 板正軌與地軌間加 100 µF。類比電路總電流約十幾 mA，10 Ω 上只掉約 0.15 V，VREF、VTH 為分壓，比例不變。實際板上開關出來的紅線是 J55。',ph:[],dg:[],chk:'B 板正軌對地約 4.8～5 V；馬達震動、燈環亮起時 PULSE_OUT 不再多跳，BPM 穩定'},
 };
 const PHOTO_NAMES={p04:'STEP04 實體接線',p05:'STEP05 實體接線',p06:'STEP06 實體接線',p07:'STEP07 實體接線',p08:'STEP08 實體接線',p09:'STEP09 實體接線與節點便條',p10:'STEP10 整合接線與 ADC 便條',p11:'STEP11 WS2812B 實體接線',d04:'STEP04 電路圖',d05:'STEP05 電路圖',d06:'STEP06 電路圖',d07:'STEP07 電路圖',d08:'STEP08 電路圖',d09a:'STEP09 GSR 低通電路圖',d09b:'STEP09 緩衝器電路圖',d10:'STEP10 ADC 分壓電路圖',d11:'STEP11 電路圖',d12:'STEP12 電路圖',d13:'STEP13 電路圖',d14:'STEP14 電源規劃圖'};
 
 /* ---------------- 疑點 ---------------- */
 const ISSUES = [
- {lv:'mid',step:11,items:['r330d'],t:'WS2812B 資料線電壓偏邊緣',d:'WS2812B 在 5 V 供電時 DIN 高電位門檻約 0.7 × VDD = 3.5 V，ESP32-S3 輸出 3.3 V 略低於門檻。之前實測正常時燈環是暫用 4.5 V 供電（門檻約 3.15 V）；換成正式 5 V 後門檻升到 3.5 V，若出現亂色或不亮，可加 74AHCT125 電位轉換。'},
  {lv:'mid',step:14,items:['bat','sw'],t:'共用同一組 5 V 的雜訊風險',d:'VREF、VTH 都是直接從 5 V 分壓。改成電池升壓共用 5 V 後，馬達、燈環、PAM8403 的電流脈動會反映到 VREF 與比較門檻上。照片中 VREF 那顆電解電容剛好有幫助；類比 5 V 與回饋 5 V 之間可再加 10 Ω＋100 µF 的 RC。'},
 ];
 
@@ -251,11 +246,9 @@ const ITEMS = [
  {id:'led',step:8,kind:'led',label:'LED',ends:[{at:'A:I42',net:'LED_C',pin:'K'},{at:'A:I46',net:'LED_ANODE',pin:'A'}],ph:'ok',phn:'便條：LED_ANODE 右 46 ✓'},
  C2('rled',8,'res','A:J46','LED_ANODE','A:R+@46','+5V_A','LED 限流（接右側正軌）','1 kΩ',{ph:'ok'}),
  // STEP 9
- W('ppgs',16,'X:PPGS.S','A:A38','PPG_SENSOR','#8e44ad','PPG 感測器 S（訊號）',{ph:'plan'}),
+ W('ppgs',16,'X:PPGS.S','A:C40','PPG_RAW','#8e44ad','PPG 感測器 S（訊號）→ PPG_RAW',{ph:'ok'}),
  W('ppgv',16,'X:PPGS.+','A:+@39','+5V_A','#d0342c','PPG 感測器 ＋（5 V）',{ph:'plan'}),
  W('ppgg',16,'X:PPGS.−','A:-@42','GND','#222','PPG 感測器 −（GND）',{ph:'plan'}),
- C2('rs47',16,'res','A:C38','PPG_SENSOR','A:C40','PPG_RAW','感測器分壓上臂（S → PPG_RAW）','4.7 kΩ',{ph:'plan'}),
- C2('rs1k',16,'res','A:A40','PPG_RAW','A:-@40','GND','感測器分壓下臂（PPG_RAW → GND）','1 kΩ',{ph:'plan'}),
  W('w2',9,'X:ADALM.W2','A:J49','GSR_RAW','#c9c3b4','W2 訊號線',{until:17,ph:'ok',phn:'照片右 49 杜邦接頭＋白線。便條：GSR_RAW 右 49 ✓'}),
  W('gsrs',17,'X:GSRS.SIG','A:J49','GSR_RAW','#f2c230','GSR 感測器 SIG（黃）',{ph:'plan'}),
  W('gsrv',17,'X:GSRS.VCC','A:R+@48','+5V_A','#d0342c','GSR 感測器 VCC（紅，5 V）',{ph:'plan'}),
@@ -326,22 +319,27 @@ const ITEMS = [
  W('bat',14,'C:J41','C:J44','BAT+','#d0342c','電池正線',{ph:'plan'}),
  W('batn',14,'C:I42','C:I45','BAT−','#222','電池負線',{ph:'plan'}),
  W('bog',14,'C:J47','C:R-@47','GND','#222','升壓 OUT− → 系統地（C 板右地軌，經共地線到 B 板）',{ph:'plan'}),
- W('bo',14,'C:I46','C:I53','+5V_A','#d0342c','升壓 OUT+ → 開關 COM',{ph:'plan'}),
- W('sw',14,'C:G53','C:G52','+5V_A','#888','滑動開關（導通時）',{ph:'plan',dash:true}),
- W('swo',14,'C:J52','B:+@52','+5V_A','#d0342c','開關導通端 → 系統 5 V（接 B 板左正軌，經跨板線到 A 板）',{ph:'plan'}),
- W('a2c',14,'B:+@36','C:R+@36','+5V_A','#d0342c','系統 5 V → C 板右正軌',{ph:'plan'}),
+ W('bo',14,'C:I46','C:I53',{14:'+5V_A',19:'+5V_FB'},'#d0342c','升壓 OUT+ → 開關 COM',{ph:'plan'}),
+ W('sw',14,'C:G53','C:G52',{14:'+5V_A',19:'+5V_FB'},'#888','滑動開關（導通時）',{ph:'plan',dash:true}),
+ W('swo',14,'C:J52','B:+@52','+5V_A','#d0342c','開關導通端 → 系統 5 V（接 B 板左正軌，經跨板線到 A 板）',{until:19,ph:'plan'}),
+ W('a2c',14,'B:+@36','C:R+@36','+5V_A','#d0342c','系統 5 V → C 板右正軌',{until:19,ph:'plan'}),
  W('tft3j',18,'C:I4','C:I1','3V3','#e67e22','3V3 引到第 1 排（給 TFT VCC）',{ph:'plan'}),
  W('tftv',18,'X:TFT.VCC','C:J1','3V3','#e67e22','TFT VCC → 3V3',{ph:'plan'}),
  W('tftg',18,'X:TFT.GND','C:I3','GND','#222','TFT GND',{ph:'plan'}),
  W('tftcs',18,'X:TFT.CS','C:I8','GPIO10','#16a085','TFT CS → GPIO10',{ph:'plan'}),
  W('tftsda',18,'X:TFT.SDA','C:I7','GPIO11','#16a085','TFT SDA（MOSI）→ GPIO11',{ph:'plan'}),
- W('tftsck',18,'X:TFT.SCK','C:I6','GPIO12','#16a085','TFT SCK → GPIO12',{ph:'plan'}),
- W('tftdc',18,'X:TFT.A0','C:I5','GPIO13','#16a085','TFT A0（DC）→ GPIO13',{ph:'plan'}),
- W('tftrst',18,'X:TFT.RESET','C:B6','GPIO3','#16a085','TFT RESET → GPIO3',{ph:'plan'}),
- W('tftled',18,'X:TFT.LED','C:B4','GPIO1','#16a085','TFT LED（背光）→ GPIO1',{ph:'plan'}),
- W('esp5',14,'C:R+@2','C:J2','+5V_A','#d0342c','ESP32 5 V 輸入',{ph:'plan'})
+ W('tftsck',18,'X:TFT.SCL','C:I6','GPIO12','#16a085','TFT SCL（SPI 時脈）→ GPIO12',{ph:'plan'}),
+ W('tftdc',18,'X:TFT.DC','C:I5','GPIO13','#16a085','TFT DC → GPIO13',{ph:'plan'}),
+ W('tftrst',18,'X:TFT.RES','C:B6','GPIO3','#16a085','TFT RES → GPIO3',{ph:'plan'}),
+ W('tftled',18,'X:TFT.BLK','C:B4','GPIO1','#16a085','TFT BLK（背光）→ GPIO1',{ph:'plan'}),
+ // STEP 19（電源 RC 濾波：升壓 5 V 先給 C 板回饋，再經 10 Ω 給 A、B 板類比）
+ W('swc',19,'C:J52','C:R+@52','+5V_FB','#d0342c','開關導通端 → C 板右正軌（原本接 B 板左正軌那條改插這裡）',{ph:'plan'}),
+ C2('rflt',19,'res','C:R+@36','+5V_FB','C:J36','+5V_A','類比電源濾波電阻','10 Ω',{ph:'plan'}),
+ W('rflw',19,'C:I36','B:+@36','+5V_A','#d0342c','濾波後 5 V → B 板左正軌（取代原本 B ↔ C 的紅線）',{ph:'plan'}),
+ C2('cflt',19,'ecap','B:+@38','+5V_A','B:-@38','GND','類比電源濾波電容（長腳接正軌）','100 µF',{ph:'plan'}),
+ W('esp5',14,'C:R+@2','C:J2','+5V_FB','#d0342c','ESP32 5 V 輸入',{ph:'plan'})
 
- ,{id:'m_esp',step:10,kind:'module',board:'C',label:'ESP32-S3 SuperMini（新）',where:'換新的一顆放 C 板第 2–10 排跨中央溝，USB 朝第 1 排那端（板外）；TX～GPIO7 那排插 C 列、5V～GPIO8 那排插 H 列（正面朝上、USB 朝上時 5V 在右邊）。B 板第 56–64 排的舊 ESP32 拔掉',pins:[]}
+ ,{id:'m_esp',step:10,kind:'module',board:'C',label:'ESP32-S3 SuperMini',where:'換新的一顆放 C 板第 2–10 排跨中央溝，USB 朝第 1 排那端（板外）；TX～GPIO7 那排插 C 列、5V～GPIO8 那排插 H 列（正面朝上、USB 朝上時 5V 在右邊）。B 板第 56–64 排的舊 ESP32 拔掉',pins:[]}
  ,{id:'m_ws',step:11,kind:'module',board:'C',label:'燈環接線端子',short:'燈環端子',where:'C 板右 H13–H15（DIN／VCC／GND），三條杜邦線接到 WS2812B 燈環',pins:[['C:H13','DIN'],['C:H14','VCC'],['C:H15','GND']]}
  ,{id:'m_pam',step:13,kind:'module',board:'C',label:'PAM8403',where:'C 板左 C36–C46，9 個焊點分三組、組間各空一排。由上而下：Rout −（不接）、Rout +（不接）、Lout +、Lout −｜空｜Power −、Power +｜空｜L、G、R（不接）',pins:[['C:C36','Rout−'],['C:C37','Rout+'],['C:C38','Lout+'],['C:C39','Lout−'],['C:C41','P−'],['C:C42','P+'],['C:C44','L'],['C:C45','G'],['C:C46','R']]}
  ,{id:'m_spk',step:13,kind:'module',board:'C',label:'喇叭線',short:'喇叭',where:'C 板左 C33–C34，喇叭兩條線（正極 C33、負極 C34）',pins:[['C:C33','喇叭+'],['C:C34','喇叭−']]}
@@ -349,11 +347,11 @@ const ITEMS = [
  ,{id:'m_bst',step:14,kind:'module',board:'C',label:'充電升壓模組',short:'升壓模組',where:'C 板右 H44–H47（B+／B−／OUT+／OUT−），實際腳序依模組絲印',pins:[['C:H44','B+'],['C:H45','B−'],['C:H46','OUT+'],['C:H47','OUT−']]}
  ,{id:'m_sw',step:14,kind:'module',board:'C',label:'滑動開關',short:'開關',where:'C 板右 H52–H54（導通端／COM／空腳）',pins:[['C:H52','ON'],['C:H53','COM'],['C:H54','—']]}
 ];
-const NET_ALIAS = s => s>=14 ? {'+5V_FB':'+5V_A'} : {};
-const NET_DESC = {'+5V_A':'類比 5 V（A、B 板正軌）','VREF_S1':'VREF 串聯電阻中間點 1','VREF_S2':'VREF 串聯電阻中間點 2','VREF_S3':'VREF 串聯電阻中間點 3','GND':'共地','VREF_DIV':'VREF 分壓中點','VREF':'緩衝後 VREF（U1 Pin 7）','PPG_RAW':'PPG 輸入（A 左 40）','PPG_SENSOR':'PPG 感測器 S 輸出（A 左 38）','PPG_HPF':'高通輸出（A 左 42）','PPG_FB':'U1 Pin 2 回授點','PPG_AMP':'放大輸出（U1 Pin 1）','PPG_OUT':'低通輸出（A 左 51）','VTH':'比較門檻','PULSE_OUT':'比較器輸出（U2 Pin 1）','3V3':'ESP32 3.3 V','LED_B':'H9013 基極','LED_C':'H9013 集極','LED_ANODE':'LED 正極','GSR_RAW':'GSR 輸入（A 右 49）','GSR_FILTER':'GSR 低通中點（A 右 52）','GSR_OUT':'GSR 緩衝輸出（U3 Pin 1）','U3B_OUT':'U3 未用通道','PPG_ADC':'PPG 分壓（B 左 23）','GSR_ADC':'GSR 分壓（B 左 39）','+5V_FB':'回饋 5 V（C 板正軌）','GPIO9':'GPIO9','LED_DATA':'WS2812B DIN','+3V_MOTOR':'馬達 3 V','GPIO7':'GPIO7','MOTOR_B':'H9013 基極','MOTOR_LOW':'馬達低側','GPIO8':'GPIO8 PWM','AUDIO_LPF':'音訊低通','AUDIO_ATT':'音訊衰減','AUDIO_IN':'PAM8403 輸入'};
+const NET_ALIAS = s => (s>=14&&s<19) ? {'+5V_FB':'+5V_A'} : {};
+const NET_DESC = {'+5V_A':'類比 5 V（A、B 板正軌）','VREF_S1':'VREF 串聯電阻中間點 1','VREF_S2':'VREF 串聯電阻中間點 2','VREF_S3':'VREF 串聯電阻中間點 3','GND':'共地','VREF_DIV':'VREF 分壓中點','VREF':'緩衝後 VREF（U1 Pin 7）','PPG_RAW':'PPG 輸入（A 左 40）','PPG_HPF':'高通輸出（A 左 42）','PPG_FB':'U1 Pin 2 回授點','PPG_AMP':'放大輸出（U1 Pin 1）','PPG_OUT':'低通輸出（A 左 51）','VTH':'比較門檻','PULSE_OUT':'比較器輸出（U2 Pin 1）','3V3':'ESP32 3.3 V','LED_B':'H9013 基極','LED_C':'H9013 集極','LED_ANODE':'LED 正極','GSR_RAW':'GSR 輸入（A 右 49）','GSR_FILTER':'GSR 低通中點（A 右 52）','GSR_OUT':'GSR 緩衝輸出（U3 Pin 1）','U3B_OUT':'U3 未用通道','PPG_ADC':'PPG 分壓（B 左 23）','GSR_ADC':'GSR 分壓（B 左 39）','+5V_FB':'回饋 5 V（C 板正軌）','GPIO9':'GPIO9','LED_DATA':'WS2812B DIN','+3V_MOTOR':'馬達 3 V','GPIO7':'GPIO7','MOTOR_B':'H9013 基極','MOTOR_LOW':'馬達低側','GPIO8':'GPIO8 PWM','AUDIO_LPF':'音訊低通','AUDIO_ATT':'音訊衰減','AUDIO_IN':'PAM8403 輸入'};
 
 
-const LAST=18;
+const LAST=19;
 
 /* ================= 共用 ================= */
 function present(it,s){return it.step<=s && !(it.until && it.until<=s);}
@@ -573,7 +571,7 @@ function arch(){const svg=el('svg',{viewBox:'0 0 900 300',width:900,height:300,r
  box(10,20,90,'W1','1.2 Hz 正弦');box(130,20,110,'高通','1 µF／330 kΩ');box(270,20,110,'放大 ×11','U1 LM358 A');box(410,20,110,'低通','33 kΩ／1 µF');box(560,20,120,'比較器','U2 LM393');
  box(130,100,250,'VREF ≈ 1 V','分壓 → U1 B 緩衝（Pin 7）');
  box(10,180,90,'W2','0.5–2 V 直流');box(130,180,110,'低通','100 kΩ／10 µF');box(270,180,110,'緩衝器','U3 LM358 A');
- box(560,180,120,'ADC 分壓 ÷2','100k/100k＋100nF');box(740,100,140,'ESP32-S3（新）','C 板');
+ box(560,180,120,'ADC 分壓 ÷2','100k/100k＋100nF');box(740,100,140,'ESP32-S3','C 板');
  box(740,190,140,'WS2812B／馬達','／PAM8403');
  ln('M100 43 H130','var(--w-ppg)');ln('M240 43 H270','var(--w-ppg)');ln('M380 43 H410','var(--w-ppg)');ln('M520 43 H560','var(--w-ppg)');
  ln('M680 43 H810 V100','var(--w-pulse)');lb(690,36,'PULSE_OUT → GPIO6','var(--w-pulse)');
@@ -587,16 +585,29 @@ function arch(){const svg=el('svg',{viewBox:'0 0 900 300',width:900,height:300,r
 
 /* ================= 版面 ================= */
 let UPTO=LAST,HL=null;
-function drawBoards(){for(const b of ['A','B','C']){const f=document.getElementById('fig'+b);f.innerHTML='';f.appendChild(renderBoard(b,UPTO,HL));}
+function itemText(it,s){
+ if(it.kind==='module')return `<b>${it.label}</b>：${it.where}`;
+ if(it.kind==='ic')return `<b>${it.label}</b>：插 ${it.board} 板第 ${it.row}–${it.row+3} 排，跨 E／F，缺口朝第 1 排`;
+ return `<b>${it.label}</b>${it.value?' '+it.value:''}${it.kind==='res'?`<span class="tag plan">${bandText(it.value)}</span>`:''}：`+it.ends.map(e=>`${e.pin?e.pin+' ':''}<span class="mono">${fmtAt(e.at)}</span>`).join(' → ')+`　<span class="sub">（${[...new Set(it.ends.map(e=>netAt(e.net,s)))].join(' → ')}）</span>`;}
+function stepDetail(s){const S=STEPS[s];if(!S)return '';
+ const add=ITEMS.filter(i=>i.step===s),rm=ITEMS.filter(i=>i.until===s);
+ let h=`<div class="step-head"><span class="num">STEP ${String(s).padStart(2,'0')}</span><h3>${S.t}</h3></div><p class="sub">${S.d}</p>`;
+ if(rm.length)h+=`<p><b>拆除</b></p><ul class="todo">${rm.map(it=>`<li>${itemText(it,s)}</li>`).join('')}</ul>`;
+ if(add.length)h+=`<p><b>新增／接線</b></p><ul class="todo">${add.map(it=>`<li>${itemText(it,s)}${it.until?`<span class="tag rm">STEP ${it.until} 會拆</span>`:''}</li>`).join('')}</ul>`;
+ if(!rm.length&&!add.length)h+='<p>這一步不用加線或元件。</p>';
+ if(S.chk)h+=`<p class="note info"><b>接完檢查：</b>${S.chk}</p>`;
+ for(const x of ISSUES.filter(x=>x.step===s&&x.lv!=='good'))h+=`<p class="note ${x.lv==='high'?'bad':x.lv==='low'?'info':''}"><b>${x.t}</b><br>${x.d}</p>`;
+ return h;}
+function drawBoards(){for(const b of ['A','B','C']){const f=document.getElementById('fig'+b);f.innerHTML='';f.appendChild(renderBoard(b,UPTO,HL));}const sd=document.getElementById('stepDetail');if(sd)sd.innerHTML=stepDetail(UPTO);
  document.querySelectorAll('#stepPick button').forEach(x=>x.setAttribute('aria-pressed',+x.dataset.s===UPTO));}
 function init(){buildModPins();
  // 結論
  const lines=[];for(let s=1;s<=LAST;s++){const a=analyze(s);const p=[];if(a.opens.length)p.push('開路 '+a.opens.join('、'));if(a.shorts.length)p.push('短路 '+a.shorts.map(x=>x.join('＋')).join('、'));if(p.length)lines.push(`STEP ${s}：${p.join('；')}`);}
  const sp=[...new Set(Object.keys(SPAN))].map(id=>{const it=ITEMS.find(i=>i.id===id);return `${it.label} ${it.value}（跨約 ${SPAN[id]} 孔）`;});
- document.getElementById('autoSummary').innerHTML=lines.length?`<p class="note bad"><b>自動檢查發現問題：</b>${lines.join('<br>')}</p>`:
+ if(document.getElementById('autoSummary'))document.getElementById('autoSummary').innerHTML=lines.length?`<p class="note bad"><b>自動檢查發現問題：</b>${lines.join('<br>')}</p>`:
   `<p class="note ok"><b>電氣連接是對的。</b>依麵包板導通規則（同排 A–E 相通、同排 F–J 相通、同一電源軌相通）把 STEP 1–${LAST} 的孔位全部接起來檢查：沒有同名節點斷開，沒有不同節點被接在一起，所有模組都有共地。A、B 板的孔位這一版改成照你 STEP 4–10 照片逐孔判讀的實際位置（Codex「指定插孔」那套重排座標已不用）；照片角度或被線擋住、只能推測的地方，滑鼠移到元件上會看到「照片看不清」的說明。${sp.length?'有 '+sp.length+' 顆元件兩腳太遠：'+sp.join('、'):''}</p>`;
  const cls={high:'bad',photo:'',mid:'',low:'info',good:'ok'},pre={high:'紀錄問題',photo:'和照片不同',mid:'電路建議',low:'小提醒',good:'檢查通過'};const order={high:0,photo:1,mid:2,low:3,good:4};
- document.getElementById('issueList').innerHTML=ISSUES.slice().sort((a,b)=>order[a.lv]-order[b.lv]).map(x=>`<p class="note ${cls[x.lv]}"><b>${pre[x.lv]}${x.step?`｜STEP ${x.step}`:''}｜${x.t}</b><br>${x.d}</p>`).join('');
+ if(document.getElementById('issueList'))document.getElementById('issueList').innerHTML=ISSUES.slice().sort((a,b)=>order[a.lv]-order[b.lv]).map(x=>`<p class="note ${cls[x.lv]}"><b>${pre[x.lv]}${x.step?`｜STEP ${x.step}`:''}｜${x.t}</b><br>${x.d}</p>`).join('');
  document.getElementById('archFig').appendChild(arch());
  // 節點表
  const pos={};for(const e of endpoints(LAST)){if(!e.net)continue;const p=parse(e.at);if(p.ext||p.rail)continue;(pos[e.net]=pos[e.net]||new Set()).add(p.board+' '+(p.side==='L'?'左':'右')+' '+p.row);}

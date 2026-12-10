@@ -32,6 +32,13 @@
 Adafruit_NeoPixel pixels(WS2812_COUNT, PIN_WS2812, NEO_GRB + NEO_KHZ800);
 #endif
 
+#if ENABLE_TFT
+#include <SPI.h>
+#include <Adafruit_GFX.h>
+#include <Adafruit_ST7735.h>
+Adafruit_ST7735 tft(&SPI, PIN_TFT_CS, PIN_TFT_DC, PIN_TFT_RES);
+#endif
+
 AsyncWebServer server(80);
 AsyncWebSocket ws("/ws");
 
@@ -75,8 +82,7 @@ float median(uint32_t* a, uint8_t n) {
 
 int gsrLevel() {
   if (gsrBaseline < 0) return 0;
-  float base = max(gsrBaseline, GSR_FLOOR_V);
-  float d = fabs(gsrSmooth - gsrBaseline) / base;
+  float d = fabs(gsrSmooth - gsrBaseline);   // 與基準的電壓差（V）
   if (d >= GSR_LEVEL2) return 2;
   if (d >= GSR_LEVEL1) return 1;
   return 0;
@@ -135,6 +141,60 @@ void onWsEvent(AsyncWebSocket* server, AsyncWebSocketClient* client, AwsEventTyp
     }
   }
 }
+
+// ---------- 螢幕（STEP 18） ----------
+#if ENABLE_TFT
+#define WAVE_TOP 44
+#define WAVE_H 84
+int waveX = 0, waveLastY = WAVE_TOP + WAVE_H / 2;
+float ppgMin = 4000, ppgMax = 0;
+uint32_t lastTftText = 0;
+
+void setupTft() {
+  pinMode(PIN_TFT_BLK, OUTPUT);
+  digitalWrite(PIN_TFT_BLK, HIGH);  // 開背光
+  SPI.begin(PIN_TFT_SCL, -1, PIN_TFT_SDA, PIN_TFT_CS);
+  tft.initR(TFT_TAB);
+  tft.setRotation(0);
+  tft.fillScreen(ST77XX_BLACK);
+  tft.setTextSize(1);
+  tft.setTextColor(ST77XX_WHITE, ST77XX_BLACK);
+  tft.setCursor(4, 4);
+  tft.print("Magic Transformer");
+}
+
+// 每次取樣畫一點 PPG 波形（50 Hz，約 2.5 秒一整頁），每 500 ms 更新文字
+void tftUpdate(uint32_t now) {
+  ppgMin = min(ppgMin + 0.5f, ppgMv);
+  ppgMax = max(ppgMax - 0.5f, ppgMv);
+  float span = max(ppgMax - ppgMin, 20.0f);
+  int y = WAVE_TOP + WAVE_H - 1 - (int)((ppgMv - ppgMin) / span * (WAVE_H - 1));
+  y = constrain(y, WAVE_TOP, WAVE_TOP + WAVE_H - 1);
+  tft.drawFastVLine(waveX, WAVE_TOP, WAVE_H, ST77XX_BLACK);
+  if (waveX > 0) tft.drawLine(waveX - 1, waveLastY, waveX, y, pulseLevel ? ST77XX_RED : ST77XX_GREEN);
+  waveLastY = y;
+  waveX = (waveX + 1) % 128;
+
+  if (now - lastTftText >= 500) {
+    lastTftText = now;
+    static const char* names[3] = {"Calm  ", "Change", "Strong"};
+    static const uint16_t colors[3] = {ST77XX_CYAN, ST77XX_MAGENTA, 0x801F};  // 青綠／粉紅／紫，與燈環相同
+    int lv = gsrLevel();
+    tft.setTextColor(ST77XX_WHITE, ST77XX_BLACK);
+    tft.setCursor(4, 16);
+    tft.printf("BPM %3d   GSR %.2f V ", (int)bpm, gsrSmooth < 0 ? 0.0f : gsrSmooth);
+    tft.setCursor(4, 28);
+    if (gsrBaseline < 0) {
+      tft.print(collecting ? "Baseline...         " : "No baseline         ");
+    } else {
+      tft.printf("dV %+.3f ", gsrSmooth - gsrBaseline);
+      tft.setTextColor(colors[lv], ST77XX_BLACK);
+      tft.print(names[lv]);
+      tft.print("   ");
+    }
+  }
+}
+#endif
 
 void setupWifi() {
 #if USE_STA_MODE
@@ -197,6 +257,10 @@ void setup() {
   pixels.show();
 #endif
 
+#if ENABLE_TFT
+  setupTft();
+#endif
+
   setupWifi();
   setupServer();
 }
@@ -239,6 +303,10 @@ void loop() {
         Serial.printf("# baseline GSR = %.3f V\n", gsrBaseline);
       }
     }
+
+#if ENABLE_TFT
+    tftUpdate(now);
+#endif
 
 #if SERIAL_PLOTTER
     // 與 STEP 10 測試程式相同的格式，可直接用 Serial Plotter 看
