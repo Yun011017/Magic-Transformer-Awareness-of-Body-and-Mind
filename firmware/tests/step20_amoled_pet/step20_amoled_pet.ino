@@ -38,6 +38,7 @@
 #define LCD_D2   13
 #define LCD_D3   14
 #define LCD_RST  21
+#define LCD_EN   42      // 官方文件列為 AMOLED Enable，先拉高確保螢幕有電
 #define TP_SDA   47
 #define TP_SCL   48
 #define FT3168_ADDR 0x38
@@ -363,13 +364,24 @@ void drawFrame(uint32_t now, float dt) {
 // ============================
 void setup() {
   Serial.begin(115200);
+  uint32_t t0 = millis();
+  while (!Serial && millis() - t0 < 3000) delay(10);   // 等 Serial Monitor 連上，才看得到開機訊息
+  Serial.println("# STEP 20 boot");
+  Serial.printf("# PSRAM found: %s, size %u bytes\n", psramFound() ? "yes" : "NO", (unsigned)ESP.getPsramSize());
+  Serial.printf("# panel driver: %s\n", PANEL_IS_SH8601 ? "SH8601" : "CO5300");
+
   pinMode(BOOT_BTN, INPUT_PULLUP);
   randomSeed(esp_random());
+
+  pinMode(LCD_EN, OUTPUT);
+  digitalWrite(LCD_EN, HIGH);
+  delay(50);
 
   if (!gfx->begin()) {
     Serial.println("# 螢幕初始化失敗：確認 PSRAM 設成 OPI PSRAM");
     while (true) delay(1000);
   }
+  Serial.println("# display begin OK");
   panel->setBrightness(200);     // 0～255，AMOLED 太亮會耗電
   gfx->fillScreen(0);
   gfx->flush();
