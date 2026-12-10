@@ -1,7 +1,7 @@
 # Magic Transformer: Awareness of Body and Mind
 # 魔法變身器＿身體與心靈的覺察
 
-> 結合類比電路與生理感測的魔法互動裝置（原提案名稱：身體共鳴）
+> 結合類比電路與生理感測的魔法互動裝置
 > 115-1 類比電子學實務 期末專題（第一組）
 
 以魔法少女變身器為靈感的貝殼造型互動裝置。使用者把手指放上感測區，裝置透過 **PPG 脈搏** 與 **GSR 皮膚電活動** 感測，經 **類比電路** 濾波、放大與比較後，由 ESP32-S3 轉換成寶石燈光、螢幕動畫、音效與震動，讓人直覺感受自己的身體變化，提升身體覺察（Body Awareness），呼應 SDG 3「健康與福祉」。
@@ -30,13 +30,13 @@ ESP32-S3 ──Wi-Fi／WebSocket──→ 網頁延伸互動（3D 虛擬寵物�
 | 類別 | 元件 |
 | --- | --- |
 | 感測 | PulseSensor Amped（PPG）、Grove GSR Sensor |
-| 類比電路 | RC 濾波、LM358 運算放大器、LM393 比較器、NPN 電晶體（9013／2N3904） |
+| 類比電路 | RC 濾波、LM358 運算放大器、LM393 比較器、NPN 電晶體（H9013） |
 | 控制 | ESP32-S3 Super Mini |
-| 顯示 | 1.28" GC9A01 圓形 IPS 螢幕（240×240, SPI） |
+| 顯示 | 現階段：1.44" ST7735S TFT（128×128, SPI，STEP 18 測試）；最終：1.28" GC9A01 圓形螢幕整合板（顯示＋聲音） |
 | 燈光 | WS2812B RGB LED 燈環／單顆 |
-| 音效 | PAM8403 功放 + 8Ω 0.5W 喇叭 |
-| 觸覺 | 1027 扁平震動馬達 + 1N5819 保護二極體 |
-| 電源 | 3.7V 鋰電池、充電／5V 升壓模組、滑動開關 |
+| 音效 | 現階段：PAM8403 功放 + 8Ω 0.5W 喇叭（之後改由 GC9A01 整合板負責） |
+| 觸覺 | 1027 扁平震動馬達 + 1N4007 保護二極體（5 V、PWM ≤ 60%） |
+| 電源 | 3.7V 鋰電池、充電／5V 升壓模組、滑動開關；類比 5 V 經 10 Ω＋100 µF RC 濾波 |
 
 ## 互動流程
 
@@ -71,7 +71,7 @@ python -m http.server 8000
 
 ## 目前進度
 
-詳細數據見 [docs/experiment-log.md](docs/experiment-log.md)。
+完整實驗報告見 [生理訊號類比處理與回饋電路之設計、實作與驗證](docs/report/生理訊號類比處理與回饋電路之設計、實作與驗證.md)。
 
 - [x] LTspice：PPG 測試訊號、RC 低通、非反相放大模擬
 - [x] STEP 1～3：5 V 電源、1 V 參考電壓（實測 0.970 V）、LM358 緩衝
@@ -81,21 +81,27 @@ python -m http.server 8000
 - [x] STEP 7：LM393 比較器，VTH 1.036 V，輸出 1.2 Hz 方波
 - [x] STEP 8：H9013 LED 驅動，LED 隨模擬心跳閃爍（純類比路徑）
 - [x] STEP 9：GSR 低通 100 kΩ / 10 µF（τ = 1 s）+ 電壓追隨器
-- [x] STEP 10：ADC 分壓電路、LM393 上拉改 3.3 V（待補 Serial Plotter 結果）
+- [x] STEP 10：ADC 分壓電路、LM393 上拉改 3.3 V，ESP32-S3 移到 C 板
+- [x] STEP 11～13：WS2812B 燈環、震動馬達（5 V、PWM ≤ 60%）、PAM8403 喇叭
+- [x] STEP 14：電池＋升壓模組供電（目前全部電路都由電池供電）
+- [x] STEP 15：實體＋網頁整合展示（`config.h` 的 `FULL_FEEDBACK`）
+- [x] STEP 16：實體 PPG 感測器，S 直接接 PPG_RAW 不分壓（PPG_RAW 約 60.9 mVpp）
+- [x] STEP 17：實體 Grove GSR 感測器；GSR 分級改為與基準的電壓差（0.04 V 有變化、0.10 V 變化明顯）
+- [x] STEP 18：1.44" TFT 測試，主程式加入螢幕顯示（`config.h` 的 `ENABLE_TFT`）；目前這顆螢幕 GND 焊盤脫落
+- [x] STEP 19：電源 RC 濾波（10 Ω＋100 µF），避免馬達與燈環干擾心跳偵測
 - [x] 網頁 Demo：3D 虛擬寵物、即時波形、Baseline／Perception／Exploration／Reflection 四階段
-- [x] ESP32 韌體：ADC 讀取、中斷計算 BPM、GSR 基準分級、Wi-Fi + WebSocket、LittleFS 網頁（尚未實機燒錄）
-- [ ] STEP 10-1～10-3：Serial Plotter → WebSocket → 網頁寵物連動（實機驗證）
-- [ ] STEP 14：電池供電（可提前、獨立測試）
-- [ ] STEP 11～13：WS2812B、震動馬達、PAM8403（韌體已預留，預設關閉）
-- [ ] 實際感測器、GC9A01 圓形螢幕（等待到貨）
+- [x] ESP32 韌體：ADC 讀取、中斷計算 BPM、GSR 基準分級、Wi-Fi + WebSocket、LittleFS 網頁（已實機燒錄）
+- [ ] GC9A01 圓形螢幕整合板（顯示＋聲音），ESP32 回饋只保留燈光與震動
 - [ ] 3D 列印貝殼外殼
+
+每一步的接線（加什麼、拆什麼、插哪個孔）見 [docs/report/接線核對.html](docs/report/接線核對.html)，各步驟測試程式在 [firmware/tests/](firmware/tests/)。
 
 ## 時程
 
 | 日期 | 目標 |
 | --- | --- |
 | 12/04–12/07 | 硬體：濾波／放大／比較器電路；軟體：模擬波形、ADC 讀取與分級；整合彩排 |
-| **12/08** | **期中報告**：類比電路驗證 + Web Demo（[Demo 流程](docs/midterm-demo.md)） |
+| **12/08** | **階段 Demo**：類比電路驗證 + Web Demo（[Demo 流程](docs/midterm-demo.md)） |
 | 12/09–12/13 | Wi-Fi 實機驗證；加入燈光、喇叭、震動；電池供電測試 |
 | 12/14–12/20 | 感測器與螢幕到貨後替換訊號來源；外殼建模與組裝 |
 | 12/21–期末 | 使用者測試、成果影片與期末報告 |
@@ -110,13 +116,14 @@ web/                      網頁延伸互動（three.js 3D 寵物、波形、四
 firmware/
   magic_transformer/      ESP32-S3 Arduino 程式（config.h 設定腳位與 Wi-Fi）
     data/                 上傳到 LittleFS 的網頁（由 tools/build_web_data.py 產生）
+  tests/                  各 STEP 的測試程式（STEP 10～13、18）
 tools/
   build_web_data.py       web/ → data/（含 gzip 壓縮）
   mock_esp32.py           在電腦上假裝成 ESP32，測試 WebSocket 模式
 signals/
   generate_signals.py     產生擬真 PPG／GSR 階梯波形 CSV（Scopy Buffer 模式）
 hardware/                 腳位表、BOM
-docs/                     實驗紀錄摘要、階段 Demo 流程
+docs/                     實驗紀錄摘要、階段 Demo 流程、報告與接線核對網頁（docs/report/）
 simulation/               （待補）LTspice .asc 檔與模擬結果
 enclosure/                （待補）3D 外殼模型
 ```
