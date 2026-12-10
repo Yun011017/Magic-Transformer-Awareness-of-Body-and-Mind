@@ -1,6 +1,7 @@
 // ============================
 // STEP 20：圓形 AMOLED 電子寵物測試（假心跳資料）
-// 開發板：Waveshare ESP32-S3-Touch-AMOLED-1.43（466×466，QSPI 螢幕 + FT3168 觸控）
+// 開發板：Waveshare ESP32-S3-Touch-AMOLED-1.43C（466×466，CO5300 QSPI 螢幕 + CST820 觸控）
+//   注意：和沒有 C 的 1.43 腳位不同，這支程式只適用 1.43C
 //
 // 功能：
 //   - 畫一隻 2D「小精靈」寵物，會呼吸、眨眼、眼睛四處看
@@ -9,40 +10,41 @@
 //   - 點寵物身體：跳起來、瞇眼笑、冒愛心
 //   - 點寵物以外的地方：寵物轉頭看你點的位置
 //   - 按 BOOT 鍵：切換分級模式（AUTO → 固定 0 → 固定 1 → 固定 2 → AUTO）
+//   - 板上 LED（GPIO5）跟著心跳閃，可用來確認程式有在跑
 //
 // 需要的函式庫（程式庫管理員搜尋安裝）：
 //   - GFX Library for Arduino（作者 Moon On Our Nation，1.6 以上）
 //
 // 開發板設定（工具選單）：
-//   開發板 ESP32S3 Dev Module、Flash Size 16MB、PSRAM「OPI PSRAM」（一定要開，畫面緩衝放在 PSRAM）、
-//   USB CDC On Boot Enabled、Partition Scheme「16M Flash (3MB APP/9.9MB FATFS)」
+//   開發板 ESP32S3 Dev Module、Flash Size「8MB (64Mb)」、PSRAM「OPI PSRAM」（一定要開，畫面緩衝放在 PSRAM）、
+//   USB CDC On Boot Enabled、Partition Scheme「Huge APP (3MB No OTA/1MB SPIFFS)」
 // ============================
 #include <Arduino_GFX_Library.h>
 #include <Wire.h>
 
-// ---------- 螢幕驅動晶片 ----------
-// 這款板子有兩種面板：CO5300（較新，X 方向要位移 6 px）或 SH8601。
-// 畫面左右偏一條、邊緣有雜訊、或完全不亮時，把這裡改成 1 再試。
-#define PANEL_IS_SH8601 0
+// ---------- 畫面方向 ----------
+// 0：畫面上方朝某一邊；畫面上下顛倒時改成 1（螢幕和觸控會一起轉 180 度）
+#define FLIP_180 0
 
-// ---------- 觸控方向（點的位置和反應對不上時調整）----------
+// ---------- 觸控方向（點的位置和反應對不上時再調整）----------
 #define TOUCH_SWAP_XY  0
 #define TOUCH_MIRROR_X 0
 #define TOUCH_MIRROR_Y 0
 
-// ---------- 板上固定腳位（不要改）----------
-#define LCD_CS   9
-#define LCD_SCK  10
-#define LCD_D0   11
-#define LCD_D1   12
-#define LCD_D2   13
-#define LCD_D3   14
-#define LCD_RST  21
-#define LCD_EN   42      // 官方文件列為 AMOLED Enable，先拉高確保螢幕有電
+// ---------- 板上固定腳位（1.43C 官方 bsp_config.h，不要改）----------
+#define LCD_CS   15
+#define LCD_SCK  14
+#define LCD_D0   9
+#define LCD_D1   10
+#define LCD_D2   11
+#define LCD_D3   12
+#define LCD_RST  13
 #define TP_SDA   47
 #define TP_SCL   48
-#define FT3168_ADDR 0x38
+#define TP_RST   16
+#define TOUCH_ADDR 0x15   // CST820
 #define BOOT_BTN 0
+#define LED_PIN  5
 
 #define SCR  466
 #define CX   (SCR / 2)
@@ -50,13 +52,10 @@
 #define PET_R 96        // 寵物身體半徑
 
 Arduino_DataBus *bus = new Arduino_ESP32QSPI(LCD_CS, LCD_SCK, LCD_D0, LCD_D1, LCD_D2, LCD_D3);
-#if PANEL_IS_SH8601
-Arduino_SH8601 *panel = new Arduino_SH8601(bus, LCD_RST, 0, SCR, SCR, 0, 0, 0, 0);
-#else
+// CO5300 記憶體是 480 寬，466 的可視範圍從第 6 欄開始
 Arduino_CO5300 *panel = new Arduino_CO5300(bus, LCD_RST, 0, SCR, SCR, 6, 0, 0, 0);
-#endif
 // 整個畫面先畫在記憶體（PSRAM），畫完一次送出，畫面才不會閃
-Arduino_Canvas *gfx = new Arduino_Canvas(SCR, SCR, panel, 0, 0, 0);
+Arduino_Canvas *gfx = new Arduino_Canvas(SCR, SCR, panel, 0, 0, FLIP_180 ? 2 : 0);
 
 // ============================
 // 顏色（和網頁、燈環同一組：青綠 → 粉紅 → 紫）
@@ -120,25 +119,25 @@ struct Spark { bool on; int16_t x, y; uint32_t t0; };
 Spark spark;
 
 // ============================
-// 觸控 FT3168（I2C 0x38）
+// 觸控 CST820（I2C 0x15）
 // ============================
 void touchInit() {
-  Wire.begin(TP_SDA, TP_SCL, 300000);
-  Wire.beginTransmission(FT3168_ADDR);
-  Wire.write(0x00);           // 暫存器 0x00 = 0：一般工作模式
-  Wire.write(0x00);
-  Wire.endTransmission();
+  pinMode(TP_RST, OUTPUT);       // 重置觸控晶片
+  digitalWrite(TP_RST, HIGH); delay(50);
+  digitalWrite(TP_RST, LOW);  delay(50);
+  digitalWrite(TP_RST, HIGH); delay(200);
+  Wire.begin(TP_SDA, TP_SCL, 400000);
 }
 
 bool readTouch(int16_t &x, int16_t &y) {
-  Wire.beginTransmission(FT3168_ADDR);
-  Wire.write(0x02);           // 0x02：觸控點數，0x03～0x06：第一點 X、Y
+  Wire.beginTransmission(TOUCH_ADDR);
+  Wire.write(0x02);           // 0x02：觸控點數，0x03～0x06：第一點 X、Y（0x03 高 2 位是事件）
   if (Wire.endTransmission(false) != 0) return false;
-  if (Wire.requestFrom((uint8_t)FT3168_ADDR, (uint8_t)5) != 5) return false;
+  if (Wire.requestFrom((uint8_t)TOUCH_ADDR, (uint8_t)5) != 5) return false;
   uint8_t n = Wire.read();
   uint8_t b[4];
   for (int i = 0; i < 4; i++) b[i] = Wire.read();
-  if ((n & 0x0F) == 0) return false;
+  if (n == 0 || (b[0] >> 6) == 1) return false;   // 沒有手指，或是「放開」事件
   int16_t tx = ((b[0] & 0x0F) << 8) | b[1];
   int16_t ty = ((b[2] & 0x0F) << 8) | b[3];
 #if TOUCH_SWAP_XY
@@ -149,6 +148,9 @@ bool readTouch(int16_t &x, int16_t &y) {
 #endif
 #if TOUCH_MIRROR_Y
   ty = SCR - 1 - ty;
+#endif
+#if FLIP_180
+  tx = SCR - 1 - tx; ty = SCR - 1 - ty;
 #endif
   x = constrain(tx, 0, SCR - 1);
   y = constrain(ty, 0, SCR - 1);
@@ -161,6 +163,7 @@ bool readTouch(int16_t &x, int16_t &y) {
 void onBeat(uint32_t now) {
   beats++;
   beatGlow = 1.0f;
+  digitalWrite(LED_PIN, HIGH);
   for (auto &r : ripples) {
     if (!r.on) { r.on = true; r.t0 = now; break; }
   }
@@ -368,14 +371,12 @@ void setup() {
   while (!Serial && millis() - t0 < 3000) delay(10);   // 等 Serial Monitor 連上，才看得到開機訊息
   Serial.println("# STEP 20 boot");
   Serial.printf("# PSRAM found: %s, size %u bytes\n", psramFound() ? "yes" : "NO", (unsigned)ESP.getPsramSize());
-  Serial.printf("# panel driver: %s\n", PANEL_IS_SH8601 ? "SH8601" : "CO5300");
+  Serial.println("# board: ESP32-S3-Touch-AMOLED-1.43C");
 
   pinMode(BOOT_BTN, INPUT_PULLUP);
   randomSeed(esp_random());
 
-  pinMode(LCD_EN, OUTPUT);
-  digitalWrite(LCD_EN, HIGH);
-  delay(50);
+  pinMode(LED_PIN, OUTPUT);
 
   if (!gfx->begin()) {
     Serial.println("# 螢幕初始化失敗：確認 PSRAM 設成 OPI PSRAM");
@@ -424,6 +425,7 @@ void loop() {
   // 平滑與衰減
   smoothI += (level / 2.0f - smoothI) * min(1.0f, dt * 2.5f);
   beatGlow *= expf(-dt / 0.18f);
+  if (beatGlow < 0.3f) digitalWrite(LED_PIN, LOW);
 
   // 眼睛看哪裡：2 秒內有點螢幕就看點的位置，不然隨機張望
   if (now - lastTouchAt < 2000) {
