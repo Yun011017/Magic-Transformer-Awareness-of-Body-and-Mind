@@ -3,64 +3,64 @@
 #pragma once
 
 // ---------- 感測輸入（STEP 10） ----------
-#define PIN_PPG_ADC     4   // PPG_OUT 經 100k/100k 分壓 + 100 nF
-#define PIN_GSR_ADC     5   // GSR_OUT 經 100k/100k 分壓 + 100 nF
-#define PIN_PULSE       6   // LM393 PULSE_OUT（4.7 kΩ 上拉改接 3V3！）
+#define PIN_PPG_ADC 4  // PPG_OUT 經 100k/100k 分壓 + 100 nF
+#define PIN_GSR_ADC 5  // GSR_OUT 經 100k/100k 分壓 + 100 nF
+#define PIN_PULSE 6    // LM393 PULSE_OUT（4.7 kΩ 上拉改接 3V3！）
 
 // ---------- 回饋輸出（STEP 11～13） ----------
-#define PIN_MOTOR       7   // H9013 震動馬達驅動（經 330 Ω，Base–GND 10 kΩ，馬達並聯 1N4007）
-#define PIN_SPEAKER     8   // PAM8403 音效（PWM → 1 kΩ/100 nF → 33 kΩ/1 kΩ → 1 µF）
-#define PIN_WS2812      9   // WS2812B DATA（經 330 Ω）
+#define PIN_MOTOR 7    // H9013 震動馬達驅動（經 330 Ω，Base–GND 10 kΩ，馬達並聯 1N4007）
+#define PIN_SPEAKER 8  // PAM8403 音效（PWM → 1 kΩ/100 nF → 33 kΩ/1 kΩ → 1 µF）
+#define PIN_WS2812 9   // WS2812B DATA（經 330 Ω）
 // GPIO 10～14：GC9A01 圓形螢幕（之後再加）
 
 // ===== 版本切換（改這一行就好） =====
 // 0：數據＋網頁版 —— 只讀 PPG／GSR／脈衝，經 Wi-Fi 傳到網頁（USB 供電，第一階段 Demo）
 // 1：實體＋網頁版 —— 再加上燈環、喇叭、震動馬達回饋，可用電池供電（STEP 15 第二階段 Demo）
-#define FULL_FEEDBACK   0
+#define FULL_FEEDBACK 1
 
 #if FULL_FEEDBACK
-#define ENABLE_WS2812   1   // 需要安裝 Adafruit NeoPixel 函式庫
-#define ENABLE_MOTOR    1
-#define ENABLE_SPEAKER  1
+#define ENABLE_WS2812 1  // 需要安裝 Adafruit NeoPixel 函式庫
+#define ENABLE_MOTOR 1
+#define ENABLE_SPEAKER 1
 #else
-#define ENABLE_WS2812   0
-#define ENABLE_MOTOR    0
-#define ENABLE_SPEAKER  0
+#define ENABLE_WS2812 0
+#define ENABLE_MOTOR 0
+#define ENABLE_SPEAKER 0
 #endif
-#define WS2812_COUNT    16  // 圓形燈環 16 顆
-#define WS2812_BRIGHT   25  // 0～255，與 STEP 11 的 MAX_BRIGHTNESS 相同
+#define WS2812_COUNT 16   // 圓形燈環 16 顆
+#define WS2812_BRIGHT 25  // 0～255，與 STEP 11 的 MAX_BRIGHTNESS 相同
 
 // 震動馬達：沒有 3 V 穩壓器，馬達正端接 5 V，以 PWM 限制平均電壓（STEP 12）
-#define MOTOR_PWM_MIN   102 // 40%，約 2 V
-#define MOTOR_PWM_MAX   153 // 60%，約 3 V，不可再調高
-#define MOTOR_BUZZ_MS   150 // 每次心跳震動時間
+#define MOTOR_PWM_MIN 102  // 40%，約 2 V
+#define MOTOR_PWM_MAX 153  // 60%，約 3 V，不可再調高
+#define MOTOR_BUZZ_MS 150  // 每次心跳震動時間
 
 // ---------- Wi-Fi ----------
 // WIFI_MODE_AP：ESP32 自己開熱點，手機／電腦連上後開 http://192.168.4.1（不需要網路，Demo 最穩）
 // WIFI_MODE_STA：連到現有 Wi-Fi（例如手機熱點），IP 會印在 Serial Monitor，也可用 http://magic.local
-#define USE_STA_MODE    0
-#define AP_SSID         "MagicTransformer"
-#define AP_PASSWORD     "12345678"        // 至少 8 個字元
-#define STA_SSID        "your-wifi"
-#define STA_PASSWORD    "your-password"
-#define MDNS_NAME       "magic"
+#define USE_STA_MODE 0
+#define AP_SSID "MagicTransformer"
+#define AP_PASSWORD "12345678"  // 至少 8 個字元
+#define STA_SSID "your-wifi"
+#define STA_PASSWORD "your-password"
+#define MDNS_NAME "magic"
 
 // ---------- 取樣與傳輸 ----------
-#define SAMPLE_INTERVAL_MS   20   // 50 Hz，與 STEP 10 測試程式相同
-#define WS_INTERVAL_MS       40   // 25 Hz 傳到網頁
-#define SERIAL_PLOTTER       1    // 1：輸出 Serial Plotter 格式（STEP 10-1）
+#define SAMPLE_INTERVAL_MS 20  // 50 Hz，與 STEP 10 測試程式相同
+#define WS_INTERVAL_MS 40      // 25 Hz 傳到網頁
+#define SERIAL_PLOTTER 1       // 1：輸出 Serial Plotter 格式（STEP 10-1）
 
 // ---------- 訊號換算 ----------
 // ADC 分壓比例 0.5 → 還原 GSR_OUT 電壓要乘 2（STEP 10 分析）
-#define GSR_DIVIDER     2.0f
+#define GSR_DIVIDER 2.0f
 
 // ---------- 心跳偵測 ----------
-#define BEAT_REFRACTORY_MS   300  // 兩次心跳最短間隔，避免重複觸發
-#define BEAT_TIMEOUT_MS      3000 // 超過 3 秒沒心跳 → 手指離開
-#define BPM_AVG_COUNT        5
+#define BEAT_REFRACTORY_MS 300  // 兩次心跳最短間隔，避免重複觸發
+#define BEAT_TIMEOUT_MS 3000    // 超過 3 秒沒心跳 → 手指離開
+#define BPM_AVG_COUNT 5
 
 // ---------- GSR 分級（相對於基準的變化比例） ----------
-#define GSR_BASELINE_MS      10000
-#define GSR_LEVEL1           0.30f  // ≥ 30% → 有變化
-#define GSR_LEVEL2           1.50f  // ≥ 150% → 變化明顯
-#define GSR_FLOOR_V          0.10f
+#define GSR_BASELINE_MS 10000
+#define GSR_LEVEL1 0.30f  // ≥ 30% → 有變化
+#define GSR_LEVEL2 1.50f  // ≥ 150% → 變化明顯
+#define GSR_FLOOR_V 0.10f

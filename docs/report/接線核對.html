@@ -147,14 +147,17 @@ const STEPS = {
  10:{t:'ESP32-S3 訊號讀取',d:'照片：A 板的 4.7 kΩ 拔掉，PULSE_OUT 綠線從 A 左 13 拉到 B 左 51，4.7 kΩ 插在 B 左 51–55。B 板加兩組 100 kΩ／100 kΩ 分壓：PPG（左 20–26，有 100 nF）、GSR（左 36–42，照片沒有 100 nF，要補）。照片中 B 板第 56–64 排是舊 ESP32；改成換一顆新的放 C 板第 2–10 排：上拉電阻的綠線改接 C 板 ESP32 3V3，PPG_ADC、GSR_ADC、PULSE_OUT 拉到 GPIO4／5／6，B、C 板共地。依報告，接 GPIO6 前先拔掉 STEP 8 的 LED 驅動支路。',ph:['p10'],dg:['d10'],chk:'接 GPIO 前先量 PPG_ADC、GSR_ADC、PULSE_OUT 最大最小值'},
  11:{t:'WS2812B 燈光回饋',d:'C 板：GPIO9 → 330 Ω → DIN；外部 5 V 供燈環；1000 µF 跨電源入口。',ph:['p11'],dg:['d11'],chk:'心跳控制亮度、GSR 控制顏色'},
  12:{t:'震動馬達驅動',d:'C 板：GPIO7 → 330 Ω → H9013 B（10 kΩ 下拉）；C 接馬達負端；馬達正端接 5 V（沒有 3 V 穩壓器，GPIO7 用 PWM 約 60% 工作週期，平均約 3 V）；1N4007 反向並聯馬達續流。',ph:[],dg:['d12'],chk:'先核對 H9013 腳序與 1N4007 色環端'},
- 13:{t:'PAM8403 音效',d:'C 板：GPIO8 → 1 kΩ／100 nF 低通 → 33 kΩ／1 kΩ 衰減 → 1 µF 耦合 → PAM8403 L-IN；L+／L− 接喇叭。',ph:[],dg:['d13'],chk:'GPIO8 觸發音效，喇叭出聲'},
- 14:{t:'電池供電與系統整合',d:'503040 電池 → 充電升壓模組 → 滑動開關 → 系統 5 V，取代實驗電源與 USB，分配到 A 板類比 5 V、C 板回饋 5 V、ESP32 5 V。',ph:[],dg:['d14'],chk:'模組輸出約 5 V、馬達兩端平均約 3 V（PWM）、開關能切斷'}
+ 13:{t:'PAM8403 音效',d:'C 板：GPIO8 → 1 kΩ／100 nF 低通 → 33 kΩ／1 kΩ 衰減 → 1 µF 耦合 → PAM8403 L；G、Power − 接地，Power + 接外部 5 V；Lout +／Lout − 接喇叭正負極，R、Rout +、Rout − 不接。',ph:[],dg:['d13'],chk:'GPIO8 觸發音效，喇叭出聲'},
+ 14:{t:'電池供電與系統整合',d:'503040 電池 → 充電升壓模組 → 滑動開關 → 系統 5 V，取代實驗電源與 USB，分配到 A 板類比 5 V、C 板回饋 5 V、ESP32 5 V。',ph:[],dg:['d14'],chk:'模組輸出約 5 V、馬達兩端平均約 3 V（PWM）、開關能切斷'},
+ 15:{t:'實體裝置與網頁整合展示',d:'沿用 STEP 14 的接線，不新增元件；燒錄實體＋網頁版韌體（FULL_FEEDBACK = 1），連 Wi-Fi MagicTransformer 開 http://192.168.4.1。',ph:[],dg:[],chk:'網頁顯示波形與 BPM，燈環、喇叭、馬達隨心跳回饋'},
+ 16:{t:'接上實體 PPG 感測器',d:'拔掉 ADALM2000 W1，改由 Pulse Sensor 提供 PPG。感測器輸出約 730 mVpp，經 ×11 放大會飽和，所以 S 線先經 4.7 kΩ／1 kΩ 分壓（約 ÷5.7，剩約 130 mVpp）再進 PPG_RAW（A 左 40）。＋接 A 板左正軌、−接 A 板左地軌。W2 的 GSR 模擬訊號照舊。',ph:[],dg:[],chk:'PPG_RAW 約 100–150 mVpp、PPG_AMP 不削頂、PULSE_OUT 隨脈搏切換'},
+ 17:{t:'接上實體 GSR 感測器',d:'拔掉 ADALM2000 W2，改由 Grove GSR 感測器提供 GSR。SIG 直接接 GSR_RAW（A 右 49），VCC 接 A 板右正軌 5 V、GND 接右地軌；NC（白線）不接。輸出 0～5 V 範圍內，後面 100 kΩ／10 µF 低通與緩衝器照舊。',ph:[],dg:[],chk:'不碰電極時 SIG 約 2.5 V（用模組上的可變電阻調），手指戴上後電壓下降，網頁 GSR 曲線會變化'},
+ 18:{t:'接上 1.44 吋 TFT 螢幕（測試用）',d:'1.44 吋 128×128 SPI TFT（ST7735S）以杜邦線接 ESP32：VCC→3V3、GND→GND、CS→GPIO10、SDA→GPIO11、SCK→GPIO12、A0（DC）→GPIO13、RESET→GPIO3、LED（背光）→GPIO1。最終成品改用 GC9A01 圓形螢幕，這組 SPI 腳位可沿用。',ph:[],dg:[],chk:'燒 STEP 18 測試程式後螢幕亮起並顯示 BPM 與 GSR'}
 };
 const PHOTO_NAMES={p04:'STEP04 實體接線',p05:'STEP05 實體接線',p06:'STEP06 實體接線',p07:'STEP07 實體接線',p08:'STEP08 實體接線',p09:'STEP09 實體接線與節點便條',p10:'STEP10 整合接線與 ADC 便條',p11:'STEP11 WS2812B 實體接線',d04:'STEP04 電路圖',d05:'STEP05 電路圖',d06:'STEP06 電路圖',d07:'STEP07 電路圖',d08:'STEP08 電路圖',d09a:'STEP09 GSR 低通電路圖',d09b:'STEP09 緩衝器電路圖',d10:'STEP10 ADC 分壓電路圖',d11:'STEP11 電路圖',d12:'STEP12 電路圖',d13:'STEP13 電路圖',d14:'STEP14 電源規劃圖'};
 
 /* ---------------- 疑點 ---------------- */
 const ISSUES = [
- {lv:'mid',step:7,items:['U2'],t:'LM393 的 B 通道（Pin 5、6）浮接',d:'照片中 U2 右側 Pin 5、6 沒有接線。比較器未用輸入浮接可能讓輸出亂跳、增加雜訊。建議 Pin 5、Pin 6 都接 GND，Pin 7 空著。U3 的未用通道有處理 ✓。'},
  {lv:'mid',step:11,items:['r330d'],t:'WS2812B 資料線電壓偏邊緣',d:'WS2812B 在 5 V 供電時 DIN 高電位門檻約 0.7 × VDD = 3.5 V，ESP32-S3 輸出 3.3 V 略低於門檻。之前實測正常時燈環是暫用 4.5 V 供電（門檻約 3.15 V）；換成正式 5 V 後門檻升到 3.5 V，若出現亂色或不亮，可加 74AHCT125 電位轉換。'},
  {lv:'mid',step:14,items:['bat','sw'],t:'共用同一組 5 V 的雜訊風險',d:'VREF、VTH 都是直接從 5 V 分壓。改成電池升壓共用 5 V 後，馬達、燈環、PAM8403 的電流脈動會反映到 VREF 與比較門檻上。照片中 VREF 那顆電解電容剛好有幫助；類比 5 V 與回饋 5 V 之間可再加 10 Ω＋100 µF 的 RC。'},
 ];
@@ -186,7 +189,7 @@ const ITEMS = [
  W('jb4',1,'B:R-@31','B:R-@33','GND','#222','地軌中段橋接',{ph:'ok'}),
  // STEP 1 IC
  {id:'U1',step:1,kind:'ic',board:'A',row:3,label:'U1 LM358',ph:'ok',phn:'照片 A 板第 3–6 排。',pins:{1:['PPG_AMP',5],2:['PPG_FB',5],3:['PPG_HPF',5],4:['GND',1],5:['VREF_DIV',3],6:['VREF',3],7:['VREF',3],8:['+5V_A',1]}},
- {id:'U2',step:1,kind:'ic',board:'A',row:13,label:'U2 LM393',ph:'ok',phn:'照片 A 板第 13–16 排。B 通道 Pin 5/6 照片看起來沒接。',pins:{1:['PULSE_OUT',7],2:['VTH',7],3:['PPG_OUT',7],4:['GND',1],5:[null],6:[null],7:[null],8:['+5V_A',1]}},
+ {id:'U2',step:1,kind:'ic',board:'A',row:13,label:'U2 LM393',ph:'ok',phn:'照片 A 板第 13–16 排。未用的 B 通道：Pin 5、Pin 6 接 GND，Pin 7 空著。',pins:{1:['PULSE_OUT',7],2:['VTH',7],3:['PPG_OUT',7],4:['GND',1],5:['GND',7],6:['GND',7],7:[null],8:['+5V_A',1]}},
  {id:'U3',step:1,kind:'ic',board:'B',row:10,label:'U3 LM358',ph:'ok',phn:'照片 B 板第 10–13 排。',pins:{1:['GSR_OUT',9],2:['GSR_OUT',9],3:['GSR_FILTER',9],4:['GND',1],5:['GND',9],6:['U3B_OUT',9],7:['U3B_OUT',9],8:['+5V_A',1]}},
  W('u1v',1,'A:R+@3','A:J3','+5V_A','#d0342c','U1 Pin 8 供電',{ph:'ok',phn:'照片：紅色短線從「右側」正軌接到右 3（紀錄寫左側正軌）。'}),
  W('u1g',1,'A:-@6','A:A6','GND','#222','U1 Pin 4 地',{ph:'ok',phn:'照片：黑色短線從左側地軌接到左 6。'}),
@@ -196,6 +199,8 @@ const ITEMS = [
  W('u2v',1,'A:R+@13','A:J13','+5V_A','#d0342c','U2 Pin 8 供電',{ph:'ok',phn:'照片：紅色短線從右側正軌接到右 13。'}),
  W('u2g',1,'A:-@16','A:A16','GND','#222','U2 Pin 4 地',{ph:'ok'}),
  W('u2dg',1,'A:C16','A:C19','GND','#f2c230','去耦地線（Pin 4 → 第 19 排）',{ph:'ok',phn:'照片左 16→19 有黃色短線。'}),
+ W('u2p5',7,'A:J16','A:R-@16','GND','#222','U2 Pin 5 接地（未用 B 通道）',{ph:'plan'}),
+ W('u2p6',7,'A:I15','A:I16','GND','#222','U2 Pin 6 → Pin 5（一起接地）',{ph:'plan'}),
  W('u2dv',1,'A:H13','A:H19','+5V_A','#f2c230','去耦正線（Pin 8 → 第 19 排）',{ph:'ok',phn:'照片右 13→19 有黃色短線。'}),
  C2('c_u2',1,'cap','A:E19','GND','A:F19','+5V_A','U2 去耦（跨中央溝）','100 nF',{ph:'ok'}),
  W('u3v',1,'B:R+@10','B:J10','+5V_A','#d0342c','U3 Pin 8 供電',{ph:'ok',phn:'照片：紅色短線從 B 板右側正軌接到右 10。'}),
@@ -217,7 +222,7 @@ const ITEMS = [
  W('vrefu',3,'A:G34','A:G6','VREF_DIV','#2aa84a','VREF_DIV → U1 Pin 5',{ph:'ok',phn:'STEP 5 照片：綠線從右 G6（U1 Pin 5）往下到第 34 排。'}),
  W('vfb',3,'A:I4','A:I5','VREF','#e67e22','VREF 緩衝回授（Pin 7→6）',{ph:'unk',phn:'照片右 4–5 有一小段橘色短線。'}),
  // STEP 4
- W('w1',4,'X:ADALM.W1','A:C40','PPG_RAW','#f2c230','W1 訊號線',{ph:'ok',phn:'照片左 40 有杜邦接頭＋黃線。便條：PPG_RAW 左 40 ✓'}),
+ W('w1',4,'X:ADALM.W1','A:C40','PPG_RAW','#f2c230','W1 訊號線',{until:16,ph:'ok',phn:'照片左 40 有杜邦接頭＋黃線。便條：PPG_RAW 左 40 ✓'}),
  W('adgnd',4,'X:ADALM.GND','A:-@2','GND','#222','ADALM2000 地線',{ph:'unk',phn:'照片 A 板左上排母的黑線接地軌。'}),
  C2('c_hpf',4,'ecap','A:B40','PPG_RAW','A:B42','PPG_HPF','HPF 電容（＋朝 W1）','1 µF',{ph:'ok',phn:'照片左 40–42 電解電容。'}),
  C2('r330k',4,'res','A:C42','PPG_HPF','A:C45','VREF','HPF 電阻','330 kΩ',{ph:'ok',phn:'STEP 5、6 照片：C 列小電阻（橙橙黃金），上腳 C42 被 HPF 電容擋住，下腳 C45；第 45 排再用黃線接到 VREF。'}),
@@ -246,7 +251,15 @@ const ITEMS = [
  {id:'led',step:8,kind:'led',label:'LED',ends:[{at:'A:I42',net:'LED_C',pin:'K'},{at:'A:I46',net:'LED_ANODE',pin:'A'}],ph:'ok',phn:'便條：LED_ANODE 右 46 ✓'},
  C2('rled',8,'res','A:J46','LED_ANODE','A:R+@46','+5V_A','LED 限流（接右側正軌）','1 kΩ',{ph:'ok'}),
  // STEP 9
- W('w2',9,'X:ADALM.W2','A:J49','GSR_RAW','#c9c3b4','W2 訊號線',{ph:'ok',phn:'照片右 49 杜邦接頭＋白線。便條：GSR_RAW 右 49 ✓'}),
+ W('ppgs',16,'X:PPGS.S','A:A38','PPG_SENSOR','#8e44ad','PPG 感測器 S（訊號）',{ph:'plan'}),
+ W('ppgv',16,'X:PPGS.+','A:+@39','+5V_A','#d0342c','PPG 感測器 ＋（5 V）',{ph:'plan'}),
+ W('ppgg',16,'X:PPGS.−','A:-@42','GND','#222','PPG 感測器 −（GND）',{ph:'plan'}),
+ C2('rs47',16,'res','A:C38','PPG_SENSOR','A:C40','PPG_RAW','感測器分壓上臂（S → PPG_RAW）','4.7 kΩ',{ph:'plan'}),
+ C2('rs1k',16,'res','A:A40','PPG_RAW','A:-@40','GND','感測器分壓下臂（PPG_RAW → GND）','1 kΩ',{ph:'plan'}),
+ W('w2',9,'X:ADALM.W2','A:J49','GSR_RAW','#c9c3b4','W2 訊號線',{until:17,ph:'ok',phn:'照片右 49 杜邦接頭＋白線。便條：GSR_RAW 右 49 ✓'}),
+ W('gsrs',17,'X:GSRS.SIG','A:J49','GSR_RAW','#f2c230','GSR 感測器 SIG（黃）',{ph:'plan'}),
+ W('gsrv',17,'X:GSRS.VCC','A:R+@48','+5V_A','#d0342c','GSR 感測器 VCC（紅，5 V）',{ph:'plan'}),
+ W('gsrg',17,'X:GSRS.GND','A:R-@50','GND','#222','GSR 感測器 GND（黑）',{ph:'plan'}),
  C2('rgsr',9,'res','A:H49','GSR_RAW','A:H52','GSR_FILTER','GSR 低通電阻','100 kΩ',{ph:'ok',phn:'照片右 49–52。'}),
  C2('cgsr',9,'ecap','A:I52','GSR_FILTER','A:I54','GND','GSR 低通電容（＋朝 FILTER）','10 µF',{ph:'ok',phn:'照片右 52–54 電解電容。'}),
  W('cgsrg',9,'A:J54','A:R-@54','GND','#222','GSR 電容地線',{ph:'ok'}),
@@ -303,11 +316,12 @@ const ITEMS = [
  C2('ra2',13,'res','C:D24','AUDIO_LPF','C:D27','AUDIO_ATT','衰減上臂','33 kΩ',{ph:'plan'}),
  C2('ra3',13,'res','C:A27','AUDIO_ATT','C:-@27','GND','衰減下臂','1 kΩ',{ph:'plan'}),
  C2('ca2',13,'cap','C:C27','AUDIO_ATT','C:C29','AUDIO_IN','交流耦合（無極性）','1 µF',{ph:'plan'}),
- W('ain',13,'C:A29','C:A36','AUDIO_IN','#c0392b','音訊輸入線 → PAM8403 L-IN',{ph:'plan'}),
- W('pamg',13,'C:A37','C:-@37','GND','#222','PAM8403 地',{ph:'plan'}),
- W('pamv',13,'C:A38','C:+@38','+5V_FB','#d0342c','PAM8403 電源',{ph:'plan'}),
- W('spk1',13,'C:B40','C:B43','SPK+','#7f8c8d','喇叭線 L+',{ph:'plan'}),
- W('spk2',13,'C:A41','C:A44','SPK−','#7f8c8d','喇叭線 L−',{ph:'plan'}),
+ W('ain',13,'C:A29','C:A44','AUDIO_IN','#c0392b','音訊輸入線 → PAM8403 L（第 3 焊點）',{ph:'plan'}),
+ W('pamg',13,'C:A45','C:-@45','GND','#222','PAM8403 訊號地 G（第 2 焊點）',{ph:'plan'}),
+ W('pamv',13,'C:A42','C:+@42','+5V_FB','#d0342c','PAM8403 Power +（第 4 焊點，接外部 5 V）',{ph:'plan'}),
+ W('pamn',13,'C:A41','C:-@41','GND','#222','PAM8403 Power −（第 5 焊點）',{ph:'plan'}),
+ W('spk2',13,'C:A39','C:A34','SPK−','#7f8c8d','喇叭線：Lout −（第 6 焊點）→ 喇叭負極',{ph:'plan'}),
+ W('spk1',13,'C:B38','C:B33','SPK+','#7f8c8d','喇叭線：Lout +（第 7 焊點）→ 喇叭正極',{ph:'plan'}),
  // STEP 14（C 板右半：電池、升壓、開關，靠近 B 板）
  W('bat',14,'C:J41','C:J44','BAT+','#d0342c','電池正線',{ph:'plan'}),
  W('batn',14,'C:I42','C:I45','BAT−','#222','電池負線',{ph:'plan'}),
@@ -316,20 +330,30 @@ const ITEMS = [
  W('sw',14,'C:G53','C:G52','+5V_A','#888','滑動開關（導通時）',{ph:'plan',dash:true}),
  W('swo',14,'C:J52','B:+@52','+5V_A','#d0342c','開關導通端 → 系統 5 V（接 B 板左正軌，經跨板線到 A 板）',{ph:'plan'}),
  W('a2c',14,'B:+@36','C:R+@36','+5V_A','#d0342c','系統 5 V → C 板右正軌',{ph:'plan'}),
+ W('tft3j',18,'C:I4','C:I1','3V3','#e67e22','3V3 引到第 1 排（給 TFT VCC）',{ph:'plan'}),
+ W('tftv',18,'X:TFT.VCC','C:J1','3V3','#e67e22','TFT VCC → 3V3',{ph:'plan'}),
+ W('tftg',18,'X:TFT.GND','C:I3','GND','#222','TFT GND',{ph:'plan'}),
+ W('tftcs',18,'X:TFT.CS','C:I8','GPIO10','#16a085','TFT CS → GPIO10',{ph:'plan'}),
+ W('tftsda',18,'X:TFT.SDA','C:I7','GPIO11','#16a085','TFT SDA（MOSI）→ GPIO11',{ph:'plan'}),
+ W('tftsck',18,'X:TFT.SCK','C:I6','GPIO12','#16a085','TFT SCK → GPIO12',{ph:'plan'}),
+ W('tftdc',18,'X:TFT.A0','C:I5','GPIO13','#16a085','TFT A0（DC）→ GPIO13',{ph:'plan'}),
+ W('tftrst',18,'X:TFT.RESET','C:B6','GPIO3','#16a085','TFT RESET → GPIO3',{ph:'plan'}),
+ W('tftled',18,'X:TFT.LED','C:B4','GPIO1','#16a085','TFT LED（背光）→ GPIO1',{ph:'plan'}),
  W('esp5',14,'C:R+@2','C:J2','+5V_A','#d0342c','ESP32 5 V 輸入',{ph:'plan'})
 
  ,{id:'m_esp',step:10,kind:'module',board:'C',label:'ESP32-S3 SuperMini（新）',where:'換新的一顆放 C 板第 2–10 排跨中央溝，USB 朝第 1 排那端（板外）；TX～GPIO7 那排插 C 列、5V～GPIO8 那排插 H 列（正面朝上、USB 朝上時 5V 在右邊）。B 板第 56–64 排的舊 ESP32 拔掉',pins:[]}
  ,{id:'m_ws',step:11,kind:'module',board:'C',label:'燈環接線端子',short:'燈環端子',where:'C 板右 H13–H15（DIN／VCC／GND），三條杜邦線接到 WS2812B 燈環',pins:[['C:H13','DIN'],['C:H14','VCC'],['C:H15','GND']]}
- ,{id:'m_pam',step:13,kind:'module',board:'C',label:'PAM8403',where:'C 板左 C36–C41（L-IN／GND／5V，L+／L−），實際腳序依模組絲印',pins:[['C:C36','L-IN'],['C:C37','GND'],['C:C38','5V'],['C:C40','L+'],['C:C41','L−']]}
- ,{id:'m_spk',step:13,kind:'module',board:'C',label:'喇叭線',short:'喇叭',where:'C 板左 C43–C44，喇叭兩條線',pins:[['C:C43','喇叭+'],['C:C44','喇叭−']]}
+ ,{id:'m_pam',step:13,kind:'module',board:'C',label:'PAM8403',where:'C 板左 C36–C46，9 個焊點分三組、組間各空一排。由上而下：Rout −（不接）、Rout +（不接）、Lout +、Lout −｜空｜Power −、Power +｜空｜L、G、R（不接）',pins:[['C:C36','Rout−'],['C:C37','Rout+'],['C:C38','Lout+'],['C:C39','Lout−'],['C:C41','P−'],['C:C42','P+'],['C:C44','L'],['C:C45','G'],['C:C46','R']]}
+ ,{id:'m_spk',step:13,kind:'module',board:'C',label:'喇叭線',short:'喇叭',where:'C 板左 C33–C34，喇叭兩條線（正極 C33、負極 C34）',pins:[['C:C33','喇叭+'],['C:C34','喇叭−']]}
  ,{id:'m_bat',step:14,kind:'module',board:'C',label:'電池接頭',short:'電池',where:'C 板右 H41–H42（＋／−），接 503040 電池',pins:[['C:H41','BAT+'],['C:H42','BAT−']]}
  ,{id:'m_bst',step:14,kind:'module',board:'C',label:'充電升壓模組',short:'升壓模組',where:'C 板右 H44–H47（B+／B−／OUT+／OUT−），實際腳序依模組絲印',pins:[['C:H44','B+'],['C:H45','B−'],['C:H46','OUT+'],['C:H47','OUT−']]}
  ,{id:'m_sw',step:14,kind:'module',board:'C',label:'滑動開關',short:'開關',where:'C 板右 H52–H54（導通端／COM／空腳）',pins:[['C:H52','ON'],['C:H53','COM'],['C:H54','—']]}
 ];
 const NET_ALIAS = s => s>=14 ? {'+5V_FB':'+5V_A'} : {};
-const NET_DESC = {'+5V_A':'類比 5 V（A、B 板正軌）','VREF_S1':'VREF 串聯電阻中間點 1','VREF_S2':'VREF 串聯電阻中間點 2','VREF_S3':'VREF 串聯電阻中間點 3','GND':'共地','VREF_DIV':'VREF 分壓中點','VREF':'緩衝後 VREF（U1 Pin 7）','PPG_RAW':'PPG 輸入（A 左 40）','PPG_HPF':'高通輸出（A 左 42）','PPG_FB':'U1 Pin 2 回授點','PPG_AMP':'放大輸出（U1 Pin 1）','PPG_OUT':'低通輸出（A 左 51）','VTH':'比較門檻','PULSE_OUT':'比較器輸出（U2 Pin 1）','3V3':'ESP32 3.3 V','LED_B':'H9013 基極','LED_C':'H9013 集極','LED_ANODE':'LED 正極','GSR_RAW':'GSR 輸入（A 右 49）','GSR_FILTER':'GSR 低通中點（A 右 52）','GSR_OUT':'GSR 緩衝輸出（U3 Pin 1）','U3B_OUT':'U3 未用通道','PPG_ADC':'PPG 分壓（B 左 23）','GSR_ADC':'GSR 分壓（B 左 39）','+5V_FB':'回饋 5 V（C 板正軌）','GPIO9':'GPIO9','LED_DATA':'WS2812B DIN','+3V_MOTOR':'馬達 3 V','GPIO7':'GPIO7','MOTOR_B':'H9013 基極','MOTOR_LOW':'馬達低側','GPIO8':'GPIO8 PWM','AUDIO_LPF':'音訊低通','AUDIO_ATT':'音訊衰減','AUDIO_IN':'PAM8403 輸入'};
+const NET_DESC = {'+5V_A':'類比 5 V（A、B 板正軌）','VREF_S1':'VREF 串聯電阻中間點 1','VREF_S2':'VREF 串聯電阻中間點 2','VREF_S3':'VREF 串聯電阻中間點 3','GND':'共地','VREF_DIV':'VREF 分壓中點','VREF':'緩衝後 VREF（U1 Pin 7）','PPG_RAW':'PPG 輸入（A 左 40）','PPG_SENSOR':'PPG 感測器 S 輸出（A 左 38）','PPG_HPF':'高通輸出（A 左 42）','PPG_FB':'U1 Pin 2 回授點','PPG_AMP':'放大輸出（U1 Pin 1）','PPG_OUT':'低通輸出（A 左 51）','VTH':'比較門檻','PULSE_OUT':'比較器輸出（U2 Pin 1）','3V3':'ESP32 3.3 V','LED_B':'H9013 基極','LED_C':'H9013 集極','LED_ANODE':'LED 正極','GSR_RAW':'GSR 輸入（A 右 49）','GSR_FILTER':'GSR 低通中點（A 右 52）','GSR_OUT':'GSR 緩衝輸出（U3 Pin 1）','U3B_OUT':'U3 未用通道','PPG_ADC':'PPG 分壓（B 左 23）','GSR_ADC':'GSR 分壓（B 左 39）','+5V_FB':'回饋 5 V（C 板正軌）','GPIO9':'GPIO9','LED_DATA':'WS2812B DIN','+3V_MOTOR':'馬達 3 V','GPIO7':'GPIO7','MOTOR_B':'H9013 基極','MOTOR_LOW':'馬達低側','GPIO8':'GPIO8 PWM','AUDIO_LPF':'音訊低通','AUDIO_ATT':'音訊衰減','AUDIO_IN':'PAM8403 輸入'};
 
 
+const LAST=18;
 
 /* ================= 共用 ================= */
 function present(it,s){return it.step<=s && !(it.until && it.until<=s);}
@@ -354,7 +378,7 @@ function analyze(s){const par={};const f=x=>{while(par[x]!==x){par[x]=par[par[x]
  const spans=[];for(const it of ITEMS){if(!present(it,s)||['wire','ic','bjt','module'].includes(it.kind))continue;const ons=it.ends.filter(e=>{const p=parse(e.at);return !p.ext&&!p.rail;});
   if(ons.length===2){const a=parse(ons[0].at),b=parse(ons[1].at);const cx={A:0,B:1,C:2,D:3,E:4,F:6,G:7,H:8,I:9,J:10};const d=Math.hypot(cx[a.col]-cx[b.col],a.row-b.row);if(d>10)spans.push({it,d:Math.round(d)});}}
  return {opens,shorts,spans};}
-const SPAN={};for(let s=1;s<=14;s++)for(const x of analyze(s).spans)SPAN[x.it.id]=x.d;
+const SPAN={};for(let s=1;s<=LAST;s++)for(const x of analyze(s).spans)SPAN[x.it.id]=x.d;
 
 
 /* ================= ESP32-S3 Super Mini（C 板第 2–10 排，USB 朝第 1 排） ================= */
@@ -365,7 +389,7 @@ function espPin(at){return ESPHOLE[at]||null;}
 const MODPIN={};ESPTOP.forEach((p,i)=>MODPIN['C:L'+(i+2)]='ESP32 '+p);ESPBOT.forEach((p,i)=>MODPIN['C:R'+(i+2)]='ESP32 '+p);
 function buildModPins(){for(const it of ITEMS)if(it.kind==='module')for(const [h,n] of it.pins)MODPIN[parse(h).key]=it.label+' '+n;}
 function modPin(at){const p=parse(at);return p.ext||p.rail?null:MODPIN[p.key]||null;}
-const EXTNAME={PSU:'實驗電源',ADALM:'ADALM2000',EXT:'外部回饋 5 V',ESP:'ESP32',WS:'WS2812B',REG:'3 V 穩壓',PAM:'PAM8403',SPK:'喇叭',BAT:'電池',BST:'升壓模組',SW:'開關'};
+const EXTNAME={TFT:'TFT 螢幕',PPGS:'PPG 感測器',GSRS:'GSR 感測器',PSU:'實驗電源',ADALM:'ADALM2000',EXT:'外部回饋 5 V',ESP:'ESP32',WS:'WS2812B',REG:'3 V 穩壓',PAM:'PAM8403',SPK:'喇叭',BAT:'電池',BST:'升壓模組',SW:'開關'};
 function fmtAt(at){if(modPin(at))return at+'（'+modPin(at)+'）';const p=parse(at);if(p.ext)return EXTNAME[p.mod]+' '+p.pin;if(p.rail)return p.board+' 板'+(p.bot?'右側':'左側')+(p.rail==='+'?'正軌':'地軌')+(p.c?'（第 '+p.c+' 排旁）':'');return p.board+':'+p.col+p.row;}
 function shortOther(at){if(modPin(at))return modPin(at)+'（'+at[0]+' 板 '+at.slice(2)+'）';const p=parse(at);if(p.ext)return EXTNAME[p.mod]+' '+p.pin;if(p.rail)return p.board+' 板'+(p.bot?'右':'左')+(p.rail==='+'?'＋軌':'−軌');return p.board+' 板 '+p.col+p.row;}
 function netColor(n){if(!n)return 'var(--fg)';
@@ -562,37 +586,37 @@ function arch(){const svg=el('svg',{viewBox:'0 0 900 300',width:900,height:300,r
  return svg;}
 
 /* ================= 版面 ================= */
-let UPTO=14,HL=null;
+let UPTO=LAST,HL=null;
 function drawBoards(){for(const b of ['A','B','C']){const f=document.getElementById('fig'+b);f.innerHTML='';f.appendChild(renderBoard(b,UPTO,HL));}
  document.querySelectorAll('#stepPick button').forEach(x=>x.setAttribute('aria-pressed',+x.dataset.s===UPTO));}
 function init(){buildModPins();
  // 結論
- const lines=[];for(let s=1;s<=14;s++){const a=analyze(s);const p=[];if(a.opens.length)p.push('開路 '+a.opens.join('、'));if(a.shorts.length)p.push('短路 '+a.shorts.map(x=>x.join('＋')).join('、'));if(p.length)lines.push(`STEP ${s}：${p.join('；')}`);}
+ const lines=[];for(let s=1;s<=LAST;s++){const a=analyze(s);const p=[];if(a.opens.length)p.push('開路 '+a.opens.join('、'));if(a.shorts.length)p.push('短路 '+a.shorts.map(x=>x.join('＋')).join('、'));if(p.length)lines.push(`STEP ${s}：${p.join('；')}`);}
  const sp=[...new Set(Object.keys(SPAN))].map(id=>{const it=ITEMS.find(i=>i.id===id);return `${it.label} ${it.value}（跨約 ${SPAN[id]} 孔）`;});
  document.getElementById('autoSummary').innerHTML=lines.length?`<p class="note bad"><b>自動檢查發現問題：</b>${lines.join('<br>')}</p>`:
-  `<p class="note ok"><b>電氣連接是對的。</b>依麵包板導通規則（同排 A–E 相通、同排 F–J 相通、同一電源軌相通）把 STEP 1–14 的孔位全部接起來檢查：沒有同名節點斷開，沒有不同節點被接在一起，所有模組都有共地。A、B 板的孔位這一版改成照你 STEP 4–10 照片逐孔判讀的實際位置（Codex「指定插孔」那套重排座標已不用）；照片角度或被線擋住、只能推測的地方，滑鼠移到元件上會看到「照片看不清」的說明。${sp.length?'有 '+sp.length+' 顆元件兩腳太遠：'+sp.join('、'):''}</p>`;
+  `<p class="note ok"><b>電氣連接是對的。</b>依麵包板導通規則（同排 A–E 相通、同排 F–J 相通、同一電源軌相通）把 STEP 1–${LAST} 的孔位全部接起來檢查：沒有同名節點斷開，沒有不同節點被接在一起，所有模組都有共地。A、B 板的孔位這一版改成照你 STEP 4–10 照片逐孔判讀的實際位置（Codex「指定插孔」那套重排座標已不用）；照片角度或被線擋住、只能推測的地方，滑鼠移到元件上會看到「照片看不清」的說明。${sp.length?'有 '+sp.length+' 顆元件兩腳太遠：'+sp.join('、'):''}</p>`;
  const cls={high:'bad',photo:'',mid:'',low:'info',good:'ok'},pre={high:'紀錄問題',photo:'和照片不同',mid:'電路建議',low:'小提醒',good:'檢查通過'};const order={high:0,photo:1,mid:2,low:3,good:4};
  document.getElementById('issueList').innerHTML=ISSUES.slice().sort((a,b)=>order[a.lv]-order[b.lv]).map(x=>`<p class="note ${cls[x.lv]}"><b>${pre[x.lv]}${x.step?`｜STEP ${x.step}`:''}｜${x.t}</b><br>${x.d}</p>`).join('');
  document.getElementById('archFig').appendChild(arch());
  // 節點表
- const pos={};for(const e of endpoints(14)){if(!e.net)continue;const p=parse(e.at);if(p.ext||p.rail)continue;(pos[e.net]=pos[e.net]||new Set()).add(p.board+' '+(p.side==='L'?'左':'右')+' '+p.row);}
+ const pos={};for(const e of endpoints(LAST)){if(!e.net)continue;const p=parse(e.at);if(p.ext||p.rail)continue;(pos[e.net]=pos[e.net]||new Set()).add(p.board+' '+(p.side==='L'?'左':'右')+' '+p.row);}
  let h='<tr><th>節點</th><th>說明</th><th>紀錄中的位置（排）</th><th>線色</th></tr>';
  for(const [n,d] of Object.entries(NET_DESC)){const ps=pos[n]?[...pos[n]]:[];h+=`<tr><td class="mono nw">${n}</td><td>${d}</td><td class="mono">${ps.slice(0,5).join('、')}${ps.length>5?'…':''}</td><td><span class="w" style="--c:${netColor(n)}"></span></td></tr>`;}
  document.getElementById('nodeTbl').innerHTML=h;
  // IC
  document.getElementById('chips').innerHTML=ITEMS.filter(i=>i.kind==='ic').map(it=>{const pn=k=>it.pins[k][0]||'未使用';const c=[];for(let k=1;k<=4;k++){c.push(`<div class="${it.pins[k][0]?'':'na'}"><b>${k}</b> ${pn(k)}</div>`);c.push(`<div class="${it.pins[9-k][0]?'':'na'}">${pn(9-k)} <b>${9-k}</b></div>`);}
-  return `<div class="chipbox"><b>${it.label}</b> <span class="sub">${it.board} 板第 ${it.row}–${it.row+3} 排</span><div class="chip">${c.join('')}</div>${it.id==='U2'?'<p class="sub" style="margin-top:6px">Pin 5、6 浮接，建議接 GND。</p>':''}</div>`;}).join('');
+  return `<div class="chipbox"><b>${it.label}</b> <span class="sub">${it.board} 板第 ${it.row}–${it.row+3} 排</span><div class="chip">${c.join('')}</div>${it.id==='U2'?'<p class="sub" style="margin-top:6px">未用的 B 通道：Pin 5、6 接 GND，Pin 7 空著。</p>':''}</div>`;}).join('');
  // 板外
  let eh='<tr><th>板外模組腳位</th><th>接到</th><th>節點</th><th>STEP</th></tr>';
  for(const it of ITEMS){if(it.kind!=='wire')continue;const x=it.ends.find(e=>e.at.startsWith('X:'));if(!x)continue;const o=it.ends.find(e=>e!==x);
-  eh+=`<tr><td class="nw">${fmtAt(x.at)}</td><td class="mono nw">${fmtAt(o.at)}</td><td><span class="w" style="--c:${netColor(netAt(x.net,14))}">${netAt(x.net,it.step)}</span></td><td class="mono">${it.step}${it.until?`（STEP ${it.until} 拔除）`:''}</td></tr>`;}
+  eh+=`<tr><td class="nw">${fmtAt(x.at)}</td><td class="mono nw">${fmtAt(o.at)}</td><td><span class="w" style="--c:${netColor(netAt(x.net,LAST))}">${netAt(x.net,it.step)}</span></td><td class="mono">${it.step}${it.until?`（STEP ${it.until} 拔除）`:''}</td></tr>`;}
  document.getElementById('extTbl').innerHTML=eh;
  // 圖例
  document.getElementById('legend').innerHTML=[['var(--w-pwr)','5 V'],['var(--w-gnd)','GND'],['var(--w-3v3)','3.3 V'],['var(--w-ref)','VREF'],['var(--w-ppg)','PPG'],['var(--w-gsr)','GSR'],['var(--w-pulse)','脈衝／燈光'],['var(--w-fb)','馬達'],['var(--w-aud)','音訊']].map(([c,t])=>`<span class="w" style="--c:${c}">${t}</span>`).join('')+'<span>虛線元件＝孔位太遠插不到</span>';
- const sp2=document.getElementById('stepPick');for(let s=1;s<=14;s++){const bt=document.createElement('button');bt.type='button';bt.textContent='STEP '+s;bt.dataset.s=s;bt.onclick=()=>{UPTO=s;HL=null;drawBoards();};sp2.appendChild(bt);}
+ const sp2=document.getElementById('stepPick');for(let s=1;s<=LAST;s++){const bt=document.createElement('button');bt.type='button';bt.textContent='STEP '+s;bt.dataset.s=s;bt.onclick=()=>{UPTO=s;HL=null;drawBoards();};sp2.appendChild(bt);}
  // 步驟卡
  const saved=JSON.parse(localStorage.getItem('wiringCheck2')||'{}');let html='';
- for(let s=1;s<=14;s++){const S=STEPS[s];const its=ITEMS.filter(i=>i.step===s||i.until===s);const flag=its.some(i=>i.ph==='diff'||SPAN[i.id]);
+ for(let s=1;s<=LAST;s++){const S=STEPS[s];const its=ITEMS.filter(i=>i.step===s||i.until===s);const flag=its.some(i=>i.ph==='diff'||SPAN[i.id]);
   html+=`<div class="step${flag?' flag':''}"><div class="step-head"><span class="num">STEP ${String(s).padStart(2,'0')}</span><h3>${S.t}</h3><button type="button" class="btn" data-hl="${s}" style="margin-left:auto">在圖上標出</button></div><p class="sub">${S.d}</p><ul class="todo">`;
   for(const it of its){const rm=it.until===s;const key=it.id+(rm?'-rm':'');let body;
    if(it.kind==='module')body=`<b>放置 ${it.label}</b>：${it.where}`;
