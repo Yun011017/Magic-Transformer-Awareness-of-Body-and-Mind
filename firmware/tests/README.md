@@ -9,5 +9,7 @@
 | `step12_motor` | 12 | 每次心跳震動 150 ms，GSR 決定 PWM 40%～60% | — |
 | `step13_speaker` | 13 | 每次心跳發短音，GSR 決定音高 200／500／1000 Hz；`TEST_MODE` 1 可單獨測喇叭 | — |
 | `step18_tft` | 18 | 1.44 吋 TFT（ST7735S）顯示 PPG 波形、BPM、GSR | Adafruit GFX、Adafruit ST7735 and ST7789 |
+| `step20_amoled_pet` | 20 | Waveshare 1.43C 圓形 AMOLED（466×466）2D 電子寵物：點擊互動、假心跳資料。開發板設定不同，見該資料夾 README | GFX Library for Arduino |
+| `step20_screen_check` | 20 | 1.43C 螢幕、觸控、LED 診斷 | GFX Library for Arduino |
 
 STEP 15 的整合韌體（實體＋網頁版）在 `../magic_transformer/`。STEP 1～9、14、16、17 只有接線與量測，沒有程式。

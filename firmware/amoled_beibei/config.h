@@ -1,0 +1,55 @@
+#pragma once
+// ============================
+// 圓形 AMOLED 貝貝：設定
+// 開發板：Waveshare ESP32-S3-Touch-AMOLED-1.43C
+// ============================
+
+// ---------- 感測器板（原本的 magic_transformer 韌體）----------
+// 螢幕板會連到感測器板開的 Wi-Fi 熱點，接收和網頁一樣的 WebSocket 資料
+// 感測器板若改用 USE_STA_MODE 連手機熱點，這裡改成同一個熱點，SENSOR_HOST 改成 Serial Monitor 印出的 IP
+#define SENSOR_SSID "MagicTransformer"
+#define SENSOR_PASS "12345678"
+#define SENSOR_HOST "192.168.4.1"
+#define SENSOR_PORT 80
+#define SENSOR_PATH "/ws"
+
+// 開機或斷線超過這段時間還連不上感測器，就改用假資料示範（仍持續在背景重連）
+#define DEMO_AFTER_MS 15000
+
+// ---------- 訊號分析（和網頁 web/js/signal.js 相同）----------
+#define NO_BEAT_TIMEOUT_MS 3000   // 超過這段時間沒心跳 = 手指離開
+#define BASELINE_MS 10000         // 建立基準的時間
+#define BASELINE_AUTO_MS 3000     // 手指放上幾秒後自動開始建立基準
+#define GSR_LEVEL1 0.04f          // 和基準差多少 V 算「有變化」
+#define GSR_LEVEL2 0.10f          // 和基準差多少 V 算「變化明顯」
+
+// ---------- 關心訊息的時間 ----------
+#define CARE_TENSE_MS 12000       // 「變化明顯」持續多久，邀請一起深呼吸
+#define CARE_BPM_HIGH 100         // 心率超過多少算偏快
+#define CARE_BPM_HIGH_MS 15000    // 偏快持續多久提醒休息
+#define CARE_STRETCH_MS 600000    // 每陪伴多久提醒起來伸展（10 分鐘）
+#define CARE_ROTATE_MS 15000      // 平常的台詞多久換一句
+
+// ---------- 畫面 ----------
+#define FLIP_180 1        // 1：USB 朝下時畫面為正；0：USB 朝上時為正
+#define BRIGHTNESS 200    // 0～255
+
+// 觸控方向（點的位置和反應對不上時再調整）
+#define TOUCH_SWAP_XY  0
+#define TOUCH_MIRROR_X 0
+#define TOUCH_MIRROR_Y 0
+
+// ---------- 板上固定腳位（1.43C 官方 bsp_config.h，不要改）----------
+#define LCD_CS   15
+#define LCD_SCK  14
+#define LCD_D0   9
+#define LCD_D1   10
+#define LCD_D2   11
+#define LCD_D3   12
+#define LCD_RST  13
+#define TP_SDA   47
+#define TP_SCL   48
+#define TP_RST   16
+#define TOUCH_ADDR 0x15   // CST820
+#define BOOT_BTN 0
+#define LED_PIN  5
