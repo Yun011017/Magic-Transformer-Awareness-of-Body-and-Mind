@@ -33,7 +33,7 @@ export class CrystalSnail extends Creature {
       pivot.userData = { sx };
       this.antennae.push(pivot);
     }
-    this.faceParts = buildFace(neck, surf, { eyeX: 0.12, eyeY: 0.04, eyeR: 0.058, blushX: 0.2, blushY: -0.07, blushR: 0.05 });
+    this.faceParts = buildFace(neck, surf, { skin: C.top, eyeX: 0.12, eyeY: 0.04, eyeR: 0.058, blushX: 0.2, blushY: -0.07, blushR: 0.05 });
     this.mount('head', neck, V(0, HC.y + HR.y - 0.02, 0));
 
     // 螺旋殼：軸朝向側面（x），一圈一圈往中心縮

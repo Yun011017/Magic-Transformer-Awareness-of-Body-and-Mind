@@ -89,7 +89,7 @@ export class CrystalDragon extends Creature {
     for (const sx of [-1, 1]) this.part(sx < 0 ? 'foot_L' : 'foot_R', lowBall(C.foot, 0.085, 1)).position.set(0.18 * sx, 0.07, 0.22);
 
     // 額頭沒有水晶：胸前小水晶藏在肚子上方
-    this.faceParts = buildFace(this.motion, surf, { eyeX: 0.15, eyeY: 0.1, eyeR: 0.062, blushX: 0.26, blushY: -0.02, blushR: 0.05 });
+    this.faceParts = buildFace(this.motion, surf, { skin: C.body, eyeX: 0.15, eyeY: 0.1, eyeR: 0.062, blushX: 0.26, blushY: -0.02, blushR: 0.05 });
     this.mount('head', this.motion, V(0, BC.y + BR.y - 0.01, 0.04));
     this.mount('back', this.motion, V(0, BC.y - 0.12, -BR.z + 0.03)); // 翅膀根部以下，披風不擋翅膀
     this.mount('side', this.motion, V(0, BC.y, 0));

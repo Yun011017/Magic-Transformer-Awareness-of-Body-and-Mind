@@ -47,7 +47,7 @@ export class DreamMoth extends Creature {
       pivot.userData = { sx, upper: y > 0 };
       this.wings.push(pivot);
     }
-    this.faceParts = buildFace(this.motion, surf, { eyeX: 0.13, eyeY: 0.05, eyeR: 0.058, blushX: 0.23, blushY: -0.05, blushR: 0.05 });
+    this.faceParts = buildFace(this.motion, surf, { skin: C.body, eyeX: 0.13, eyeY: 0.05, eyeR: 0.058, blushX: 0.23, blushY: -0.05, blushR: 0.05 });
     // 夢織蛾的水晶就是翅紋，心跳時讓翅紋發亮
     this.wings.forEach((w) => {
       const mark = w.children[0].children[1];

@@ -99,10 +99,9 @@ export class Surface {
 }
 
 // 細線（閉眼、開心眼）
-function arcLine(surf, pts2d, radius = 0.012) {
-  const pts = pts2d.map(([x, y]) => surf.point(x, y, 0.006));
+function arcLine(surf, pts2d, radius = 0.012, m = eyeMat(), lift = 0.006) {
+  const pts = pts2d.map(([x, y]) => surf.point(x, y, lift));
   const g = new THREE.Group();
-  const m = eyeMat();
   g.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 12, radius, 6, false), m));
   for (const p of [pts[0], pts[pts.length - 1]]) {
     const cap = new THREE.Mesh(new THREE.SphereGeometry(radius, 8, 6), m);
@@ -146,14 +145,45 @@ export function buildFace(parent, surf, o) {
     happy.add(arcLine(surf, [[x - w, y - w * 0.3], [x, y + w * 0.38], [x + w, y - w * 0.3]]));
   }
   face.add(closed, happy);
-  // 擔心眉：安撫狀態時出現，內側往上的短斜線
-  const brows = new THREE.Group(); brows.name = 'brows_worried';
-  for (const sx of [-1, 1]) {
-    const x = o.eyeX * sx, y = o.eyeY + o.eyeR * 1.55;
-    brows.add(arcLine(surf, [[x + sx * w * 0.9, y - w * 0.22], [x + sx * w * 0.1, y + w * 0.05], [x - sx * w * 0.7, y + w * 0.32]], 0.01));
+  // 鬧彆扭臉（安撫狀態）：半垂眼皮＋眼皮線、淡色細眉、小小的嘟嘴
+  const skin = new THREE.Color(o.skin || '#e8e0f5');
+  const lidMat = mat('#' + skin.getHexString(), { flatShading: false, roughness: 0.6 });
+  const softInk = mat('#' + skin.clone().lerp(new THREE.Color('#3a2448'), 0.55).getHexString(), { flatShading: false });
+  const lineInk = mat('#3d2547', { flatShading: false, roughness: 0.4 });
+  const sulky = new THREE.Group(); sulky.name = 'face_sulky';
+  const lids = [];
+  for (const [i, sx] of [[0, -1], [1, 1]]) {
+    const lid = new THREE.Group();
+    lid.name = sx < 0 ? 'eyelid_L' : 'eyelid_R';
+    const R = o.eyeR * 1.06, th = 1.2; // 眼皮蓋住上半部約 40%
+    const cap = new THREE.Mesh(new THREE.SphereGeometry(R, 24, 10, 0, Math.PI * 2, 0, th), lidMat);
+    lid.add(cap);
+    const edge = [];
+    for (let k = 0; k <= 16; k++) {
+      const ph = -Math.PI * 0.55 + (Math.PI * 1.1 * k) / 16;
+      edge.push(V(R * Math.sin(th) * Math.sin(ph), R * Math.cos(th), R * Math.sin(th) * Math.cos(ph)));
+    }
+    lid.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(edge), 20, o.eyeR * 0.075, 6, false), lineInk));
+    lid.scale.set(1, 1.08, 0.78);
+    lid.rotation.z = -0.13 * sx; // 外眼角往下、內眼角微高：悶悶的，不是生氣
+    eyes[i].add(lid);
+    // 眼皮下方的小高光
+    const hi = new THREE.Mesh(new THREE.SphereGeometry(o.eyeR * 0.17, 10, 8), shineMat());
+    hi.position.set(-o.eyeR * 0.28 * sx, -o.eyeR * 0.02, o.eyeR * 0.7);
+    lid.add(hi);
+    lids.push(lid);
   }
-  brows.visible = false;
-  face.add(brows);
+  for (const sx of [-1, 1]) {
+    // 淡色細眉：比膚色深一點，內側微微上揚
+    const x = o.eyeX * sx, y = o.eyeY + o.eyeR * 1.75;
+    sulky.add(arcLine(surf, [[x + sx * w * 1.05, y - w * 0.12], [x + sx * w * 0.2, y + w * 0.1], [x - sx * w * 0.75, y + w * 0.2]], 0.0075, softInk, 0.004));
+  }
+  // 嘟嘴：小小的「︿」
+  const mw = o.eyeR * 0.5, my = o.eyeY - o.eyeR * 1.75;
+  sulky.add(arcLine(surf, [[-mw, my - mw * 0.35], [-mw * 0.45, my - mw * 0.02], [0, my + mw * 0.28], [mw * 0.45, my - mw * 0.02], [mw, my - mw * 0.35]], 0.0075, lineInk, 0.004));
+  sulky.visible = false;
+  for (const l of lids) l.visible = false;
+  face.add(sulky);
   const blush = new THREE.Group(); blush.name = 'blush';
   for (const sx of [-1, 1]) {
     const b = new THREE.Mesh(new THREE.CircleGeometry(o.blushR, 20), blushMat());
@@ -164,7 +194,7 @@ export function buildFace(parent, surf, o) {
   }
   face.add(blush);
   parent.add(face);
-  return { face, eyes, closed, happy, blush, brows };
+  return { face, eyes, closed, happy, blush, sulky, lids };
 }
 
 // ---------- 角色基底 ----------
@@ -272,12 +302,13 @@ export class Creature {
     const happyEyes = (this.w.happy > 0.5 && t % 2.4 < 1.7) || P.r > 0.35;
     const F = this.faceParts;
     if (F) {
-      const worried = this.w.comfort > 0.4 && !happyEyes;
-      const squint = 1 - this.w.comfort * 0.22;
-      for (const e of F.eyes) { e.visible = open > 0 && !happyEyes; e.scale.y = squint; }
-      F.brows.visible = worried;
+      const sulk = this.w.comfort > 0.4 && !happyEyes;
+      for (const e of F.eyes) { e.visible = open > 0 && !happyEyes; e.scale.y = 1; }
+      F.sulky.visible = sulk;
+      for (const l of F.lids) l.visible = sulk;
+      for (const e of F.eyes) { e.children[1].visible = e.children[2].visible = !sulk; } // 原本的大高光收起來
       // 腮紅：開心變大變明顯、安撫變小
-      const bs = 1 + this.w.happy * 0.3 - this.w.comfort * 0.3;
+      const bs = 1 + this.w.happy * 0.3;
       for (const b of F.blush.children) b.scale.set(1.1 * bs, 0.9 * bs, 1);
       F.closed.visible = open === 0 && !happyEyes;
       F.happy.visible = happyEyes;

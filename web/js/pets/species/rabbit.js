@@ -54,7 +54,7 @@ export class MoonRabbit extends Creature {
       paw.position.copy(surf.point(0.15 * sx, -0.27, 0.03));
     }
     this.addCrystal('crystal', crystal(crystalMat(C.gem), 0.075, 1.2), bodyPivot).position.copy(surf.point(0, 0.24, 0.035));
-    this.faceParts = buildFace(bodyPivot, surf, { eyeX: 0.135, eyeY: 0.06, eyeR: 0.055, blushX: 0.21, blushY: -0.06, blushR: 0.045 });
+    this.faceParts = buildFace(bodyPivot, surf, { skin: C.body, eyeX: 0.135, eyeY: 0.06, eyeR: 0.055, blushX: 0.21, blushY: -0.06, blushR: 0.045 });
 
     this.mount('head', bodyPivot, V(0, BC.y + BR.y - 0.02, 0));
     this.mount('neck', bodyPivot, surf.point(0, -0.2, 0.01));

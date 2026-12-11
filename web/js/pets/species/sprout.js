@@ -47,7 +47,7 @@ export class SproutSpirit extends Creature {
       r.rotation.set(Math.PI, 0, 0.18 * sx);
     }
     this.addCrystal('crystal', crystal(crystalMat(C.gem), 0.09, 1.2), this.motion).position.copy(surf.point(0, -0.13, 0.11));
-    this.faceParts = buildFace(this.motion, surf, { eyeX: 0.14, eyeY: 0.14, eyeR: 0.06, blushX: 0.25, blushY: 0.03, blushR: 0.05 });
+    this.faceParts = buildFace(this.motion, surf, { skin: C.body, eyeX: 0.14, eyeY: 0.14, eyeR: 0.06, blushX: 0.25, blushY: 0.03, blushR: 0.05 });
 
     this.mount('head', stem, V(0.1, 0.04, 0.06));    // 莖旁邊（不取代葉片）
     this.mount('neck', this.motion, surf.point(0, -0.05, 0.03));

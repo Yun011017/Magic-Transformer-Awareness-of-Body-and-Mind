@@ -45,7 +45,7 @@ export class BubbleAxolotl extends Creature {
     this.mount('tail', tail, V(0, 0.05, -0.4));
 
     this.addCrystal('crystal', crystal(crystalMat(C.gem), 0.08, 1.15), this.motion).position.copy(surf.point(0, -0.24, 0.04));
-    this.faceParts = buildFace(this.motion, surf, { eyeX: 0.15, eyeY: 0.08, eyeR: 0.062, blushX: 0.25, blushY: -0.05, blushR: 0.05 });
+    this.faceParts = buildFace(this.motion, surf, { skin: C.body, eyeX: 0.15, eyeY: 0.08, eyeR: 0.062, blushX: 0.25, blushY: -0.05, blushR: 0.05 });
 
     this.mount('head', this.motion, V(0, BC.y + BR.y - 0.02, 0));
     this.mount('neck', this.motion, surf.point(0, -0.12, 0.01));

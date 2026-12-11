@@ -62,7 +62,7 @@ export class StarJelly extends Creature {
     this.addCrystal('crystal', crystal(crystalMat(C.gem), 0.075, 1.3), hang).position.y = -0.17;
 
     const surf = (this.surf = new Surface(V(0, 0, 0), V(0.5, 0.5, 0.5)));
-    this.faceParts = buildFace(bell, surf, { eyeX: 0.16, eyeY: 0.2, eyeR: 0.06, blushX: 0.27, blushY: 0.09, blushR: 0.05 });
+    this.faceParts = buildFace(bell, surf, { skin: C.bell, eyeX: 0.16, eyeY: 0.2, eyeR: 0.06, blushX: 0.27, blushY: 0.09, blushR: 0.05 });
     this.mount('head', bell, V(0, 0.49, 0));
     this.mount('head_side', bell, surf.point(0.3, 0.3, 0.0));
     this.mount('neck', bell, V(0, -0.03, 0)); // 傘緣

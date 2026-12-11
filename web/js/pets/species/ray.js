@@ -72,7 +72,7 @@ export class GlowRay extends Creature {
     this.addCrystal('tail_crystal', crystal(crystalMat(C.gem), 0.06), parent).position.y = -0.05;
     this.addCrystal('crystal', crystal(crystalMat(C.gem), 0.065), lean).position.set(0, 0.42, 0.05);
 
-    this.faceParts = buildFace(lean, surf, { eyeX: 0.12, eyeY: 0.14, eyeR: 0.055, blushX: 0.2, blushY: 0.04, blushR: 0.045 });
+    this.faceParts = buildFace(lean, surf, { skin: TOP, eyeX: 0.12, eyeY: 0.14, eyeR: 0.055, blushX: 0.2, blushY: 0.04, blushR: 0.045 });
     this.mount('head', lean, surf.point(0, 0.27, 0.01));
     this.mount('back', lean, surf.point(-0.12, -0.1, 0.0));
     this.mount('tail', this.tailSegs[3], V(0, -0.03, 0));
