@@ -4,6 +4,11 @@ import { drawPpg, drawGsr, drawHistory } from './charts.js';
 import { Pet3D } from './pet3d.js';
 import { CHARACTERS, BACKGROUNDS } from './characters/index.js';
 import { ACCESSORIES } from './characters/accessories.js';
+import {
+  CHARACTERS as SCREEN_CHARACTERS, PALETTES, BACKGROUNDS as SCREEN_BACKGROUNDS, BREATHS, DEFAULTS, normalize, validate, toMessage,
+  loadSettings, saveSettings, loadLastSync, saveLastSync,
+} from './screen_settings.js';
+import { ScreenPreview } from './screen_preview.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -175,10 +180,12 @@ async function connect() {
     const host = $('wsHost').value.trim() || '192.168.4.1';
     localStorage.setItem('wsHost', host);
     source = new WsSource(onFrame, setStatus, host);
+    source.onEvent = onBoardEvent;
   } else {
     source = new SerialSource(onFrame, setStatus);
   }
   source.start();
+  if (kind !== 'ws') setScreenOnline(null);
 }
 
 $('connectBtn').addEventListener('click', connect);
@@ -356,6 +363,158 @@ function tick() {
   }
   requestAnimationFrame(tick);
 }
+
+// ---------- 螢幕設定（網頁設定 → 感測器板 → 圓形螢幕）----------
+let screenSettings = loadSettings();
+let pendingSync = null;   // { rev, timer, offline }
+let previewLevel = 0;
+const preview = new ScreenPreview($('screenPreview'));
+const form = $('screenForm');
+
+function setPage(screen) {
+  $('screenPage').classList.toggle('hidden', !screen);
+  document.querySelectorAll('[data-main]').forEach((el) => el.classList.toggle('hidden', screen));
+  $('screenPageBtn').classList.toggle('on', screen);
+  $('screenPageBtn').textContent = screen ? '← 回到主畫面' : '⌚ 螢幕設定';
+}
+$('screenPageBtn').addEventListener('click', () => setPage($('screenPage').classList.contains('hidden')));
+
+// 選項按鈕（角色、配色、背景、呼吸節奏）
+const swatch = (colors) => `<b class="swatch">${colors.map((c) => `<i style="background:${c}"></i>`).join('')}</b>`;
+const OPTION_SETS = {
+  character: Object.entries(SCREEN_CHARACTERS).map(([k, name]) => [k, name]),
+  palette: Object.entries(PALETTES).map(([k, p]) => [k, swatch(p.colors) + p.name]),
+  bg: Object.entries(SCREEN_BACKGROUNDS).map(([k, b]) => [k, swatch(b.colors) + b.name]),
+  breath: Object.entries(BREATHS).map(([k, b]) => [k, b.name]),
+};
+for (const [name, opts] of Object.entries(OPTION_SETS)) {
+  form.querySelector(`[data-name=${name}]`).innerHTML = opts.map(([k, html]) =>
+    `<label><input type="radio" name="${name}" value="${k}"><span>${html}</span></label>`).join('');
+}
+
+function fillForm(s) {
+  for (const [k, v] of Object.entries(s)) {
+    const els = form.querySelectorAll(`[name=${k}]`);
+    els.forEach((el) => {
+      if (el.type === 'radio') el.checked = el.value === String(v);
+      else if (el.type === 'checkbox') el.checked = !!v;
+      else el.value = v;
+    });
+  }
+  refreshForm();
+}
+
+function readForm() {
+  const o = {};
+  for (const k of Object.keys(DEFAULTS)) {
+    const els = [...form.querySelectorAll(`[name=${k}]`)];
+    if (!els.length) continue;
+    if (els[0].type === 'radio') o[k] = els.find((e) => e.checked)?.value;
+    else if (els[0].type === 'checkbox') o[k] = els[0].checked;
+    else if (els[0].type === 'text') o[k] = els[0].value;
+    else o[k] = Number(els[0].value);
+  }
+  return normalize(o);
+}
+
+function previewMessage(s) {
+  const nick = s.nick ? `${s.nick}，` : '';
+  if (previewLevel === 2 && s.careBreath) return `${nick}你好像有點緊繃，點我一起深呼吸好嗎？`;
+  if (!s.careIdle) return '';
+  return [`${nick}今天辛苦了，記得喝口水喔`, '我感覺到你的訊號在變化！', '哇！訊號變化好明顯，貝殼都打開了！'][previewLevel];
+}
+
+function refreshForm() {
+  const s = readForm();
+  const errs = validate(s);
+  $('nickErr').textContent = errs.join('；');
+  $('brightOut').textContent = `${s.bright}%`;
+  form.querySelector('[name=bpmHigh]').disabled = !s.careBpm;
+  form.querySelector('[name=stretchMin]').disabled = !s.careStretch;
+  form.querySelector('[name=rounds]').disabled = !s.careBreath;
+  preview.set(s, previewLevel, previewMessage(s));
+  return { s, errs };
+}
+
+form.addEventListener('input', () => {
+  const { s, errs } = refreshForm();
+  if (!errs.length) { screenSettings = s; saveSettings(s); }
+});
+$('resetBtn').addEventListener('click', () => { fillForm({ ...DEFAULTS }); screenSettings = readForm(); saveSettings(screenSettings); });
+document.querySelectorAll('[data-level]').forEach((b) => b.addEventListener('click', () => {
+  previewLevel = Number(b.dataset.level);
+  document.querySelectorAll('[data-level]').forEach((x) => x.classList.toggle('active', x === b));
+  refreshForm();
+}));
+
+function setSyncMsg(kind, text) {
+  $('syncMsg').className = 'sync-msg ' + kind;
+  $('syncMsg').textContent = text;
+}
+
+function setScreenOnline(online) {
+  const el = $('screenOnline');
+  el.className = 'status ' + (online === null ? 'off' : online ? 'on' : 'err');
+  el.textContent = online === null ? '未知（未連上感測器板）' : online ? '在線' : '未連線';
+}
+
+function showLastSync() {
+  const last = loadLastSync();
+  $('lastSync').textContent = last ? new Date(last.at).toLocaleString('zh-TW', { hour12: false }) : '從未同步';
+}
+
+function syncDone(rev) {
+  clearTimeout(pendingSync?.timer);
+  pendingSync = null;
+  saveLastSync({ at: Date.now(), rev });
+  showLastSync();
+  setSyncMsg('ok', '✓ 同步成功');
+  $('syncBtn').disabled = false;
+}
+
+// 感測器板傳來的狀態
+function onBoardEvent(e) {
+  if (e.evt === 'closed') { setScreenOnline(null); return; }
+  if (e.evt === 'screen') {
+    setScreenOnline(!!e.online);
+    if (pendingSync && e.online && e.settingsRev === pendingSync.rev) syncDone(pendingSync.rev);
+  } else if (e.evt === 'settingsSaved' && pendingSync && e.rev === pendingSync.rev) {
+    if (!e.screenOnline) {
+      // 感測器板已經存好；螢幕連上時會自動補送
+      clearTimeout(pendingSync.timer);
+      pendingSync.offline = true;
+      setSyncMsg('wait', '螢幕未連線，連上後會自動同步');
+      $('syncBtn').disabled = false;
+    }
+  }
+}
+
+$('syncBtn').addEventListener('click', () => {
+  const { s, errs } = refreshForm();
+  if (errs.length) { setSyncMsg('err', '請先修正：' + errs.join('；')); return; }
+  if (!(source instanceof WsSource) || !source.connected) {
+    setSyncMsg('err', '還沒連上感測器板：請連 Wi-Fi「MagicTransformer」，打開 http://192.168.4.1，訊號來源選「ESP32 Wi-Fi」');
+    return;
+  }
+  screenSettings = s;
+  saveSettings(s);
+  const rev = Math.floor(Date.now() / 1000);
+  clearTimeout(pendingSync?.timer);
+  pendingSync = { rev, offline: false };
+  pendingSync.timer = setTimeout(() => {
+    if (!pendingSync || pendingSync.offline) return;
+    setSyncMsg('err', '同步逾時：螢幕沒有回應，請確認螢幕已開機、連上感測器板後再按一次');
+    $('syncBtn').disabled = false;
+    pendingSync = null;
+  }, 5000);
+  $('syncBtn').disabled = true;
+  setSyncMsg('wait', '同步中…');
+  source.send(toMessage(s, rev));
+});
+
+fillForm(screenSettings);
+showLastSync();
+setScreenOnline(null);
 
 // 打開網頁就自動連線：從 ESP32 開啟時接 Wi-Fi，否則先用模擬訊號
 connect();

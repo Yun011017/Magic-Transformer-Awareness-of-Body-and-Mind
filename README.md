@@ -32,9 +32,9 @@ ESP32-S3 ──Wi-Fi／WebSocket──→ 網頁延伸互動（3D 虛擬寵物�
 | 感測 | PulseSensor Amped（PPG）、Grove GSR Sensor |
 | 類比電路 | RC 濾波、LM358 運算放大器、LM393 比較器、NPN 電晶體（H9013） |
 | 控制 | ESP32-S3 Super Mini |
-| 顯示 | 現階段：1.44" ST7735S TFT（128×128, SPI，STEP 18 測試）；最終：1.28" GC9A01 圓形螢幕整合板（顯示＋聲音） |
+| 顯示 | 現階段：1.44" ST7735S TFT（128×128, SPI，STEP 18 測試）；最終：Waveshare ESP32-S3-Touch-AMOLED-1.43C 圓形觸控螢幕板（466×466，顯示＋聲音，STEP 20） |
 | 燈光 | WS2812B RGB LED 燈環／單顆 |
-| 音效 | 現階段：PAM8403 功放 + 8Ω 0.5W 喇叭（之後改由 GC9A01 整合板負責） |
+| 音效 | 現階段：PAM8403 功放 + 8Ω 0.5W 喇叭（之後改由 AMOLED 螢幕板負責） |
 | 觸覺 | 1027 扁平震動馬達 + 1N4007 保護二極體（5 V、PWM ≤ 60%） |
 | 電源 | 3.7V 鋰電池、充電／5V 升壓模組、滑動開關；類比 5 V 經 10 Ω＋100 µF RC 濾波 |
 
@@ -128,10 +128,10 @@ python3 -m http.server 8000
 - [x] STEP 16：實體 PPG 感測器，S 直接接 PPG_RAW 不分壓（PPG_RAW 約 60.9 mVpp）
 - [x] STEP 17：實體 Grove GSR 感測器；GSR 分級改為與基準的電壓差（0.04 V 有變化、0.10 V 變化明顯）
 - [x] STEP 18：1.44" TFT 測試，主程式加入螢幕顯示（`config.h` 的 `ENABLE_TFT`）；目前這顆螢幕 GND 焊盤脫落
-- [x] STEP 19：電源 RC 濾波（10 Ω＋100 µF），避免馬達與燈環干擾心跳偵測
+- [x] STEP 19：電源 RC 濾波（10 Ω＋100 µF）、PPG 感測器改接 3.3 V、LM393 加 1 MΩ 遲滯，穩定心跳偵測
+- [x] STEP 20：圓形 AMOLED 螢幕整合（Waveshare 1.43C，`firmware/amoled_beibei`），經 Wi-Fi 接收感測器資料，負責顯示與聲音
 - [x] 網頁 Demo：3D 虛擬寵物、即時波形、Baseline／Perception／Exploration／Reflection 四階段
 - [x] ESP32 韌體：ADC 讀取、中斷計算 BPM、GSR 基準分級、Wi-Fi + WebSocket、LittleFS 網頁（已實機燒錄）
-- [ ] GC9A01 圓形螢幕整合板（顯示＋聲音），ESP32 回饋只保留燈光與震動
 - [ ] 3D 列印貝殼外殼
 
 每一步的接線（加什麼、拆什麼、插哪個孔）見 [docs/report/接線核對.html](docs/report/接線核對.html)，各步驟測試程式在 [firmware/tests/](firmware/tests/)。
@@ -151,7 +151,8 @@ python3 -m http.server 8000
 ```txt
 web/                      網頁延伸互動（three.js 3D 寵物、波形、四階段流程）
   js/                     main / sources（模擬、WebSocket、Web Serial）/ signal / charts / pet3d（舞台）
-  js/characters/          夥伴角色（chibi：貓與柴犬、shell：貝殼小精靈、accessories：配飾、glb：自訂模型）
+  js/characters/          首頁夥伴角色（chibi：貓與柴犬、shell：貝殼小精靈、accessories：配飾、glb：自訂模型）
+  js/pets/                八款魔法生物角色（pets.html 展示頁）
   bg/                     舞台背景圖
   models/                 放自訂的 pet.glb
   vendor/                 three.js r170（MIT）

@@ -67,6 +67,19 @@ WebSocket `/ws` 每 40 ms 送一筆：
 
 另有 `GET /api/status` 回傳目前狀態（JSON）。
 
+### 螢幕設定中繼（圓形 AMOLED 螢幕）
+
+上面的資料格式沒有變。另外感測器板會轉送網頁「螢幕設定」給圓形螢幕（`firmware/amoled_beibei`）：
+
+- 網頁送 `{"cmd":"settings","rev":N,...}` → 存進 LittleFS `/settings.json` → 螢幕在線就轉給它，回網頁 `{"evt":"settingsSaved","rev":N,"screenOnline":bool}`
+- 螢幕連上時送 `{"cmd":"hello","device":"amoled","settingsRev":M}`，板子存的版本不同就補送；螢幕套用後回 `{"cmd":"settingsAck","rev":N}`
+- 螢幕上線、下線、套用設定時，板子廣播 `{"evt":"screen","online":bool,"settingsRev":N,"boardRev":N}`；網頁連上時送 `{"cmd":"getScreen"}` 問一次
+- 熱點最多 4 台裝置（螢幕 1 台 + 手機／筆電）
+
+注意：重新上傳 LittleFS（網頁）會清掉 `/settings.json`，之後在網頁按一次「同步到螢幕」即可（螢幕自己存的設定不受影響）。
+
+沒有硬體時可以用 `python tools/mock_esp32.py --fake-screen` 測同步流程（`--fake-screen-after 20` 測螢幕晚上線）。
+
 ## 兩個版本（config.h 的 `FULL_FEEDBACK`）
 
 同一份程式，改 `config.h` 的 `FULL_FEEDBACK` 一行就能切換，網頁（LittleFS）兩版共用：

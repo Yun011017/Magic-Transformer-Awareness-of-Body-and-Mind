@@ -8,7 +8,13 @@
     python tools/build_web_data.py          # 先產生 data/
     python tools/mock_esp32.py              # 預設 72 BPM、GSR 0.5 V
     python tools/mock_esp32.py --bpm 120 --gsr 2
+    python tools/mock_esp32.py --fake-screen           # 再假裝有一塊圓形螢幕連著（測「同步到螢幕」）
+    python tools/mock_esp32.py --fake-screen-after 20  # 螢幕 20 秒後才上線（測離線 → 自動補同步）
 然後打開 http://localhost:8080
+
+設定中繼的協定和 firmware/magic_transformer/magic_transformer.ino 相同：
+    網頁 → {"cmd":"settings","rev":N,...}   板子回 {"evt":"settingsSaved","rev":N,"screenOnline":bool}
+    螢幕套用後回 {"cmd":"settingsAck","rev":N}  板子廣播 {"evt":"screen","online":true,"settingsRev":N,...}
 """
 import argparse
 import base64
@@ -19,6 +25,7 @@ import mimetypes
 import random
 import socketserver
 import struct
+import threading
 import time
 from http.server import SimpleHTTPRequestHandler
 from pathlib import Path
@@ -27,6 +34,12 @@ ROOT = Path(__file__).resolve().parent.parent
 DATA = ROOT / "firmware" / "magic_transformer" / "data"
 WS_MAGIC = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 ARGS = None
+
+# 設定中繼的狀態（和韌體的 settingsJson / settingsRev / screenRev 對應）
+LOCK = threading.Lock()
+CLIENTS = []          # 已連上 /ws 的網頁
+BOARD = {"settings": None, "rev": 0}
+SCREEN = {"online": False, "rev": 0}
 
 
 def ws_frame(text: str) -> bytes:
@@ -37,6 +50,58 @@ def ws_frame(text: str) -> bytes:
     else:
         header = struct.pack("!BBH", 0x81, 126, n)
     return header + payload
+
+
+def read_frame(rfile):
+    """讀一個網頁送來的 WebSocket 文字訊框（瀏覽器送的訊框一定有遮罩）。"""
+    head = rfile.read(2)
+    if len(head) < 2:
+        return None
+    op, n = head[0] & 0x0F, head[1] & 0x7F
+    if n == 126:
+        n = struct.unpack("!H", rfile.read(2))[0]
+    elif n == 127:
+        n = struct.unpack("!Q", rfile.read(8))[0]
+    mask = rfile.read(4) if head[1] & 0x80 else b"\0\0\0\0"
+    data = bytes(b ^ mask[i % 4] for i, b in enumerate(rfile.read(n)))
+    if op == 8:
+        return None
+    return data.decode("utf-8", "replace") if op == 1 else ""
+
+
+def screen_status():
+    return json.dumps({"evt": "screen", "online": SCREEN["online"],
+                       "settingsRev": SCREEN["rev"], "boardRev": BOARD["rev"]})
+
+
+def broadcast(text):
+    for c in list(CLIENTS):
+        c.send_text(text)
+
+
+def fake_screen_receive(rev):
+    """假螢幕：收到設定 0.3 秒後回 settingsAck。"""
+    def ack():
+        time.sleep(0.3)
+        with LOCK:
+            SCREEN["rev"] = rev
+        print(f"假螢幕：套用設定 rev {rev}")
+        broadcast(screen_status())
+    threading.Thread(target=ack, daemon=True).start()
+
+
+def fake_screen_come_online(delay):
+    def run():
+        time.sleep(delay)
+        with LOCK:
+            SCREEN["online"] = True
+            need = BOARD["settings"] is not None and BOARD["rev"] != SCREEN["rev"]
+        print("假螢幕：上線（hello）")
+        broadcast(screen_status())
+        if need:
+            print(f"假螢幕：板子補送設定 rev {BOARD['rev']}")
+            fake_screen_receive(BOARD["rev"])
+    threading.Thread(target=run, daemon=True).start()
 
 
 class Handler(SimpleHTTPRequestHandler):
@@ -79,6 +144,9 @@ class Handler(SimpleHTTPRequestHandler):
         self.send_header("Sec-WebSocket-Accept", accept)
         self.end_headers()
         print("網頁已連上 /ws")
+        self.wlock = threading.Lock()
+        CLIENTS.append(self)
+        threading.Thread(target=self.reader, daemon=True).start()
         t0 = time.time()
         beats = 0
         last_phase = 0.0
@@ -100,11 +168,51 @@ class Handler(SimpleHTTPRequestHandler):
                     "t": int(t * 1000), "ppg": round(ppg, 1), "gsr": round(gsr, 4),
                     "pulse": 1 if wave > 0.8 else 0, "bpm": ARGS.bpm, "beats": beats, "level": 0,
                 }
-                self.wfile.write(ws_frame(json.dumps(frame)))
-                self.wfile.flush()
+                if not self.send_text(json.dumps(frame)):
+                    break
                 time.sleep(0.04)
-        except (BrokenPipeError, ConnectionResetError):
+        finally:
+            if self in CLIENTS:
+                CLIENTS.remove(self)
             print("網頁已離線")
+
+    def send_text(self, text):
+        try:
+            with self.wlock:
+                self.wfile.write(ws_frame(text))
+                self.wfile.flush()
+            return True
+        except (BrokenPipeError, ConnectionResetError, OSError, ValueError):
+            return False
+
+    def reader(self):
+        try:
+            while True:
+                msg = read_frame(self.rfile)
+                if msg is None:
+                    break
+                self.on_message(msg)
+        except (OSError, ValueError, struct.error):
+            pass
+
+    def on_message(self, msg):
+        try:
+            o = json.loads(msg)
+        except ValueError:
+            return
+        cmd = o.get("cmd")
+        if cmd == "settings":
+            with LOCK:
+                BOARD["settings"], BOARD["rev"] = msg, int(o.get("rev", 0))
+                online = SCREEN["online"]
+            print(f"收到螢幕設定 rev {BOARD['rev']}（螢幕{'在線，轉發' if online else '未連線，先存起來'}）")
+            self.send_text(json.dumps({"evt": "settingsSaved", "rev": BOARD["rev"], "screenOnline": online}))
+            if online:
+                fake_screen_receive(BOARD["rev"])
+        elif cmd == "getScreen":
+            self.send_text(screen_status())
+        elif cmd == "baseline":
+            print("網頁要求重新建立基準")
 
 
 class Server(socketserver.ThreadingMixIn, socketserver.TCPServer):
@@ -118,7 +226,11 @@ def main():
     p.add_argument("--port", type=int, default=8080)
     p.add_argument("--bpm", type=float, default=72)
     p.add_argument("--gsr", type=float, default=0.5)
+    p.add_argument("--fake-screen", action="store_true", help="假裝有一塊圓形螢幕連著，收到設定就回 ack")
+    p.add_argument("--fake-screen-after", type=float, metavar="秒", help="假螢幕過幾秒才上線")
     ARGS = p.parse_args()
+    if ARGS.fake_screen or ARGS.fake_screen_after is not None:
+        fake_screen_come_online(ARGS.fake_screen_after or 0)
     if not DATA.exists():
         raise SystemExit("找不到 data/，請先執行 python tools/build_web_data.py")
     print(f"模擬 ESP32：http://localhost:{ARGS.port}（Ctrl+C 結束）")

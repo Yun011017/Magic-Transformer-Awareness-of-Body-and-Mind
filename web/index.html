@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>魔法變身器｜身體與心靈的覺察</title>
-  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="style.css?v=2">
   <script type="importmap">
     {
       "imports": {
@@ -34,17 +34,18 @@
       <input id="wsHost" type="text" placeholder="192.168.4.1" title="ESP32 的 IP 位址">
       <button id="connectBtn" class="btn">連線</button>
       <span id="connStatus" class="status off">未連線</span>
+      <button id="screenPageBtn" class="btn">⌚ 螢幕設定</button>
     </div>
   </header>
 
-  <nav class="phases" id="phases">
+  <nav class="phases" id="phases" data-main>
     <button data-phase="baseline" class="phase active"><b>1</b> 建立基準<small>Baseline</small></button>
     <button data-phase="perception" class="phase"><b>2</b> 即時感知<small>Perception</small></button>
     <button data-phase="exploration" class="phase"><b>3</b> 情境探索<small>Exploration</small></button>
     <button data-phase="reflection" class="phase"><b>4</b> 結果回顧<small>Reflection</small></button>
   </nav>
 
-  <main class="layout">
+  <main class="layout" data-main>
     <section class="stage card">
       <div id="petCanvas" class="pet-canvas"></div>
       <!-- 左上角：選擇夥伴；右上角：背景。點按鈕展開直排清單 -->
@@ -143,6 +144,76 @@
         <label class="inline"><input id="simShape" type="checkbox"> 使用擬真 PPG 波形（預設為正弦波，同 ADALM2000）</label>
         <label class="inline"><input id="simFinger" type="checkbox" checked> 手指放在感測區</label>
       </div>
+    </section>
+  </main>
+
+
+  <!-- 螢幕設定：在網頁選好，按「同步到螢幕」送到圓形螢幕 -->
+  <main class="screen-page hidden" id="screenPage">
+    <section class="card screen-preview-card">
+      <canvas id="screenPreview" class="screen-preview" aria-label="圓形螢幕預覽"></canvas>
+      <div class="chips preview-level" id="previewLevel">
+        <button class="chip active" data-level="0">平穩</button>
+        <button class="chip" data-level="1">有變化</button>
+        <button class="chip" data-level="2">變化明顯</button>
+      </div>
+      <p class="muted center">預覽只是示意，實際畫面以螢幕為準。</p>
+
+      <div class="sync-box">
+        <button id="syncBtn" class="btn primary sync-btn">同步到螢幕</button>
+        <ul class="sync-status">
+          <li><span>螢幕</span><b id="screenOnline" class="status off">未知</b></li>
+          <li><span>上次同步</span><b id="lastSync">從未同步</b></li>
+        </ul>
+        <p id="syncMsg" class="sync-msg"></p>
+      </div>
+    </section>
+
+    <section class="card screen-form">
+      <h2>螢幕設定</h2>
+      <form id="screenForm" autocomplete="off">
+        <fieldset>
+          <legend>角色</legend>
+          <div class="options" data-name="character"></div>
+        </fieldset>
+        <fieldset>
+          <legend>配色</legend>
+          <div class="options swatches" data-name="palette"></div>
+        </fieldset>
+        <fieldset>
+          <legend>背景</legend>
+          <div class="options swatches" data-name="bg"></div>
+        </fieldset>
+        <fieldset>
+          <legend>關心訊息</legend>
+          <label class="inline"><input type="checkbox" name="careBreath"> 緊繃時邀請一起深呼吸</label>
+          <label class="inline"><input type="checkbox" name="careBpm"> 心率偏快時提醒休息，超過
+            <input type="number" name="bpmHigh" min="60" max="180" step="1"> BPM</label>
+          <label class="inline"><input type="checkbox" name="careStretch"> 每
+            <input type="number" name="stretchMin" min="1" max="120" step="1"> 分鐘提醒起來伸展</label>
+          <label class="inline"><input type="checkbox" name="careIdle"> 平常台詞（關掉時沒事就不顯示對話框）</label>
+        </fieldset>
+        <fieldset>
+          <legend>深呼吸節奏</legend>
+          <div class="options" data-name="breath"></div>
+          <label class="inline">做
+            <input type="number" name="rounds" min="1" max="10" step="1"> 輪</label>
+        </fieldset>
+        <fieldset>
+          <legend>螢幕</legend>
+          <label>亮度 <output id="brightOut"></output>
+            <input type="range" name="bright" min="5" max="100" step="1"></label>
+          <label class="inline"><input type="checkbox" name="flip"> USB 朝下時畫面為正（取消 = USB 朝上）</label>
+          <label class="inline"><input type="checkbox" name="dim"> 1 分鐘沒碰、也沒放手指就自動變暗</label>
+        </fieldset>
+        <fieldset>
+          <legend>暱稱（選填）</legend>
+          <input type="text" name="nick" maxlength="8" placeholder="例如：小明">
+          <p class="muted">貝貝會在部分台詞前叫你的暱稱。螢幕只內建常用的字，沒有的字網頁會提醒。</p>
+          <p id="nickErr" class="err"></p>
+        </fieldset>
+        <button type="button" id="resetBtn" class="btn">恢復預設值</button>
+      </form>
     </section>
   </main>
 
