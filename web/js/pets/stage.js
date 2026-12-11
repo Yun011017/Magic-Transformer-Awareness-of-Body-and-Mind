@@ -1,0 +1,442 @@
+// PetStage：魔法生物的 3D 舞台。
+// 負責：渲染器、燈光、相機自動取景、背景場景、浮空光環／接觸陰影、點擊互動、
+//      配件穿脫（同 slot 互斥）、縮圖、GLB 匯出，以及對外 API：
+//      setPetState(state) / setHeartRate(bpm) / triggerHeartbeat() / setArousalLevel(value)
+
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { PETS, petById } from './data.js';
+import { ACCESSORIES, accessoriesFor } from './accessories.js';
+import { SCENES, buildScene } from './scenes.js';
+import { STATES, damp } from './core.js';
+
+const accById = (id) => ACCESSORIES.find((a) => a.id === id);
+const sceneById = (id) => SCENES.find((s) => s.id === id);
+const VIEWS = { front: 0, three_quarter: 0.5 };
+
+function softTexture(inner, outer) {
+  const c = document.createElement('canvas');
+  c.width = c.height = 128;
+  const g = c.getContext('2d');
+  const grd = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+  grd.addColorStop(0, inner);
+  grd.addColorStop(1, outer);
+  g.fillStyle = grd;
+  g.fillRect(0, 0, 128, 128);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+export class PetStage {
+  /**
+   * @param {HTMLElement} container 放 canvas 的元素
+   * @param {object} opts { transparent: 背景用 CSS 圖片時設 true, insets: {top,bottom} 上下預留比例 }
+   */
+  constructor(container, opts = {}) {
+    this.container = container;
+    this.opts = opts;
+    this.insets = { top: 0.14, bottom: 0.16, ...(opts.insets || {}) };
+    this.listeners = {};
+    this.clock = new THREE.Clock();
+    this.worn = new Map(); // slot -> { def, obj }
+    this.bpm = 0;
+    this.nextBeat = Infinity;
+    this.view = 'three_quarter';
+    this.rotateMode = false;
+    this.zoom = 1;
+
+    const r = (this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true }));
+    r.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    r.outputColorSpace = THREE.SRGBColorSpace;
+    r.setClearColor(0x000000, 0);
+    container.appendChild(r.domElement);
+    r.domElement.style.touchAction = 'none';
+
+    this.scene = new THREE.Scene();
+    this.camera = new THREE.PerspectiveCamera(30, 1, 0.1, 120);
+    this.controls = new OrbitControls(this.camera, r.domElement);
+    this.controls.enableDamping = true;
+    this.controls.enablePan = false;
+    this.controls.enableRotate = false;
+    this.controls.enableZoom = false;
+
+    // 柔和燈光：半球光＋主光＋補光（不做強烈發光）
+    this.hemi = new THREE.HemisphereLight('#ffffff', '#c9b8e0', 1.4);
+    this.scene.add(this.hemi);
+    this.key = new THREE.DirectionalLight('#ffffff', 1.4);
+    this.key.position.set(2.5, 4.5, 4);
+    this.scene.add(this.key);
+    this.fill = new THREE.DirectionalLight('#ffe9f4', 0.45);
+    this.fill.position.set(-3, 1.5, 2.5);
+    this.scene.add(this.fill);
+
+    // 角色腳下：接觸陰影（地面角色）與淡青色光環（浮空角色）
+    this.shadow = new THREE.Mesh(new THREE.PlaneGeometry(1, 1),
+      new THREE.MeshBasicMaterial({ map: softTexture('rgba(40,30,70,0.38)', 'rgba(40,30,70,0)'), transparent: true, depthWrite: false }));
+    this.shadow.rotation.x = -Math.PI / 2;
+    this.shadow.position.y = 0.004;
+    this.shadow.renderOrder = 1;
+    this.scene.add(this.shadow);
+    this.ring = new THREE.Mesh(new THREE.RingGeometry(0.42, 0.5, 48),
+      new THREE.MeshBasicMaterial({ color: '#9ff3ec', transparent: true, opacity: 0.55, depthWrite: false, side: THREE.DoubleSide }));
+    this.ring.rotation.x = -Math.PI / 2;
+    this.ring.position.y = 0.01;
+    this.scene.add(this.ring);
+    this.ringGlow = new THREE.Mesh(new THREE.CircleGeometry(0.5, 48),
+      new THREE.MeshBasicMaterial({ map: softTexture('rgba(160,245,236,0.45)', 'rgba(160,245,236,0)'), transparent: true, depthWrite: false }));
+    this.ringGlow.rotation.x = -Math.PI / 2;
+    this.ringGlow.position.y = 0.006;
+    this.scene.add(this.ringGlow);
+
+    this.holder = new THREE.Group();
+    this.holder.name = 'pet_holder';
+    this.scene.add(this.holder);
+
+    // 點擊角色 → 一次性回應
+    this.ray = new THREE.Raycaster();
+    let down = null;
+    r.domElement.addEventListener('pointerdown', (e) => { down = [e.clientX, e.clientY]; });
+    r.domElement.addEventListener('pointerup', (e) => {
+      if (!down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 6) return;
+      const rect = r.domElement.getBoundingClientRect();
+      const p = new THREE.Vector2(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1);
+      this.ray.setFromCamera(p, this.camera);
+      if (this.pet && this.ray.intersectObject(this.pet.root, true).length) this.poke();
+    });
+
+    new ResizeObserver(() => this.resize()).observe(container);
+    this.resize();
+    this.setPet(opts.pet || PETS[0].id);
+    this.renderer.setAnimationLoop(() => this.tick());
+  }
+
+  // ---------- 事件 ----------
+  on(name, fn) { (this.listeners[name] ||= []).push(fn); return this; }
+  emit(name, ...args) { for (const fn of this.listeners[name] || []) fn(...args); }
+
+  // ---------- 角色 ----------
+  setPet(id, { keepScene = false } = {}) {
+    const def = petById(id);
+    const prev = this.pet;
+    if (prev) { this.holder.remove(prev.root); prev.dispose(); }
+    this.worn.clear();
+    this.def = def;
+    this.pet = new def.cls(def);
+    this.pet.setState(prev?.state || 'calm');
+    this.pet.setArousal(prev?.arousalTarget ?? 0.3);
+    this.holder.add(this.pet.root);
+    this.ring.visible = this.ringGlow.visible = this.pet.floating;
+    this.shadow.visible = true;
+    if (!keepScene && !this.opts.transparent) this.setScene(def.scene);
+    this.fit();
+    this.emit('pet', def);
+    this.emit('accessories', this.wornIds());
+    return def;
+  }
+
+  // ---------- 配件 ----------
+  wornIds() { return [...this.worn.values()].map((w) => w.def.id); }
+  isWorn(id) { return this.wornIds().includes(id); }
+  wear(id) {
+    const def = accById(id);
+    if (!def || def.pet !== this.def.id) return false;
+    const mount = this.pet.mounts[def.mount];
+    if (!mount) { console.warn('找不到掛載點', def.mount); return false; }
+    this.removeSlot(def.slot);
+    const obj = def.build();
+    obj.name = `acc_${def.id}`;
+    obj.traverse((o) => { if (o.isMesh) o.userData.pet = this.def.id; });
+    mount.add(obj);
+    this.worn.set(def.slot, { def, obj });
+    this.emit('accessories', this.wornIds());
+    return true;
+  }
+  removeSlot(slot) {
+    const w = this.worn.get(slot);
+    if (!w) return;
+    w.obj.parent.remove(w.obj);
+    w.obj.traverse((o) => o.geometry?.dispose());
+    this.worn.delete(slot);
+  }
+  remove(id) {
+    const def = accById(id);
+    if (def && this.worn.get(def.slot)?.def.id === id) { this.removeSlot(def.slot); this.emit('accessories', this.wornIds()); }
+  }
+  toggle(id) { return this.isWorn(id) ? (this.remove(id), false) : this.wear(id); }
+  clearAccessories() { for (const slot of [...this.worn.keys()]) this.removeSlot(slot); this.emit('accessories', []); }
+  wearAll() {
+    // 同 slot 只會留最後一個；泡泡螈的頭罩與珊瑚同 slot，全套時選頭罩
+    this.clearAccessories();
+    const seen = new Set();
+    for (const a of accessoriesFor(this.def.id)) if (!seen.has(a.slot)) { seen.add(a.slot); this.wear(a.id); }
+  }
+
+  // ---------- 背景 ----------
+  setScene(id) {
+    const def = sceneById(id);
+    if (!def) return;
+    if (this.bg) { this.scene.remove(this.bg.group); this.bg.dispose(); }
+    this.bg = buildScene(def);
+    this.scene.add(this.bg.group);
+    this.sceneId = id;
+    const L = def.light;
+    this.hemi.color.set(L.sky);
+    this.hemi.groundColor.set(L.ground);
+    this.hemi.intensity = L.hemi;
+    this.key.color.set(L.key);
+    this.key.intensity = L.keyI;
+    this.scene.fog = new THREE.Fog(def.fog, 9, 26);
+    this.emit('scene', def);
+  }
+  clearScene() {
+    if (this.bg) { this.scene.remove(this.bg.group); this.bg.dispose(); this.bg = null; }
+    this.scene.fog = null;
+    this.sceneId = null;
+    this.hemi.color.set('#fff6ec'); this.hemi.groundColor.set('#d7b9a4'); this.hemi.intensity = 1.4;
+    this.key.color.set('#ffffff'); this.key.intensity = 1.4;
+  }
+
+  // ---------- 對外 API ----------
+  setPetState(state) {
+    if (!STATES.includes(state)) return false;
+    this.pet.setState(state);
+    this.emit('state', state);
+    return true;
+  }
+  get petState() { return this.pet.state; }
+  setHeartRate(bpm) {
+    this.bpm = Math.max(0, Math.min(200, +bpm || 0));
+    const now = this.clock.elapsedTime;
+    this.nextBeat = this.bpm > 0 ? Math.min(this.nextBeat, now + 60 / this.bpm) : Infinity;
+  }
+  triggerHeartbeat() { this.pet.heartbeat(); this.emit('beat'); }
+  setArousalLevel(v) { this.pet.setArousal(+v); }
+  poke() { this.pet.poke(); this.emit('poke', this.def); }
+
+  // ---------- 相機 ----------
+  // 依角色在「靜止姿勢」的外框球體取景，保證耳朵、翅膀、尾巴不被裁到
+  measure() {
+    const root = this.pet.root;
+    root.updateMatrixWorld(true);
+    const box = new THREE.Box3().setFromObject(root, true);
+    // 動畫會擺動，預留一點空間
+    box.expandByScalar(0.08);
+    // 浮空角色的光環在地面，要一起入鏡
+    box.expandByPoint(new THREE.Vector3(0, 0, 0));
+    return box;
+  }
+  fit() {
+    const box = this.measure();
+    this.box = box;
+    const size = box.getSize(new THREE.Vector3());
+    const center = box.getCenter(new THREE.Vector3());
+    const cam = this.camera;
+    const vfov = THREE.MathUtils.degToRad(cam.fov);
+    const usableV = 1 - this.insets.top - this.insets.bottom; // 上方留給狀態文字，下方留給按鈕
+    const hfov = 2 * Math.atan(Math.tan(vfov / 2) * cam.aspect);
+    const radius = Math.max(size.x, size.z) * 0.5;
+    const dV = (size.y * 0.5) / Math.tan((vfov * usableV) / 2) + radius;
+    const dH = (Math.hypot(size.x, size.z) * 0.5 * 1.08) / Math.tan(hfov / 2 * 0.86) + radius * 0.4;
+    this.baseDist = Math.max(dV, dH, 2.2);
+    // 讓角色在可用區域（扣掉上下預留）裡置中
+    const shift = (this.insets.top - this.insets.bottom) * 0.5; // 正數 = 角色往下移
+    const worldPerUnit = 2 * Math.tan(vfov / 2) * this.baseDist;
+    this.target = center.clone().add(new THREE.Vector3(0, shift * worldPerUnit, 0));
+    this.applyView(true);
+  }
+  applyView(snap = false) {
+    const az = VIEWS[this.view] ?? 0;
+    const el = 0.16;
+    const d = this.baseDist / this.zoom;
+    const pos = new THREE.Vector3(Math.sin(az) * Math.cos(el), Math.sin(el), Math.cos(az) * Math.cos(el)).multiplyScalar(d).add(this.target);
+    this.camGoal = { pos, target: this.target.clone() };
+    if (snap || !this.rotateMode) { this.camera.position.copy(pos); this.controls.target.copy(this.target); }
+    this.controls.minDistance = this.baseDist * 0.45;
+    this.controls.maxDistance = this.baseDist * 1.8;
+    this.camera.near = 0.05;
+    this.camera.updateProjectionMatrix();
+    this.controls.update();
+  }
+  setView(v) { if (v in VIEWS) { this.view = v; this.rotateMode && this.setRotateMode(false); this.applyView(); } }
+  setRotateMode(on) {
+    this.rotateMode = !!on;
+    this.controls.enableRotate = this.rotateMode;
+    this.controls.enableZoom = this.rotateMode;
+    if (!on) this.applyView();
+    this.emit('rotate', this.rotateMode);
+  }
+  zoomBy(f) {
+    if (this.rotateMode) {
+      const dir = this.camera.position.clone().sub(this.controls.target);
+      const len = THREE.MathUtils.clamp(dir.length() / f, this.controls.minDistance, this.controls.maxDistance);
+      this.camera.position.copy(this.controls.target).addScaledVector(dir.normalize(), len);
+    } else {
+      this.zoom = THREE.MathUtils.clamp(this.zoom * f, 0.6, 2.2);
+      this.applyView();
+    }
+  }
+  resetCamera() { this.zoom = 1; this.view = 'three_quarter'; this.setRotateMode(false); this.fit(); }
+
+  resize() {
+    const w = this.container.clientWidth || 1, h = this.container.clientHeight || 1;
+    this.renderer.setSize(w, h, false);
+    this.camera.aspect = w / h;
+    this.camera.updateProjectionMatrix();
+    if (this.pet) this.fit();
+  }
+
+  // ---------- 每一幀 ----------
+  tick() {
+    const dt = Math.min(this.clock.getDelta(), 0.05);
+    const t = this.clock.elapsedTime;
+    if (t >= this.nextBeat) { this.triggerHeartbeat(); this.nextBeat = this.bpm > 0 ? t + 60 / this.bpm : Infinity; }
+    this.pet.update(dt, t);
+    this.bg?.tick(t, dt);
+    // 光環與陰影跟著角色高度變化
+    const h = Math.max(0, this.pet.motion.position.y);
+    const sz = (this.box ? Math.max(this.box.max.x - this.box.min.x, this.box.max.z - this.box.min.z) : 1) * 0.75;
+    this.shadow.scale.setScalar(sz * (1 - h * 0.35));
+    this.shadow.material.opacity = this.pet.floating ? 0.45 : 1;
+    const rs = sz * 0.75 * (1 + this.pet.glow * 0.08);
+    this.ring.scale.setScalar(rs);
+    this.ringGlow.scale.setScalar(rs * 1.15);
+    this.ring.material.opacity = 0.45 + this.pet.glow * 0.3;
+    this.controls.update();
+    this.renderer.render(this.scene, this.camera);
+  }
+
+  // ---------- 截圖 / 匯出 ----------
+  snapshot() { return this.renderer.domElement.toDataURL('image/png'); }
+
+  // 匯出目前角色＋已穿戴配件（只含當下姿勢，動畫沒有烘焙進 GLB）
+  async exportGLB() {
+    const { GLTFExporter } = await import('three/addons/exporters/GLTFExporter.js');
+    const exporter = new GLTFExporter();
+    const root = this.pet.root;
+    const buf = await new Promise((res, rej) => exporter.parse(root, res, rej, { binary: true, onlyVisible: true }));
+    const blob = new Blob([buf], { type: 'model/gltf-binary' });
+    const names = this.wornIds().map((id) => id.split('_').slice(1).join('_'));
+    const file = `${this.def.id}${names.length ? '_' + names.join('+') : ''}.glb`;
+    return { blob, file, bytes: buf.byteLength };
+  }
+  async downloadGLB() {
+    const { blob, file, bytes } = await this.exportGLB();
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = file;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+    return { file, bytes };
+  }
+
+  // ---------- 縮圖（離屏渲染一次） ----------
+  static renderThumbs(size = 112, az = 0.45) {
+    const { r, scene, cam, done } = offscreen(size);
+    const out = {};
+    for (const def of PETS) {
+      const pet = new def.cls(def);
+      pet.update(0.016, 0.5);
+      scene.add(pet.root);
+      frame(cam, pet.root, az);
+      r.render(scene, cam);
+      out[def.id] = r.domElement.toDataURL('image/png');
+      scene.remove(pet.root);
+      pet.dispose();
+    }
+    done();
+    return out;
+  }
+  static renderAccessoryThumbs(size = 84) {
+    const { r, scene, cam, done } = offscreen(size);
+    const out = {};
+    for (const acc of ACCESSORIES) {
+      const obj = acc.build();
+      scene.add(obj);
+      frame(cam, obj, 0.5);
+      r.render(scene, cam);
+      out[acc.id] = r.domElement.toDataURL('image/png');
+      scene.remove(obj);
+      obj.traverse((o) => o.geometry?.dispose());
+    }
+    done();
+    return out;
+  }
+}
+
+function offscreen(size) {
+  const r = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
+  r.setSize(size, size);
+  r.setPixelRatio(1);
+  r.outputColorSpace = THREE.SRGBColorSpace;
+  r.setClearColor(0x000000, 0);
+  const scene = new THREE.Scene();
+  scene.add(new THREE.HemisphereLight('#ffffff', '#e4dcf2', 1.9));
+  const k = new THREE.DirectionalLight('#ffffff', 1.3);
+  k.position.set(2, 4, 4);
+  scene.add(k);
+  const f = new THREE.DirectionalLight('#fff4fa', 0.5);
+  f.position.set(-3, 1, 3);
+  scene.add(f);
+  const cam = new THREE.PerspectiveCamera(30, 1, 0.01, 50);
+  return { r, scene, cam, done: () => { r.dispose(); r.forceContextLoss(); } };
+}
+function frame(cam, obj, az = 0.45) {
+  obj.updateMatrixWorld(true);
+  const sphere = new THREE.Box3().setFromObject(obj, true).getBoundingSphere(new THREE.Sphere());
+  const d = (sphere.radius * 1.12) / Math.sin(THREE.MathUtils.degToRad(cam.fov / 2));
+  cam.position.set(Math.sin(az) * d, sphere.center.y + d * 0.18, Math.cos(az) * d).add(new THREE.Vector3(sphere.center.x, 0, sphere.center.z));
+  cam.lookAt(sphere.center);
+}
+
+// ---------- 獨立配件預覽（自轉） ----------
+export class AccessoryPreview {
+  constructor(container) {
+    this.container = container;
+    const r = (this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true }));
+    r.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    r.outputColorSpace = THREE.SRGBColorSpace;
+    r.setClearColor(0x000000, 0);
+    container.appendChild(r.domElement);
+    this.scene = new THREE.Scene();
+    this.scene.add(new THREE.HemisphereLight('#ffffff', '#c9b8e0', 1.5));
+    const k = new THREE.DirectionalLight('#ffffff', 1.4);
+    k.position.set(2, 4, 4);
+    this.scene.add(k);
+    this.cam = new THREE.PerspectiveCamera(30, 1, 0.01, 50);
+    this.spin = new THREE.Group();
+    this.scene.add(this.spin);
+    this.clock = new THREE.Clock();
+    new ResizeObserver(() => this.resize()).observe(container);
+    this.resize();
+    r.setAnimationLoop(() => {
+      this.spin.rotation.y += this.clock.getDelta() * 0.9;
+      r.render(this.scene, this.cam);
+    });
+  }
+  resize() {
+    const w = this.container.clientWidth || 1, h = this.container.clientHeight || 1;
+    this.renderer.setSize(w, h, false);
+    this.cam.aspect = w / h;
+    this.cam.updateProjectionMatrix();
+  }
+  show(id) {
+    for (const c of [...this.spin.children]) { this.spin.remove(c); c.traverse((o) => o.geometry?.dispose()); }
+    const def = accById(id);
+    if (!def) return;
+    const obj = def.build();
+    // 置中
+    const box = new THREE.Box3().setFromObject(obj, true);
+    const center = box.getCenter(new THREE.Vector3());
+    obj.position.sub(center);
+    this.spin.add(obj);
+    const radius = box.getBoundingSphere(new THREE.Sphere()).radius;
+    const d = (radius * 1.25) / Math.sin(THREE.MathUtils.degToRad(this.cam.fov / 2));
+    this.cam.position.set(0, d * 0.3, d);
+    this.cam.lookAt(0, 0, 0);
+  }
+}
+
+export { PETS, SCENES, ACCESSORIES, accessoriesFor };

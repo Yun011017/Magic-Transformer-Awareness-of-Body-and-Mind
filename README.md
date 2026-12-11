@@ -75,6 +75,40 @@ python -m http.server 8000
   - 角色設定都在 `web/js/characters/index.js`（顏色、花紋、對白），新增角色加一筆設定即可。
   - 也可以放 Blender 匯出的 `pet.glb`（建議 < 1 MB）到 `web/models/`，會多一個「自訂模型」可選，詳見 [web/models/README.md](web/models/README.md)。
 
+### 八款魔法生物角色（新版，`web/pets.html`）
+
+```bash
+cd web
+python3 -m http.server 8000
+# 打開 http://localhost:8000/pets.html
+```
+
+依參考圖用 three.js 程式建模的八隻低多邊形角色：月眠兔、泡泡螈、晶角龍、星鈴水母、芽芽靈、夢織蛾、浮光魟、晶殼蝸。展示頁可以切換角色、切換三種狀態（平靜／開心／安撫）、點角色看一次性回應、正面／微側／自由旋轉／縮放／重設鏡頭、展示模式（隱藏面板，Esc 回來）、模擬心率與激發程度、匯出 GLB 與 PNG。
+
+| 檔案 | 內容 |
+| --- | --- |
+| `web/js/pets/core.js` | 共用材質（平面著色粉彩、亮面眼睛、平面腮紅、水晶）、幾何工具、五官 `buildFace`、角色基底 `Creature`（呼吸、漂浮、眨眼、狀態平滑過渡、心跳水晶亮度、激發程度） |
+| `web/js/pets/species/*.js` | 每隻角色一個檔案：建模 `build()` 與各部位動作 `animate(P)` |
+| `web/js/pets/data.js` | 角色資料表：編號、名稱、模型類別、預設場景、是否浮空、對白 |
+| `web/js/pets/stage.js` | `PetStage` 舞台：相機自動取景（不裁到耳朵、翅膀、尾巴）、浮空光環與接觸陰影、點擊、縮圖、GLB 匯出、對外 API |
+| `web/js/pets/demo.js` | 展示頁介面 |
+| `web/js/pets/accessories.js`、`scenes.js` | 配件與 3D 背景的初版，等參考圖確定後再調整，展示頁暫時沒有開放 |
+
+**命名規則**：每隻角色的根節點是 `<id>_root`（例如 `dragon_root`），底下的 `motion` 群組負責共用的呼吸與漂浮。活動部位用英文小寫加左右：`ear_L`、`wing_R`、`gill_L1`、`tentacle_3`、`tail_2`、`fin_L`、`antenna_R`。水晶叫 `crystal`、`tail_crystal`。配件掛載點叫 `mount_<位置>`，例如 `mount_head`、`mount_neck`、`mount_back`、`mount_side`、`mount_tail`。所有角色都面向 +Z，腳底在 y = 0，身高約 1 單位。
+
+**對外 API**（`window.petAPI`，之後接感測器時呼叫）：
+
+| 函式 | 作用 |
+| --- | --- |
+| `setPetState('calm' \| 'happy' \| 'comfort')` | 切換狀態，動作會平滑過渡 |
+| `setHeartRate(bpm)` | 依心率自動觸發心跳（0 = 停止） |
+| `triggerHeartbeat()` | 心跳一下：水晶亮一下、身體微微脹一下 |
+| `setArousalLevel(0~1)` | 激發程度，平滑調整動作幅度與速度 |
+
+狀態只是示範用的動作切換，不代表判斷使用者的情緒。
+
+**GLB 匯出**：按「匯出目前角色 GLB」會下載目前角色的模型、材質、部位名稱與掛載點，只有當下的姿勢，**動畫沒有烘焙進檔案**。
+
 ## 目前進度
 
 完整實驗報告見 [生理訊號類比處理與回饋電路之設計、實作與驗證](docs/report/生理訊號類比處理與回饋電路之設計、實作與驗證.md)。
