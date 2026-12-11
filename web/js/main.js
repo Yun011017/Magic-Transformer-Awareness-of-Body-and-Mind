@@ -2,8 +2,10 @@ import { SimSource, WsSource, SerialSource } from './sources.js';
 import { SignalState, CONFIG, LEVEL_TEXT } from './signal.js';
 import { drawPpg, drawGsr, drawHistory } from './charts.js';
 import { Pet3D } from './pet3d.js';
+import { CHARACTERS, BACKGROUNDS } from './characters/index.js';
+import { ACCESSORIES } from './characters/accessories.js';
 import {
-  CHARACTERS, PALETTES, BACKGROUNDS, BREATHS, DEFAULTS, normalize, validate, toMessage,
+  CHARACTERS as SCREEN_CHARACTERS, PALETTES, BACKGROUNDS as SCREEN_BACKGROUNDS, BREATHS, DEFAULTS, normalize, validate, toMessage,
   loadSettings, saveSettings, loadLastSync, saveLastSync,
 } from './screen_settings.js';
 import { ScreenPreview } from './screen_preview.js';
@@ -21,6 +23,8 @@ const SCENARIO_MS = 30000;
 const state = new SignalState();
 const pet = new Pet3D($('petCanvas'));
 let source = null;
+let lastSay = '';
+let lineHold = 0;  // 在這個時間之前，對白不會被一般狀態覆蓋
 let phase = 'baseline';
 let scenarioRun = null; // {key, start}
 const scenarioResults = {}; // key -> {bpm, gsrDelta}
@@ -35,6 +39,135 @@ function setStatus(kind, text) {
 function onFrame(f) { state.push(f); }
 
 state.on('beat', () => pet.beat());
+
+// ---------- 選擇夥伴（左上角）與背景（右上角） ----------
+let petSpec = null;
+let thumbs = {};
+function setThumb(el, id) {
+  const c = CHARACTERS.find((x) => x.id === id);
+  const grad = c ? `linear-gradient(135deg, ${c.swatch[0]}, ${c.swatch[1]})` : 'linear-gradient(135deg, #ffd36e, #ff8fc8)';
+  el.style.backgroundImage = thumbs[id] ? `url(${thumbs[id]}), ${grad}` : grad;
+  el.classList.toggle('has-img', !!thumbs[id]);
+}
+function closeDocks(except) {
+  for (const d of ['petDock', 'bgDock']) {
+    if (d === except) continue;
+    $(d).classList.remove('open');
+    $(d).querySelector('.dock-btn').setAttribute('aria-expanded', 'false');
+  }
+}
+function toggleDock(id) {
+  closeDocks(id);
+  const open = $(id).classList.toggle('open');
+  $(id).querySelector('.dock-btn').setAttribute('aria-expanded', String(open));
+}
+$('petToggle').addEventListener('click', (e) => { e.stopPropagation(); toggleDock('petDock'); });
+$('bgToggle').addEventListener('click', (e) => { e.stopPropagation(); toggleDock('bgDock'); });
+document.addEventListener('click', (e) => { if (!e.target.closest('.dock')) closeDocks(); });
+
+function choosePet(id, { keepBg = false } = {}) {
+  petSpec = CHARACTERS.find((c) => c.id === id) || { id, name: '自訂模型' };
+  pet.setCharacter(id);
+  localStorage.setItem('petId', id);
+  document.querySelectorAll('[data-pet]').forEach((b) => b.classList.toggle('active', b.dataset.pet === id));
+  $('petName').textContent = pet.character.name;
+  $('petCurName').textContent = pet.character.name;
+  setThumb($('petCur'), id);
+  if (!keepBg && petSpec.defaultBg) chooseBg(petSpec.defaultBg);
+  lineHold = 0;
+}
+function chooseBg(id) {
+  const bg = BACKGROUNDS.find((b) => b.id === id) || BACKGROUNDS[0];
+  pet.setBackground(bg.id);
+  localStorage.setItem('bgId', bg.id);
+  document.querySelectorAll('[data-bg]').forEach((b) => b.classList.toggle('active', b.dataset.bg === bg.id));
+  $('bgCurName').textContent = bg.name;
+  $('bgCur').style.backgroundImage = bgImage(bg);
+}
+const bgImage = (bg) => (bg.image ? `url(${bg.image})` : 'radial-gradient(circle at 30% 20%, #3a2a6e, #141a33)');
+function petButton(id, name, desc) {
+  const b = document.createElement('button');
+  b.className = 'pet-chip';
+  b.dataset.pet = id;
+  b.innerHTML = `<span class="thumb"></span><span class="txt"><b>${name}</b><small>${desc}</small></span>`;
+  setThumb(b.querySelector('.thumb'), id);
+  b.addEventListener('click', () => { choosePet(id); closeDocks(); });
+  $('petList').appendChild(b);
+}
+for (const c of CHARACTERS) petButton(c.id, c.name, c.desc);
+for (const bg of BACKGROUNDS) {
+  const b = document.createElement('button');
+  b.className = 'bg-chip';
+  b.dataset.bg = bg.id;
+  b.style.backgroundImage = bgImage(bg);
+  b.innerHTML = `<span>${bg.name}</span>`;
+  b.addEventListener('click', () => { chooseBg(bg.id); closeDocks(); });
+  $('bgList').appendChild(b);
+}
+chooseBg(localStorage.getItem('bgId') || 'room');
+choosePet(localStorage.getItem('petId') || 'mochi', { keepBg: true });
+// 角色縮圖（用 3D 實際畫出來）
+setTimeout(() => {
+  thumbs = Pet3D.renderThumbs(CHARACTERS.map((c) => c.id));
+  document.querySelectorAll('[data-pet] .thumb').forEach((el) => setThumb(el, el.closest('[data-pet]').dataset.pet));
+  setThumb($('petCur'), localStorage.getItem('petId') || 'mochi');
+}, 300);
+// ---------- 配飾滾輪 ----------
+const ITEM_H = 46;
+const accItems = ACCESSORIES.map((acc, i) => {
+  const el = document.createElement('div');
+  el.className = 'wheel-item';
+  el.dataset.acc = acc.id;
+  el.dataset.i = i;
+  el.innerHTML = `<span class="acc-thumb${acc.build ? '' : ' none'}"></span><span>${acc.name}</span>`;
+  el.addEventListener('click', () => scrollToAcc(i));
+  $('accList').appendChild(el);
+  return el;
+});
+let accIndex = Math.max(0, ACCESSORIES.findIndex((a) => a.id === (localStorage.getItem('accId') || 'none')));
+function scrollToAcc(i, smooth = true) {
+  i = Math.max(0, Math.min(ACCESSORIES.length - 1, i));
+  $('accList').scrollTo({ top: i * ITEM_H, behavior: smooth ? 'smooth' : 'auto' });
+}
+function applyAcc(i) {
+  if (i === accIndex && pet.accId === ACCESSORIES[i].id) return;
+  accIndex = i;
+  pet.setAccessory(ACCESSORIES[i].id);
+  localStorage.setItem('accId', ACCESSORIES[i].id);
+  accItems.forEach((el, k) => el.classList.toggle('active', k === i));
+}
+// 捲動時做出滾輪的立體感，停下來就選中間那個
+let accTimer = 0;
+function drumEffect() {
+  const top = $('accList').scrollTop;
+  accItems.forEach((el, k) => {
+    const d = k - top / ITEM_H;
+    el.style.transform = `perspective(240px) rotateX(${(-d * 32).toFixed(1)}deg) scale(${(1 - Math.min(1, Math.abs(d)) * 0.18).toFixed(3)})`;
+    el.style.opacity = String(Math.max(0.15, 1 - Math.abs(d) * 0.55));
+  });
+}
+$('accList').addEventListener('scroll', () => {
+  drumEffect();
+  clearTimeout(accTimer);
+  accTimer = setTimeout(() => applyAcc(Math.round($('accList').scrollTop / ITEM_H)), 120);
+});
+$('accUp').addEventListener('click', () => scrollToAcc(Math.round($('accList').scrollTop / ITEM_H) - 1));
+$('accDown').addEventListener('click', () => scrollToAcc(Math.round($('accList').scrollTop / ITEM_H) + 1));
+pet.setAccessory(ACCESSORIES[accIndex].id);
+accItems.forEach((el, k) => el.classList.toggle('active', k === accIndex));
+requestAnimationFrame(() => { scrollToAcc(accIndex, false); drumEffect(); });
+setTimeout(() => {
+  const at = Pet3D.renderAccessoryThumbs();
+  document.querySelectorAll('[data-acc] .acc-thumb').forEach((el) => {
+    const url = at[el.parentElement.dataset.acc];
+    if (url) el.style.backgroundImage = `url(${url})`;
+  });
+}, 500);
+
+pet.loadCustomModel().then((ok) => { if (ok) petButton('custom', '自訂模型', 'models/pet.glb'); });
+
+// 點角色：開心跳起來，說一句話
+pet.onPoke = () => holdLine(pick(pet.character.lines.poke), 3000);
 
 async function connect() {
   if (source) await source.stop();
@@ -120,6 +253,8 @@ function updateScenario() {
     const maxAbs = (a) => (a.length ? a.reduce((m, x) => (Math.abs(x) > Math.abs(m) ? x : m), 0) : null);
     scenarioResults[scenarioRun.key] = { bpm: mean(scenarioRun.bpm), gsrMean: mean(scenarioRun.gsr), gsrPeak: maxAbs(scenarioRun.gsr) };
     $('scenarioInfo').textContent = `「${sc.name}」完成！可以再試其他情境，或到「結果回顧」看看。`;
+    pet.celebrate();
+    holdLine(`「${sc.name}」完成！你好棒～`, 3000);
     $('scenarioPrompt').textContent = '';
     document.querySelectorAll('[data-scenario]').forEach((x) => x.classList.remove('active'));
     scenarioRun = null;
@@ -167,18 +302,27 @@ $('exportBtn').addEventListener('click', () => {
 });
 
 // ---------- 畫面更新 ----------
-let lastSay = '';
 function say(text) {
-  if (text !== lastSay) { $('petBubble').textContent = text; lastSay = text; }
+  if (performance.now() < lineHold) return;
+  if (text !== lastSay) { $('petText').textContent = text; lastSay = text; }
 }
+function holdLine(text, ms) {
+  lineHold = 0;
+  say(text);
+  lineHold = performance.now() + ms;
+}
+function pick(arr) { return arr[Math.floor(Math.random() * arr.length)]; }
+// 同一種狀態每 6 秒換一句話
+function rotate(arr) { return arr[Math.floor(performance.now() / 6000) % arr.length]; }
 
 function petLine() {
+  const L = pet.character.lines;
   if (!source) return '按右上角「連線」開始。';
-  if (!state.fingerOn()) return '把手指放上感測區，我們來建立你的基準吧！';
+  if (!state.fingerOn()) return rotate(L.sleep);
   if (state.collecting) return '正在認識你…保持放鬆 ✨';
   if (!state.baseline) return '共鳴連結成功！按「開始建立基準」吧。';
   if (scenarioRun) return SCENARIOS[scenarioRun.key].name + '中…我在感受你的身體訊號';
-  return ['你的訊號很平穩，我也跟著放鬆了～', '我感覺到你的訊號在變化！', '哇！訊號變化好明顯，貝殼都打開了！'][state.level()];
+  return rotate([L.calm, L.alert, L.comfort][state.level()]);
 }
 
 let lastUi = 0;
@@ -191,11 +335,13 @@ function tick() {
     $('baselineBtn').textContent = '重新建立基準';
     document.querySelector('[data-phase=baseline]').classList.add('done');
     setTimeout(() => setPhase('perception'), 800);
+    pet.celebrate();
+    holdLine('基準建立好了！我記住你了 ✨', 3000);
   }
   $('baselineBar').style.width = `${state.baselineProgress() * 100}%`;
   updateScenario();
 
-  pet.setState({ intensity: state.intensity(), bpm: state.bpm, active: state.fingerOn() });
+  pet.setState({ intensity: state.intensity(), bpm: state.bpm, active: state.fingerOn(), level: state.level(), scenario: scenarioRun?.key });
 
   drawPpg($('ppgChart'), state.ppg, state.ppg.length ? state.ppg[state.ppg.length - 1].t : now);
   drawGsr($('gsrChart'), state.gsr, state.gsr.length ? state.gsr[state.gsr.length - 1].t : now,
@@ -236,9 +382,9 @@ $('screenPageBtn').addEventListener('click', () => setPage($('screenPage').class
 // 選項按鈕（角色、配色、背景、呼吸節奏）
 const swatch = (colors) => `<b class="swatch">${colors.map((c) => `<i style="background:${c}"></i>`).join('')}</b>`;
 const OPTION_SETS = {
-  character: Object.entries(CHARACTERS).map(([k, name]) => [k, name]),
+  character: Object.entries(SCREEN_CHARACTERS).map(([k, name]) => [k, name]),
   palette: Object.entries(PALETTES).map(([k, p]) => [k, swatch(p.colors) + p.name]),
-  bg: Object.entries(BACKGROUNDS).map(([k, b]) => [k, swatch(b.colors) + b.name]),
+  bg: Object.entries(SCREEN_BACKGROUNDS).map(([k, b]) => [k, swatch(b.colors) + b.name]),
   breath: Object.entries(BREATHS).map(([k, b]) => [k, b.name]),
 };
 for (const [name, opts] of Object.entries(OPTION_SETS)) {

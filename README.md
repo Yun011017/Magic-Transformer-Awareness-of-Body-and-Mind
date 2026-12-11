@@ -67,7 +67,47 @@ python -m http.server 8000
 
 - **網頁存在 ESP32 的快閃記憶體（LittleFS）裡**，ESP32 自己開 Wi-Fi 熱點並當網頁伺服器，不需要網路。原始碼放在 `web/`，用 `tools/build_web_data.py` 壓縮後放進 `firmware/magic_transformer/data/` 上傳。整個網頁（含 three.js）壓縮後約 230 KB，4 MB 的 ESP32-S3 放得下。
 - 也可以在電腦上開 `web/`，再透過 WebSocket 或 USB 連到 ESP32；兩種方式用的是同一份網頁。
-- **3D 模型**：用 [three.js](https://threejs.org/)。內建一隻用程式產生的「貝殼小精靈」，會隨心跳彈跳、寶石閃光，GSR 變化越大貝殼開得越大、顏色與星光越明顯。想換成自己的模型，把 Blender 匯出的 `pet.glb`（建議 < 1 MB）放進 `web/models/` 即可，詳見 [web/models/README.md](web/models/README.md)。
+- **3D 夥伴角色**：用 [three.js](https://threejs.org/) 程式畫出 7 隻角色，美術風格統一成貝殼小精靈「貝貝」的圓潤亮面風格。舞台左上角「選擇夥伴」可以切換：麻糬（灰白貓）、煤球（綠眼黑貓）、莓莓（草莓裝貓）、瓜瓜（哈密瓜裝貓）、豆柴（柴犬）、芋圓（紫色貓）、貝貝（貝殼小精靈）。
+  - 夥伴按鈕旁的 ▲▼ 滾輪可以換配飾：青蛙帽、小熊帽、棒球帽、皇冠、花草花冠、耳機、墨鏡、愛心眼鏡、蝴蝶結（`web/js/characters/accessories.js`）。
+  - 角色會隨心跳彈跳、寶石閃光；GSR 變化程度決定動作：**平穩**閉眼放鬆、**有變化**睜眼張望、**變化明顯**皺眉後把手放胸口陪你平復。
+  - 點角色會開心跳起來、冒愛心並說話；完成基準或情境時也會開心。情境探索時有專屬動作（深呼吸跟著 4-2-6 秒起伏、心算歪頭、聽音樂搖擺）。
+  - 舞台右上角可以換場景：午後暖光小屋、薄荷晨光森林、夢幻星夜、魔法星空，圖片放在 `web/bg/`。
+  - 角色設定都在 `web/js/characters/index.js`（顏色、花紋、對白），新增角色加一筆設定即可。
+  - 也可以放 Blender 匯出的 `pet.glb`（建議 < 1 MB）到 `web/models/`，會多一個「自訂模型」可選，詳見 [web/models/README.md](web/models/README.md)。
+
+### 八款魔法生物角色（新版，`web/pets.html`）
+
+```bash
+cd web
+python3 -m http.server 8000
+# 打開 http://localhost:8000/pets.html
+```
+
+依參考圖用 three.js 程式建模的八隻低多邊形角色：月眠兔、泡泡螈、晶角龍、星鈴水母、芽芽靈、夢織蛾、浮光魟、晶殼蝸。展示頁可以切換角色、切換三種狀態（平靜／開心／安撫）、點角色看一次性回應、正面／微側／自由旋轉／縮放／重設鏡頭、展示模式（隱藏面板，Esc 回來）、模擬心率與激發程度、匯出 GLB 與 PNG。
+
+| 檔案 | 內容 |
+| --- | --- |
+| `web/js/pets/core.js` | 共用材質（平面著色粉彩、亮面眼睛、平面腮紅、水晶）、幾何工具、五官 `buildFace`、角色基底 `Creature`（呼吸、漂浮、眨眼、狀態平滑過渡、心跳水晶亮度、激發程度） |
+| `web/js/pets/species/*.js` | 每隻角色一個檔案：建模 `build()` 與各部位動作 `animate(P)` |
+| `web/js/pets/data.js` | 角色資料表：編號、名稱、模型類別、預設場景、是否浮空、對白 |
+| `web/js/pets/stage.js` | `PetStage` 舞台：相機自動取景（不裁到耳朵、翅膀、尾巴）、浮空光環與接觸陰影、點擊、縮圖、GLB 匯出、對外 API |
+| `web/js/pets/demo.js` | 展示頁介面 |
+| `web/js/pets/accessories.js`、`scenes.js` | 配件與 3D 背景的初版，等參考圖確定後再調整，展示頁暫時沒有開放 |
+
+**命名規則**：每隻角色的根節點是 `<id>_root`（例如 `dragon_root`），底下的 `motion` 群組負責共用的呼吸與漂浮。活動部位用英文小寫加左右：`ear_L`、`wing_R`、`gill_L1`、`tentacle_3`、`tail_2`、`fin_L`、`antenna_R`。水晶叫 `crystal`、`tail_crystal`。配件掛載點叫 `mount_<位置>`，例如 `mount_head`、`mount_neck`、`mount_back`、`mount_side`、`mount_tail`。所有角色都面向 +Z，腳底在 y = 0，身高約 1 單位。
+
+**對外 API**（`window.petAPI`，之後接感測器時呼叫）：
+
+| 函式 | 作用 |
+| --- | --- |
+| `setPetState('calm' \| 'happy' \| 'comfort')` | 切換狀態，動作會平滑過渡 |
+| `setHeartRate(bpm)` | 依心率自動觸發心跳（0 = 停止） |
+| `triggerHeartbeat()` | 心跳一下：水晶亮一下、身體微微脹一下 |
+| `setArousalLevel(0~1)` | 激發程度，平滑調整動作幅度與速度 |
+
+狀態只是示範用的動作切換，不代表判斷使用者的情緒。
+
+**GLB 匯出**：按「匯出目前角色 GLB」會下載目前角色的模型、材質、部位名稱與掛載點，只有當下的姿勢，**動畫沒有烘焙進檔案**。
 
 ## 目前進度
 
@@ -110,7 +150,10 @@ python -m http.server 8000
 
 ```txt
 web/                      網頁延伸互動（three.js 3D 寵物、波形、四階段流程）
-  js/                     main / sources（模擬、WebSocket、Web Serial）/ signal / charts / pet3d
+  js/                     main / sources（模擬、WebSocket、Web Serial）/ signal / charts / pet3d（舞台）
+  js/characters/          首頁夥伴角色（chibi：貓與柴犬、shell：貝殼小精靈、accessories：配飾、glb：自訂模型）
+  js/pets/                八款魔法生物角色（pets.html 展示頁）
+  bg/                     舞台背景圖
   models/                 放自訂的 pet.glb
   vendor/                 three.js r170（MIT）
 firmware/
