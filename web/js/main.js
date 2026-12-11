@@ -34,53 +34,79 @@ function onFrame(f) { state.push(f); }
 
 state.on('beat', () => pet.beat());
 
-// ---------- 選擇夥伴與背景 ----------
+// ---------- 選擇夥伴（左上角）與背景（右上角） ----------
 let petSpec = null;
+let thumbs = {};
+function setThumb(el, id) {
+  const c = CHARACTERS.find((x) => x.id === id);
+  const grad = c ? `linear-gradient(135deg, ${c.swatch[0]}, ${c.swatch[1]})` : 'linear-gradient(135deg, #ffd36e, #ff8fc8)';
+  el.style.backgroundImage = thumbs[id] ? `url(${thumbs[id]}), ${grad}` : grad;
+  el.classList.toggle('has-img', !!thumbs[id]);
+}
+function closeDocks(except) {
+  for (const d of ['petDock', 'bgDock']) {
+    if (d === except) continue;
+    $(d).classList.remove('open');
+    $(d).querySelector('.dock-btn').setAttribute('aria-expanded', 'false');
+  }
+}
+function toggleDock(id) {
+  closeDocks(id);
+  const open = $(id).classList.toggle('open');
+  $(id).querySelector('.dock-btn').setAttribute('aria-expanded', String(open));
+}
+$('petToggle').addEventListener('click', (e) => { e.stopPropagation(); toggleDock('petDock'); });
+$('bgToggle').addEventListener('click', (e) => { e.stopPropagation(); toggleDock('bgDock'); });
+document.addEventListener('click', (e) => { if (!e.target.closest('.dock')) closeDocks(); });
+
 function choosePet(id, { keepBg = false } = {}) {
   petSpec = CHARACTERS.find((c) => c.id === id) || { id, name: '自訂模型' };
   pet.setCharacter(id);
   localStorage.setItem('petId', id);
   document.querySelectorAll('[data-pet]').forEach((b) => b.classList.toggle('active', b.dataset.pet === id));
   $('petName').textContent = pet.character.name;
+  $('petCurName').textContent = pet.character.name;
+  setThumb($('petCur'), id);
   if (!keepBg && petSpec.defaultBg) chooseBg(petSpec.defaultBg);
   lineHold = 0;
 }
 function chooseBg(id) {
-  pet.setBackground(id);
-  localStorage.setItem('bgId', id);
-  document.querySelectorAll('[data-bg]').forEach((b) => b.classList.toggle('active', b.dataset.bg === id));
+  const bg = BACKGROUNDS.find((b) => b.id === id) || BACKGROUNDS[0];
+  pet.setBackground(bg.id);
+  localStorage.setItem('bgId', bg.id);
+  document.querySelectorAll('[data-bg]').forEach((b) => b.classList.toggle('active', b.dataset.bg === bg.id));
+  $('bgCurName').textContent = bg.name;
+  $('bgCur').style.backgroundImage = bgImage(bg);
 }
-function petButton(id, name, desc, swatch) {
+const bgImage = (bg) => (bg.image ? `url(${bg.image})` : 'radial-gradient(circle at 30% 20%, #3a2a6e, #141a33)');
+function petButton(id, name, desc) {
   const b = document.createElement('button');
   b.className = 'pet-chip';
   b.dataset.pet = id;
-  b.title = desc;
-  b.innerHTML = `<span class="thumb" style="background:linear-gradient(135deg, ${swatch[0]}, ${swatch[1]})"></span><span class="nm">${name}</span><small>${desc}</small>`;
-  b.addEventListener('click', () => choosePet(id));
+  b.innerHTML = `<span class="thumb"></span><span class="txt"><b>${name}</b><small>${desc}</small></span>`;
+  setThumb(b.querySelector('.thumb'), id);
+  b.addEventListener('click', () => { choosePet(id); closeDocks(); });
   $('petList').appendChild(b);
 }
-for (const c of CHARACTERS) petButton(c.id, c.name, c.desc, c.swatch);
+for (const c of CHARACTERS) petButton(c.id, c.name, c.desc);
 for (const bg of BACKGROUNDS) {
   const b = document.createElement('button');
   b.className = 'bg-chip';
   b.dataset.bg = bg.id;
-  b.title = bg.name;
-  b.style.backgroundImage = bg.image ? `url(${bg.image})` : 'radial-gradient(circle at 30% 20%, #3a2a6e, #141a33)';
+  b.style.backgroundImage = bgImage(bg);
   b.innerHTML = `<span>${bg.name}</span>`;
-  b.addEventListener('click', () => chooseBg(bg.id));
+  b.addEventListener('click', () => { chooseBg(bg.id); closeDocks(); });
   $('bgList').appendChild(b);
 }
 chooseBg(localStorage.getItem('bgId') || 'room');
 choosePet(localStorage.getItem('petId') || 'mochi', { keepBg: true });
 // 角色縮圖（用 3D 實際畫出來）
 setTimeout(() => {
-  const thumbs = Pet3D.renderThumbs(CHARACTERS.map((c) => c.id));
-  document.querySelectorAll('[data-pet] .thumb').forEach((el) => {
-    const url = thumbs[el.parentElement.dataset.pet];
-    if (url) { el.style.backgroundImage = `url(${url}), ${el.style.backgroundImage}`; el.classList.add('has-img'); }
-  });
+  thumbs = Pet3D.renderThumbs(CHARACTERS.map((c) => c.id));
+  document.querySelectorAll('[data-pet] .thumb').forEach((el) => setThumb(el, el.closest('[data-pet]').dataset.pet));
+  setThumb($('petCur'), localStorage.getItem('petId') || 'mochi');
 }, 300);
-pet.loadCustomModel().then((ok) => { if (ok) petButton('custom', '自訂模型', 'models/pet.glb', ['#ffd36e', '#ff8fc8']); });
+pet.loadCustomModel().then((ok) => { if (ok) petButton('custom', '自訂模型', 'models/pet.glb'); });
 
 // 點角色：開心跳起來，說一句話
 pet.onPoke = () => holdLine(pick(pet.character.lines.poke), 3000);

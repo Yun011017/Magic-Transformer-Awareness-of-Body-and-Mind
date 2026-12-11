@@ -37,17 +37,6 @@
     </div>
   </header>
 
-  <section class="picker" id="picker">
-    <div class="picker-group">
-      <h3>選擇夥伴 <small>點角色會有反應喔</small></h3>
-      <div class="pet-list" id="petList"></div>
-    </div>
-    <div class="picker-group">
-      <h3>背景</h3>
-      <div class="bg-list" id="bgList"></div>
-    </div>
-  </section>
-
   <nav class="phases" id="phases">
     <button data-phase="baseline" class="phase active"><b>1</b> 建立基準<small>Baseline</small></button>
     <button data-phase="perception" class="phase"><b>2</b> 即時感知<small>Perception</small></button>
@@ -58,6 +47,15 @@
   <main class="layout">
     <section class="stage card">
       <div id="petCanvas" class="pet-canvas"></div>
+      <!-- 左上角：選擇夥伴；右上角：背景。點按鈕展開直排清單 -->
+      <div class="dock dock-left" id="petDock">
+        <button class="dock-btn" id="petToggle" aria-expanded="false"><span class="thumb" id="petCur"></span><span class="lbl">選擇夥伴<small id="petCurName"></small></span></button>
+        <div class="dock-list" id="petList"></div>
+      </div>
+      <div class="dock dock-right" id="bgDock">
+        <button class="dock-btn" id="bgToggle" aria-expanded="false"><span class="lbl">背景<small id="bgCurName"></small></span><span class="thumb bg" id="bgCur"></span></button>
+        <div class="dock-list" id="bgList"></div>
+      </div>
       <div class="bubble" id="petBubble"><b id="petName"></b><span id="petText">把手指放上感測區，我們來建立你的基準吧！</span></div>
       <div class="stage-hud">
         <div class="hud-item"><span>心率</span><strong id="hudBpm">--</strong><em>BPM</em></div>
