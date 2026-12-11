@@ -9,6 +9,8 @@
 //
 // 訊號來源：用 Wi-Fi 連到感測器板（firmware/magic_transformer）開的熱點，
 //           接收和網頁相同的 WebSocket 資料；連不上時自動改用假資料示範
+// 螢幕設定：在網頁「螢幕設定」調整（角色、配色、背景、關心訊息、呼吸節奏、亮度、方向、暱稱），
+//           按「同步到螢幕」後經感測器板轉給這塊板子，存在 NVS，重開機也會保留
 //
 // 操作：
 //   - 點貝貝：互動反應；貝貝邀請深呼吸時，點貝貝開始
@@ -25,6 +27,7 @@
 #include <Wire.h>
 #include <WiFi.h>
 #include <WebSocketsClient.h>
+#include <Preferences.h>
 #include <algorithm>
 #include "config.h"
 #include "beibei_font.h"
@@ -42,12 +45,30 @@ WebSocketsClient ws;
 // 顏色
 // ============================
 struct RGB { uint8_t r, g, b; };
-const RGB C_CALM  = {0x6f, 0xe3, 0xd4};
-const RGB C_MID   = {0xff, 0x8f, 0xc8};
-const RGB C_HIGH  = {0xb5, 0x8b, 0xff};
-const RGB BG_CALM = {0x14, 0x1a, 0x33};
-const RGB BG_HIGH = {0x2b, 0x16, 0x40};
-const RGB FLOOR   = {0x25, 0x1d, 0x47};
+// 配色（和網頁 web/js/screen_settings.js 的 PALETTES 相同）：平穩、有變化、變化明顯
+const RGB PALETTES[][3] = {
+  {{0x6f, 0xe3, 0xd4}, {0xff, 0x8f, 0xc8}, {0xb5, 0x8b, 0xff}},   // classic 經典
+  {{0x6f, 0xd3, 0xff}, {0x4f, 0x8b, 0xff}, {0x7a, 0x5c, 0xff}},   // ocean 海洋
+  {{0xff, 0xd3, 0x6f}, {0xff, 0x9f, 0x6f}, {0xff, 0x6f, 0x8f}},   // sunset 夕陽
+  {{0xe8, 0xe8, 0xf0}, {0xb8, 0xb8, 0xd0}, {0x90, 0x90, 0xb8}},   // mono 單色
+};
+const char *PALETTE_KEYS[] = {"classic", "ocean", "sunset", "mono"};
+// 背景：平穩、變化明顯時的底色與地面
+const RGB BACKGROUNDS[][3] = {
+  {{0x14, 0x1a, 0x33}, {0x2b, 0x16, 0x40}, {0x25, 0x1d, 0x47}},   // stars 星空
+  {{0x08, 0x22, 0x36}, {0x16, 0x1d, 0x4a}, {0x12, 0x30, 0x40}},   // ocean 海底
+  {{0x1a, 0x16, 0x38}, {0x30, 0x14, 0x3a}, {0x22, 0x1a, 0x40}},   // gradient 漸層
+  {{0x00, 0x00, 0x00}, {0x00, 0x00, 0x00}, {0x00, 0x00, 0x00}},   // black 純黑省電
+};
+const char *BG_KEYS[] = {"stars", "ocean", "gradient", "black"};
+enum { BG_STARS, BG_OCEAN, BG_GRADIENT, BG_BLACK };
+const char *CHARACTER_KEYS[] = {"beibei"};   // 之後加角色：在這裡和 drawCharacter() 各加一項
+enum { CH_BEIBEI };
+const char *BREATH_KEYS[] = {"426", "4444"};
+// 呼吸節奏（毫秒）：吸氣、停住、吐氣、停住
+const uint16_t BREATH_PATTERNS[][4] = { {4000, 2000, 6000, 0}, {4000, 4000, 4000, 4000} };
+
+RGB C_CALM, C_MID, C_HIGH, BG_CALM, BG_HIGH, FLOOR;
 const RGB WHITE_  = {0xff, 0xff, 0xff};
 const RGB BLACK_  = {0x00, 0x00, 0x00};
 const RGB BODY_EDGE = {0x9c, 0x8a, 0xc4};
@@ -70,6 +91,96 @@ RGB mix(RGB a, RGB b, float t) {
 uint16_t c565(RGB c) { return ((c.r & 0xF8) << 8) | ((c.g & 0xFC) << 3) | (c.b >> 3); }
 RGB levelColor(float i) {
   return i < 0.5f ? mix(C_CALM, C_MID, i * 2) : mix(C_MID, C_HIGH, (i - 0.5f) * 2);
+}
+
+// ============================
+// 螢幕設定（網頁同步過來，存在 NVS；config.h 是預設值）
+// ============================
+struct Settings {
+  uint32_t rev = 0;
+  uint8_t character = CH_BEIBEI;
+  uint8_t palette = 0;
+  uint8_t bg = BG_STARS;
+  bool careBreath = true, careBpm = true, careStretch = true, careIdle = true;
+  uint16_t stretchMin = CARE_STRETCH_MS / 60000;
+  uint16_t bpmHigh = CARE_BPM_HIGH;
+  uint8_t breath = 0;
+  uint8_t rounds = 3;
+  uint8_t bright = BRIGHTNESS * 100 / 255;   // %
+  bool flip = FLIP_180;
+  bool dim = true;
+  char nick[40] = "";
+};
+Settings S;
+Preferences prefs;
+
+float jsonNum(const char *s, const char *key, float def) {
+  const char *p = strstr(s, key);
+  return p ? atof(p + strlen(key)) : def;
+}
+
+// 讀 true/false（也接受 1/0）
+bool jsonBool(const char *s, const char *key, bool def) {
+  const char *p = strstr(s, key);
+  if (!p) return def;
+  p += strlen(key);
+  while (*p == ' ') p++;
+  if (*p == 't' || *p == '1') return true;
+  if (*p == 'f' || *p == '0') return false;
+  return def;
+}
+
+// 讀 "key":"值"（只處理 \" 和 \\ 跳脫）
+bool jsonStr(const char *s, const char *key, char *out, size_t n) {
+  const char *p = strstr(s, key);
+  if (!p) return false;
+  p += strlen(key);
+  size_t i = 0;
+  while (*p && *p != '"' && i + 1 < n) {
+    if (*p == '\\' && p[1]) p++;
+    out[i++] = *p++;
+  }
+  out[i] = 0;
+  return true;
+}
+
+int keyIndex(const char *v, const char *const *keys, int n, int def) {
+  for (int i = 0; i < n; i++) if (!strcmp(v, keys[i])) return i;
+  return def;
+}
+
+void applyLook() {
+  C_CALM = PALETTES[S.palette][0]; C_MID = PALETTES[S.palette][1]; C_HIGH = PALETTES[S.palette][2];
+  BG_CALM = BACKGROUNDS[S.bg][0]; BG_HIGH = BACKGROUNDS[S.bg][1]; FLOOR = BACKGROUNDS[S.bg][2];
+}
+
+bool nickSupported(const char *n);
+
+// 解析設定；欄位缺少就用預設值，數值超出範圍就夾到合理範圍
+Settings parseSettings(const char *j) {
+  Settings x;
+  char v[48];
+  const char *r = strstr(j, "\"rev\":");
+  x.rev = r ? strtoul(r + 6, nullptr, 10) : 0;
+  if (jsonStr(j, "\"character\":\"", v, sizeof(v))) x.character = keyIndex(v, CHARACTER_KEYS, 1, CH_BEIBEI);
+  if (jsonStr(j, "\"palette\":\"", v, sizeof(v))) x.palette = keyIndex(v, PALETTE_KEYS, 4, 0);
+  if (jsonStr(j, "\"bg\":\"", v, sizeof(v))) x.bg = keyIndex(v, BG_KEYS, 4, BG_STARS);
+  if (jsonStr(j, "\"breath\":\"", v, sizeof(v))) x.breath = keyIndex(v, BREATH_KEYS, 2, 0);
+  x.careBreath = jsonBool(j, "\"careBreath\":", x.careBreath);
+  x.careBpm = jsonBool(j, "\"careBpm\":", x.careBpm);
+  x.careStretch = jsonBool(j, "\"careStretch\":", x.careStretch);
+  x.careIdle = jsonBool(j, "\"careIdle\":", x.careIdle);
+  x.stretchMin = constrain((int)jsonNum(j, "\"stretchMin\":", x.stretchMin), 1, 120);
+  x.bpmHigh = constrain((int)jsonNum(j, "\"bpmHigh\":", x.bpmHigh), 60, 180);
+  x.rounds = constrain((int)jsonNum(j, "\"rounds\":", x.rounds), 1, 10);
+  x.bright = constrain((int)jsonNum(j, "\"bright\":", x.bright), 5, 100);
+  x.flip = jsonBool(j, "\"flip\":", x.flip);
+  x.dim = jsonBool(j, "\"dim\":", x.dim);
+  if (jsonStr(j, "\"nick\":\"", x.nick, sizeof(x.nick)) && !nickSupported(x.nick)) {
+    Serial.printf("# nick \"%s\" has glyphs not in font, using default\n", x.nick);
+    x.nick[0] = 0;
+  }
+  return x;
 }
 
 // ============================
@@ -134,6 +245,16 @@ int drawText(const BbFont &f, int x, int y, const char *s, RGB col, const char *
 
 void drawTextCenter(const BbFont &f, int y, const char *s, RGB col) {
   drawText(f, CX - textWidth(f, s) / 2, y, s, col);
+}
+
+// 暱稱的每個字都要在字型裡（缺字就改用預設稱呼），最多 8 個字
+bool nickSupported(const char *n) {
+  int count = 0;
+  while (*n) {
+    if (!findGlyph(BB_FONT_S, utf8Next(n))) return false;
+    if (++count > 8) return false;
+  }
+  return true;
 }
 
 // 依寬度斷行（最多 3 行），回傳行數
@@ -212,21 +333,24 @@ struct Star { float x, y, sp, ph; };
 Star stars[60];
 
 // 關心訊息
-const char *msg = "";
+char msg[160] = "";
 uint32_t msgSince = 0;
 const char *tapMsg = nullptr;
 uint32_t tapMsgUntil = 0;
 uint32_t level2Since = 0, bpmHighSince = 0, baselineDoneAt = 0, recoveredUntil = 0;
 uint32_t nextStretchAt = CARE_STRETCH_MS, stretchUntil = 0;
+char stretchMsg[80];
 bool wasTense = false, offerBreath = false;
 int rotateIdx = 0;
 uint32_t rotateAt = 0;
 
-// 深呼吸引導：吸氣 4 秒、停 2 秒、吐氣 6 秒，共 3 輪
+// 深呼吸引導：節奏和輪數來自設定（預設吸 4、停 2、吐 6 秒 × 3 輪）
 bool breathing = false;
 uint32_t breathStart = 0, breathDoneUntil = 0;
-const uint32_t BREATH_IN = 4000, BREATH_HOLD = 2000, BREATH_OUT = 6000, BREATH_CYCLE = 12000;
-const int BREATH_ROUNDS = 3;
+uint32_t breathCycle() {
+  const uint16_t *b = BREATH_PATTERNS[S.breath];
+  return b[0] + b[1] + b[2] + b[3];
+}
 
 void sendBaselineCmd() {
   if (mode == LIVE) ws.sendTXT("{\"cmd\":\"baseline\"}");   // 讓感測器板的燈環、馬達也用新基準
@@ -274,25 +398,43 @@ void onFrame(float ppg, float gsr, int pulse, float bpm, long beats, uint32_t no
   lastFrameAt = now;
 }
 
-// 解析 {"t":..,"ppg":..,"gsr":..,"pulse":..,"bpm":..,"beats":..,"level":..}
-float jsonNum(const char *s, const char *key, float def) {
-  const char *p = strstr(s, key);
-  return p ? atof(p + strlen(key)) : def;
+// 資料格式：{"t":..,"ppg":..,"gsr":..,"pulse":..,"bpm":..,"beats":..,"level":..}
+
+uint32_t settingsNoticeAt = 0;
+void onSettingsMessage(const char *json, uint32_t now) {
+  // 不完整的訊息（沒有 rev 或沒有結尾）就不理，保留原本的設定
+  if (!strstr(json, "\"rev\":") || !strchr(json, '}')) { Serial.println("# bad settings ignored"); return; }
+  Settings x = parseSettings(json);
+  S = x;
+  applyLook();
+  prefs.putString("json", json);
+  char ack[64];
+  snprintf(ack, sizeof(ack), "{\"cmd\":\"settingsAck\",\"rev\":%u}", S.rev);
+  ws.sendTXT(ack);
+  settingsNoticeAt = now;
+  happyStart = now;
+  happyUntil = now + 1300;
+  Serial.printf("# settings rev %u applied (palette %d, bg %d, breath %d, nick \"%s\")\n",
+                S.rev, S.palette, S.bg, S.breath, S.nick);
 }
 
 void onWsEvent(WStype_t type, uint8_t *payload, size_t len) {
   uint32_t now = millis();
   if (type == WStype_CONNECTED) {
     wsConnected = true;
+    char hello[96];
+    snprintf(hello, sizeof(hello), "{\"cmd\":\"hello\",\"device\":\"amoled\",\"fw\":\"1.1\",\"settingsRev\":%u}", S.rev);
+    ws.sendTXT(hello);
     Serial.println("# sensor connected");
   } else if (type == WStype_DISCONNECTED) {
     wsConnected = false;
     Serial.println("# sensor disconnected");
   } else if (type == WStype_TEXT) {
-    char buf[200];
+    static char buf[2048];
     size_t n = min(len, sizeof(buf) - 1);
     memcpy(buf, payload, n);
     buf[n] = 0;
+    if (strstr(buf, "\"cmd\":\"settings\"")) { onSettingsMessage(buf, now); return; }
     if (!strstr(buf, "\"beats\":")) return;
     if (mode != LIVE) {                       // 從示範或連線中切到真實資料：重新開始
       sig = Signal();
@@ -363,9 +505,7 @@ bool readTouch(int16_t &x, int16_t &y) {
 #if TOUCH_MIRROR_Y
   ty = SCR - 1 - ty;
 #endif
-#if FLIP_180
-  tx = SCR - 1 - tx; ty = SCR - 1 - ty;
-#endif
+  if (S.flip) { tx = SCR - 1 - tx; ty = SCR - 1 - ty; }
   x = constrain(tx, 0, SCR - 1);
   y = constrain(ty, 0, SCR - 1);
   return true;
@@ -412,8 +552,12 @@ const char *LINES_0[] = {"你的訊號很平穩，我也跟著放鬆了～", "�
 const char *LINES_1[] = {"我感覺到你的訊號在變化！", "還好嗎？慢慢來，我在這裡"};
 const char *LINES_2[] = {"哇！訊號變化好明顯，貝殼都打開了！", "沒關係，先停下來感受一下身體"};
 
-void say(const char *m, uint32_t now) {
-  if (m != msg) { msg = m; msgSince = now; Serial.printf("# say: %s\n", m); }
+// withNick：有設定暱稱時在句首加上「暱稱，」
+void say(const char *m, uint32_t now, bool withNick = false) {
+  char b[sizeof(msg)];
+  if (withNick && S.nick[0]) snprintf(b, sizeof(b), "%s，%s", S.nick, m);
+  else snprintf(b, sizeof(b), "%s", m);
+  if (strcmp(b, msg)) { strcpy(msg, b); msgSince = now; Serial.printf("# say: %s\n", msg); }
 }
 
 void updateCare(uint32_t now) {
@@ -423,40 +567,55 @@ void updateCare(uint32_t now) {
   // 追蹤持續時間
   if (on && sig.hasBaseline && lv == 2) { if (!level2Since) level2Since = now; wasTense = true; }
   else level2Since = 0;
-  if (on && sig.bpm > CARE_BPM_HIGH) { if (!bpmHighSince) bpmHighSince = now; }
+  if (on && sig.bpm > S.bpmHigh) { if (!bpmHighSince) bpmHighSince = now; }
   else bpmHighSince = 0;
   if (wasTense && lv == 0 && sig.hasBaseline && on) { wasTense = false; recoveredUntil = now + 6000; }
-  if (now >= nextStretchAt) { nextStretchAt = now + CARE_STRETCH_MS; stretchUntil = now + 8000; }
-  offerBreath = !breathing && level2Since && now - level2Since >= CARE_TENSE_MS;
+  if (now >= nextStretchAt) {
+    nextStretchAt = now + S.stretchMin * 60000UL;
+    if (S.careStretch) stretchUntil = now + 8000;
+  }
+  offerBreath = S.careBreath && !breathing && level2Since && now - level2Since >= CARE_TENSE_MS;
 
   // 手指放上幾秒後自動建立基準
   if (on && !sig.hasBaseline && !sig.collecting && now - sig.fingerSince >= BASELINE_AUTO_MS) startBaseline(now);
 
   if (breathing) {
     uint32_t e = now - breathStart;
-    if (e >= BREATH_CYCLE * BREATH_ROUNDS) {
+    const uint16_t *b = BREATH_PATTERNS[S.breath];
+    if (e >= breathCycle() * S.rounds) {
       breathing = false;
       breathDoneUntil = now + 5000;
     } else {
-      uint32_t c = e % BREATH_CYCLE;
-      say(c < BREATH_IN ? "慢慢吸氣…" : c < BREATH_IN + BREATH_HOLD ? "停住…" : "慢慢吐氣…", now);
+      uint32_t c = e % breathCycle();
+      say(c < b[0] ? "慢慢吸氣…" : c < b[0] + b[1] ? "停住…" : c < b[0] + b[1] + b[2] ? "慢慢吐氣…" : "停住…", now);
       return;
     }
   }
+  static uint32_t seenNotice = 0;
+  if (settingsNoticeAt != seenNotice) {   // 新設定：伸展提醒從現在重新計時
+    seenNotice = settingsNoticeAt;
+    nextStretchAt = now + S.stretchMin * 60000UL;
+    stretchUntil = 0;
+  }
+  if (now - settingsNoticeAt < 3000 && settingsNoticeAt) return say("收到新的設定囉！", now);
   if (now < tapMsgUntil && tapMsg) return say(tapMsg, now);
   if (now < breathDoneUntil) return say("做得很好！我也覺得好平靜", now);
   if (mode == CONNECTING) return say("正在連線感測器…", now);
-  if (!on) return say("把手指輕輕放上感測區，讓我感受你～", now);
+  if (!on) return say("把手指輕輕放上感測區，讓我感受你～", now, true);
   if (sig.collecting) return say("正在認識你…保持放鬆", now);
   if (!sig.hasBaseline) return say("準備好了就放輕鬆，我們來認識彼此", now);
   if (now - baselineDoneAt < 4000) return say("記住你的平靜狀態了！", now);
-  if (offerBreath) return say("你好像有點緊繃，點我一起深呼吸好嗎？", now);
-  if (bpmHighSince && now - bpmHighSince >= CARE_BPM_HIGH_MS) return say("心跳有點快喔，先坐下來休息一下好嗎？", now);
-  if (now < recoveredUntil) return say("你慢慢放鬆下來了，做得很好！", now);
-  if (now < stretchUntil) return say("已經陪你 10 分鐘了，起來伸展一下吧", now);
+  if (offerBreath) return say("你好像有點緊繃，點我一起深呼吸好嗎？", now, true);
+  if (S.careBpm && bpmHighSince && now - bpmHighSince >= CARE_BPM_HIGH_MS) return say("心跳有點快喔，先坐下來休息一下好嗎？", now);
+  if (now < recoveredUntil) return say("你慢慢放鬆下來了，做得很好！", now, true);
+  if (now < stretchUntil) {
+    snprintf(stretchMsg, sizeof(stretchMsg), "已經陪你 %d 分鐘了，起來伸展一下吧", S.stretchMin);
+    return say(stretchMsg, now);
+  }
+  if (!S.careIdle) return say("", now);   // 關掉平常台詞：不顯示對話框
 
   if (now >= rotateAt) { rotateIdx++; rotateAt = now + CARE_ROTATE_MS; }
-  if (lv == 0) say(LINES_0[rotateIdx % 3], now);
+  if (lv == 0) say(LINES_0[rotateIdx % 3], now, rotateIdx % 3 == 1);
   else if (lv == 1) say(LINES_1[rotateIdx % 2], now);
   else say(LINES_2[rotateIdx % 2], now);
 }
@@ -464,10 +623,12 @@ void updateCare(uint32_t now) {
 // 吸氣時圈圈變大（0～1）
 float breathPhase(uint32_t now) {
   if (!breathing) return -1;
-  uint32_t c = (now - breathStart) % BREATH_CYCLE;
-  if (c < BREATH_IN) return 0.5f - 0.5f * cosf(PI * c / BREATH_IN);
-  if (c < BREATH_IN + BREATH_HOLD) return 1;
-  return 0.5f + 0.5f * cosf(PI * (c - BREATH_IN - BREATH_HOLD) / BREATH_OUT);
+  const uint16_t *b = BREATH_PATTERNS[S.breath];
+  uint32_t c = (now - breathStart) % breathCycle();
+  if (c < b[0]) return 0.5f - 0.5f * cosf(PI * c / b[0]);
+  if (c < b[0] + b[1]) return 1;
+  if (c < b[0] + b[1] + b[2]) return 0.5f + 0.5f * cosf(PI * (c - b[0] - b[1]) / b[2]);
+  return 0;
 }
 
 // ============================
@@ -644,21 +805,53 @@ void drawHud(uint32_t now, RGB col) {
   }
 }
 
+// 背景：星空、海底、漸層、純黑省電
+void drawBackground(RGB bg, RGB col) {
+  if (S.bg == BG_GRADIENT) {
+    RGB top = mix(bg, col, 0.28f), bottom = mix(bg, BLACK_, 0.5f);
+    const int BANDS = 30;
+    for (int i = 0; i < BANDS; i++) {
+      int y0 = SCR * i / BANDS, y1 = SCR * (i + 1) / BANDS;
+      gfx->fillRect(0, y0, SCR, y1 - y0, c565(mix(top, bottom, i / (float)(BANDS - 1))));
+    }
+  } else {
+    gfx->fillScreen(c565(bg));
+  }
+  if (S.bg == BG_BLACK) return;   // 純黑：不畫地面和星光，最省電
+  if (S.bg == BG_OCEAN) {
+    // 從水面灑下的光
+    for (int i = 0; i < 3; i++) {
+      int x = 120 + i * 120 + (int)(sinf(t * 0.3f + i) * 25);
+      gfx->fillTriangle(x - 18, 0, x + 18, 0, x + 60, 330, c565(mix(bg, WHITE_, 0.05f)));
+    }
+  }
+  gfx->fillEllipse(CX, BOWL_Y + 20, 236, 70, c565(mix(FLOOR, bg, 0.3f)));
+
+  // 星光（海底是泡泡）：數量與速度隨變化程度增加
+  int nStars = 12 + (int)(smoothI * 48);
+  RGB sc = mix(col, S.bg == BG_OCEAN ? WHITE_ : STAR, 0.5f);
+  for (int i = 0; i < nStars; i++) {
+    Star &st = stars[i];
+    float tw = 0.5f + 0.5f * sinf(t * 3 + st.ph);
+    int sz = 2 + (i % 3);
+    if (S.bg == BG_OCEAN) gfx->drawCircle(st.x, st.y, sz + 1, c565(mix(bg, sc, 0.3f + smoothI * 0.4f)));
+    else gfx->fillRect(st.x, st.y, sz, sz, c565(mix(bg, sc, (0.25f + smoothI * 0.6f) * tw)));
+  }
+}
+
+// 角色：之後加新角色時，在 CHARACTER_KEYS 加名字、在這裡加一個 case
+void drawBeibei(uint32_t now, RGB col);
+void drawCharacter(uint32_t now, RGB col) {
+  switch (S.character) {
+    case CH_BEIBEI:
+    default: drawBeibei(now, col); break;
+  }
+}
+
 void drawFrame(uint32_t now) {
   RGB col = levelColor(smoothI);
   RGB bg = mix(BG_CALM, BG_HIGH, smoothI);
-  gfx->fillScreen(c565(bg));
-  gfx->fillEllipse(CX, BOWL_Y + 20, 236, 70, c565(mix(FLOOR, bg, 0.3f)));
-
-  // 星光：數量與速度隨變化程度增加
-  int nStars = 12 + (int)(smoothI * 48);
-  RGB sc = mix(col, STAR, 0.5f);
-  for (int i = 0; i < nStars; i++) {
-    Star &s = stars[i];
-    float tw = 0.5f + 0.5f * sinf(t * 3 + s.ph);
-    int sz = 2 + (i % 3);
-    gfx->fillRect(s.x, s.y, sz, sz, c565(mix(bg, sc, (0.25f + smoothI * 0.6f) * tw)));
-  }
+  drawBackground(bg, col);
 
   // 深呼吸引導圈
   float bp = breathPhase(now);
@@ -681,8 +874,8 @@ void drawFrame(uint32_t now) {
     gfx->drawEllipse(CX, BOWL_Y - 4, rx + 1, rx * 0.28f + 1, c);
   }
 
-  drawBeibei(now, col);
-  drawShellBowl(col);
+  drawCharacter(now, col);
+  if (S.character == CH_BEIBEI) drawShellBowl(col);
 
   for (auto &h : hearts) {
     if (!h.on || now < h.t0) continue;
@@ -694,9 +887,7 @@ void drawFrame(uint32_t now) {
   drawBubble(now);
   drawHud(now, col);
 
-#if FLIP_180
-  std::reverse(fb, fb + SCR * SCR);   // 整張畫面轉 180 度
-#endif
+  if (S.flip) std::reverse(fb, fb + SCR * SCR);   // 整張畫面轉 180 度
   gfx->flush();
 }
 
@@ -715,7 +906,15 @@ void setup() {
     while (true) delay(1000);
   }
   fb = gfx->getFramebuffer();
-  panel->setBrightness(BRIGHTNESS);
+  prefs.begin("beibei", false);
+  String saved = prefs.getString("json", "");
+  if (saved.length()) {
+    S = parseSettings(saved.c_str());
+    Serial.printf("# settings rev %u loaded from NVS\n", S.rev);
+  }
+  applyLook();
+  nextStretchAt = S.stretchMin * 60000UL;
+  panel->setBrightness(S.bright * 255 / 100);
   touchInit();
 
   for (auto &s : stars) {
@@ -808,6 +1007,12 @@ void loop() {
   lookX += (lookTX - lookX) * min(1.0f, dt * 8);
   lookY += (lookTY - lookY) * min(1.0f, dt * 8);
   if (now > blinkAt + 130) blinkAt = now + random(2500, 5000);
+
+  // 亮度：設定的百分比；開啟「閒置自動變暗」時，1 分鐘沒碰、也沒手指就降到 1/4
+  static int lastBright = -1;
+  int bright = S.bright * 255 / 100;
+  if (S.dim && !fingerOn(now) && now - lastTouchAt > 60000 && now - settingsNoticeAt > 60000) bright /= 4;
+  if (bright != lastBright) { panel->setBrightness(bright); lastBright = bright; }
 
   drawFrame(now);
 
