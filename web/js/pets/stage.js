@@ -6,11 +6,10 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { PETS, petById } from './data.js';
-import { ACCESSORIES, accessoriesFor } from './accessories.js';
+import { ACCESSORIES, accessoriesFor, accById, petSet } from './accessories.js';
 import { SCENES, buildScene } from './scenes.js';
 import { STATES, damp, starGeometry, lowBall } from './core.js';
 
-const accById = (id) => ACCESSORIES.find((a) => a.id === id);
 const sceneById = (id) => SCENES.find((s) => s.id === id);
 const VIEWS = { front: 0, three_quarter: 0.5 };
 
@@ -40,6 +39,9 @@ export class PetStage {
     this.listeners = {};
     this.clock = new THREE.Clock();
     this.worn = new Map(); // slot -> { def, obj }
+    // 每隻角色各自記住穿戴的配件（切換角色不會沿用到別隻）
+    this.storeKey = opts.storeKey || null;
+    try { this.memory = (this.storeKey && JSON.parse(localStorage.getItem(this.storeKey))) || {}; } catch { this.memory = {}; }
     this.bpm = 0;
     this.nextBeat = Infinity;
     this.view = 'three_quarter';
@@ -140,6 +142,9 @@ export class PetStage {
     this.worn.clear();
     this.def = def;
     this.pet = new def.cls(def);
+    this.restoring = true;
+    for (const aid of this.memory[def.id] || []) this.wear(aid);
+    this.restoring = false;
     this.pet.setState(prev?.state || 'calm');
     this.pet.setArousal(prev?.arousalTarget ?? 0.3);
     this.holder.add(this.pet.root);
@@ -155,18 +160,22 @@ export class PetStage {
   // ---------- 配件 ----------
   wornIds() { return [...this.worn.values()].map((w) => w.def.id); }
   isWorn(id) { return this.wornIds().includes(id); }
+  canWear(id) { const d = accById(id); return !!d && (!d.pet || d.pet === this.def.id); }
   wear(id) {
     const def = accById(id);
-    if (!def || def.pet !== this.def.id) return false;
+    if (!def || !this.canWear(id)) return false;
+    if (this.worn.get(def.slot)?.def.id === id) return true;
     const mount = this.pet.mounts[def.mount];
     if (!mount) { console.warn('找不到掛載點', def.mount); return false; }
     this.removeSlot(def.slot);
-    const obj = def.build();
+    const obj = def.build(this.pet.anchor);
     obj.name = `acc_${def.id}`;
     obj.traverse((o) => { if (o.isMesh) o.userData.pet = this.def.id; });
     mount.add(obj);
+    // 有些配件的一部分要掛在會動的部位上（例如泡泡頭罩套在鰓上的圓環）
+    for (const [parent, o] of obj.userData.extra || []) { o.userData.pet = this.def.id; parent.add(o); }
     this.worn.set(def.slot, { def, obj });
-    this.emit('accessories', this.wornIds());
+    this.changed();
     return true;
   }
   removeSlot(slot) {
@@ -174,19 +183,29 @@ export class PetStage {
     if (!w) return;
     w.obj.parent.remove(w.obj);
     w.obj.traverse((o) => o.geometry?.dispose());
+    for (const [parent, o] of w.obj.userData.extra || []) { parent.remove(o); o.geometry?.dispose(); }
     this.worn.delete(slot);
   }
   remove(id) {
     const def = accById(id);
-    if (def && this.worn.get(def.slot)?.def.id === id) { this.removeSlot(def.slot); this.emit('accessories', this.wornIds()); }
+    if (def && this.worn.get(def.slot)?.def.id === id) { this.removeSlot(def.slot); this.changed(); }
   }
   toggle(id) { return this.isWorn(id) ? (this.remove(id), false) : this.wear(id); }
-  clearAccessories() { for (const slot of [...this.worn.keys()]) this.removeSlot(slot); this.emit('accessories', []); }
-  wearAll() {
-    // 同 slot 只會留最後一個；泡泡螈的頭罩與珊瑚同 slot，全套時選頭罩
-    this.clearAccessories();
-    const seen = new Set();
-    for (const a of accessoriesFor(this.def.id)) if (!seen.has(a.slot)) { seen.add(a.slot); this.wear(a.id); }
+  clearAccessories() { for (const slot of [...this.worn.keys()]) this.removeSlot(slot); this.changed(); }
+  // 專屬套裝：一次戴上 3 款；只替換同位置（衝突）的配件，其他位置保留
+  setIds() { return petSet(this.def.id).map((a) => a.id); }
+  wearSet() { for (const id of this.setIds()) this.wear(id); }
+  isSetWorn() { const ids = this.setIds(); return ids.length > 0 && ids.every((id) => this.isWorn(id)); }
+  changed() {
+    if (this.restoring) return;
+    this.memory[this.def.id] = this.wornIds();
+    // 戴上比較大的配件（例如泡泡頭罩）時，若超出目前取景範圍就重新取景，避免被裁切
+    if (this.box && !this.rotateMode) {
+      const box = this.measure();
+      if (!this.box.containsBox(box)) this.fit();
+    }
+    if (this.storeKey) try { localStorage.setItem(this.storeKey, JSON.stringify(this.memory)); } catch {}
+    this.emit('accessories', this.wornIds());
   }
 
   // ---------- 背景 ----------
@@ -407,11 +426,14 @@ export class PetStage {
     done();
     return out;
   }
-  static renderAccessoryThumbs(size = 84) {
+  // 某隻角色可用配件的縮圖（配件依角色的身形建立）；'__set' 是戴著專屬套裝的角色
+  static renderAccessoryThumbs(petId, size = 84) {
+    const def = petById(petId);
     const { r, scene, cam, done } = offscreen(size);
     const out = {};
-    for (const acc of ACCESSORIES) {
-      const obj = acc.build();
+    const pet = new def.cls(def);
+    for (const acc of accessoriesFor(def.id)) {
+      const obj = acc.build({ ...pet.anchor, parts: null });
       scene.add(obj);
       frame(cam, obj, 0.5);
       r.render(scene, cam);
@@ -419,6 +441,18 @@ export class PetStage {
       scene.remove(obj);
       obj.traverse((o) => o.geometry?.dispose());
     }
+    for (const acc of petSet(def.id)) {
+      const obj = acc.build(pet.anchor);
+      pet.mounts[acc.mount].add(obj);
+      for (const [parent, o] of obj.userData.extra || []) parent.add(o);
+    }
+    pet.update(0.016, 0.5);
+    scene.add(pet.root);
+    frame(cam, pet.root, 0.45);
+    r.render(scene, cam);
+    out.__set = r.domElement.toDataURL('image/png');
+    scene.remove(pet.root);
+    pet.dispose();
     done();
     return out;
   }
@@ -449,52 +483,4 @@ function frame(cam, obj, az = 0.45) {
   cam.lookAt(sphere.center);
 }
 
-// ---------- 獨立配件預覽（自轉） ----------
-export class AccessoryPreview {
-  constructor(container) {
-    this.container = container;
-    const r = (this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true }));
-    r.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-    r.outputColorSpace = THREE.SRGBColorSpace;
-    r.setClearColor(0x000000, 0);
-    container.appendChild(r.domElement);
-    this.scene = new THREE.Scene();
-    this.scene.add(new THREE.HemisphereLight('#ffffff', '#c9b8e0', 1.5));
-    const k = new THREE.DirectionalLight('#ffffff', 1.4);
-    k.position.set(2, 4, 4);
-    this.scene.add(k);
-    this.cam = new THREE.PerspectiveCamera(30, 1, 0.01, 50);
-    this.spin = new THREE.Group();
-    this.scene.add(this.spin);
-    this.clock = new THREE.Clock();
-    new ResizeObserver(() => this.resize()).observe(container);
-    this.resize();
-    r.setAnimationLoop(() => {
-      this.spin.rotation.y += this.clock.getDelta() * 0.9;
-      r.render(this.scene, this.cam);
-    });
-  }
-  resize() {
-    const w = this.container.clientWidth || 1, h = this.container.clientHeight || 1;
-    this.renderer.setSize(w, h, false);
-    this.cam.aspect = w / h;
-    this.cam.updateProjectionMatrix();
-  }
-  show(id) {
-    for (const c of [...this.spin.children]) { this.spin.remove(c); c.traverse((o) => o.geometry?.dispose()); }
-    const def = accById(id);
-    if (!def) return;
-    const obj = def.build();
-    // 置中
-    const box = new THREE.Box3().setFromObject(obj, true);
-    const center = box.getCenter(new THREE.Vector3());
-    obj.position.sub(center);
-    this.spin.add(obj);
-    const radius = box.getBoundingSphere(new THREE.Sphere()).radius;
-    const d = (radius * 1.25) / Math.sin(THREE.MathUtils.degToRad(this.cam.fov / 2));
-    this.cam.position.set(0, d * 0.3, d);
-    this.cam.lookAt(0, 0, 0);
-  }
-}
-
-export { PETS, SCENES, ACCESSORIES, accessoriesFor };
+export { PETS, SCENES, ACCESSORIES, accessoriesFor, petSet, accById };

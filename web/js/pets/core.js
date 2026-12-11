@@ -194,7 +194,7 @@ export function buildFace(parent, surf, o) {
   }
   face.add(blush);
   parent.add(face);
-  return { face, eyes, closed, happy, blush, sulky, lids };
+  return { face, eyes, closed, happy, blush, sulky, lids, eyeX: o.eyeX, eyeY: o.eyeY, eyeR: o.eyeR };
 }
 
 // ---------- 角色基底 ----------
@@ -225,6 +225,12 @@ export class Creature {
     this.glow = 0;
     this.blinkAt = 2 + Math.random() * 2;
     this.build();
+    // 配件用：臉所在那層（頭／身體）的原點掛載點，以及表面資訊
+    const F = this.faceParts;
+    if (F && this.surf) {
+      this.mount('body', F.face.parent, V(0, 0, 0));
+      this.anchor = { surf: this.surf, C: this.surf.c, R: this.surf.r, eyeX: F.eyeX, eyeY: F.eyeY, eyeR: F.eyeR, parts: this.parts };
+    }
     this.root.traverse((o) => { if (o.isMesh) o.userData.pet = this.id; });
   }
 
