@@ -46,5 +46,7 @@ export class GlbCharacter {
     this.gem.rotation.y += 0.03;
   }
 
+  setAccessory() {}
+
   dispose() { this.group.remove(this.model); }
 }

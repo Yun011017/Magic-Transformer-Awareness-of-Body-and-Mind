@@ -1,5 +1,6 @@
 // 原本的「貝殼小精靈」：GSR 變化越大，貝殼開得越大
 import * as THREE from 'three';
+import { Surface } from './chibi.js';
 
 export class ShellSpirit {
   constructor(spec) {
@@ -69,8 +70,10 @@ export class ShellSpirit {
     body.scale.set(1, 0.92, 0.95);
     c.add(body);
     const earGeo = new THREE.ConeGeometry(0.16, 0.38, 24);
+    this.ears = [];
     for (const s of [-1, 1]) {
       const ear = new THREE.Mesh(earGeo, this.bodyMat);
+      this.ears.push(ear);
       ear.position.set(0.3 * s, 0.5, 0);
       ear.rotation.z = -0.4 * s;
       c.add(ear);
@@ -102,7 +105,19 @@ export class ShellSpirit {
     this.gem.position.set(0, 0.36, 0.42);
     this.gem.scale.set(1, 1.3, 0.6);
     c.add(this.gem);
+    this.accHolder = new THREE.Group();
+    c.add(this.accHolder);
+    const R = new THREE.Vector3(0.55, 0.506, 0.5225);
+    this.accAnchor = { C: new THREE.Vector3(), R, surf: new Surface(new THREE.Vector3(), R), eyeX: 0.19, eyeY: 0.06 };
     this.group.add(c);
+  }
+
+  setAccessory(acc) {
+    this.accHolder.clear();
+    for (const e of this.ears) e.visible = true;
+    if (!acc || !acc.build) return;
+    this.accHolder.add(acc.build(this.accAnchor));
+    if (acc.hidesEars) for (const e of this.ears) e.visible = false;
   }
 
   update({ t, dt, I, beat, bpm, active, mood }) {

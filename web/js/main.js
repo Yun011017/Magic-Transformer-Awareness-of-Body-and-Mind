@@ -3,6 +3,7 @@ import { SignalState, CONFIG, LEVEL_TEXT } from './signal.js';
 import { drawPpg, drawGsr, drawHistory } from './charts.js';
 import { Pet3D } from './pet3d.js';
 import { CHARACTERS, BACKGROUNDS } from './characters/index.js';
+import { ACCESSORIES } from './characters/accessories.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -106,6 +107,58 @@ setTimeout(() => {
   document.querySelectorAll('[data-pet] .thumb').forEach((el) => setThumb(el, el.closest('[data-pet]').dataset.pet));
   setThumb($('petCur'), localStorage.getItem('petId') || 'mochi');
 }, 300);
+// ---------- 配飾滾輪 ----------
+const ITEM_H = 46;
+const accItems = ACCESSORIES.map((acc, i) => {
+  const el = document.createElement('div');
+  el.className = 'wheel-item';
+  el.dataset.acc = acc.id;
+  el.dataset.i = i;
+  el.innerHTML = `<span class="acc-thumb${acc.build ? '' : ' none'}"></span><span>${acc.name}</span>`;
+  el.addEventListener('click', () => scrollToAcc(i));
+  $('accList').appendChild(el);
+  return el;
+});
+let accIndex = Math.max(0, ACCESSORIES.findIndex((a) => a.id === (localStorage.getItem('accId') || 'none')));
+function scrollToAcc(i, smooth = true) {
+  i = Math.max(0, Math.min(ACCESSORIES.length - 1, i));
+  $('accList').scrollTo({ top: i * ITEM_H, behavior: smooth ? 'smooth' : 'auto' });
+}
+function applyAcc(i) {
+  if (i === accIndex && pet.accId === ACCESSORIES[i].id) return;
+  accIndex = i;
+  pet.setAccessory(ACCESSORIES[i].id);
+  localStorage.setItem('accId', ACCESSORIES[i].id);
+  accItems.forEach((el, k) => el.classList.toggle('active', k === i));
+}
+// 捲動時做出滾輪的立體感，停下來就選中間那個
+let accTimer = 0;
+function drumEffect() {
+  const top = $('accList').scrollTop;
+  accItems.forEach((el, k) => {
+    const d = k - top / ITEM_H;
+    el.style.transform = `perspective(240px) rotateX(${(-d * 32).toFixed(1)}deg) scale(${(1 - Math.min(1, Math.abs(d)) * 0.18).toFixed(3)})`;
+    el.style.opacity = String(Math.max(0.15, 1 - Math.abs(d) * 0.55));
+  });
+}
+$('accList').addEventListener('scroll', () => {
+  drumEffect();
+  clearTimeout(accTimer);
+  accTimer = setTimeout(() => applyAcc(Math.round($('accList').scrollTop / ITEM_H)), 120);
+});
+$('accUp').addEventListener('click', () => scrollToAcc(Math.round($('accList').scrollTop / ITEM_H) - 1));
+$('accDown').addEventListener('click', () => scrollToAcc(Math.round($('accList').scrollTop / ITEM_H) + 1));
+pet.setAccessory(ACCESSORIES[accIndex].id);
+accItems.forEach((el, k) => el.classList.toggle('active', k === accIndex));
+requestAnimationFrame(() => { scrollToAcc(accIndex, false); drumEffect(); });
+setTimeout(() => {
+  const at = Pet3D.renderAccessoryThumbs();
+  document.querySelectorAll('[data-acc] .acc-thumb').forEach((el) => {
+    const url = at[el.parentElement.dataset.acc];
+    if (url) el.style.backgroundImage = `url(${url})`;
+  });
+}, 500);
+
 pet.loadCustomModel().then((ok) => { if (ok) petButton('custom', '自訂模型', 'models/pet.glb'); });
 
 // 點角色：開心跳起來，說一句話

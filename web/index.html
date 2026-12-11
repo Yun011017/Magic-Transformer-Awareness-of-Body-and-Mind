@@ -49,7 +49,15 @@
       <div id="petCanvas" class="pet-canvas"></div>
       <!-- 左上角：選擇夥伴；右上角：背景。點按鈕展開直排清單 -->
       <div class="dock dock-left" id="petDock">
-        <button class="dock-btn" id="petToggle" aria-expanded="false"><span class="thumb" id="petCur"></span><span class="lbl">選擇夥伴<small id="petCurName"></small></span></button>
+        <div class="dock-row">
+          <button class="dock-btn" id="petToggle" aria-expanded="false"><span class="thumb" id="petCur"></span><span class="lbl">選擇夥伴<small id="petCurName"></small></span></button>
+          <!-- 配飾滾輪：按 ▲▼、滑鼠滾輪或手指上下滑動來選 -->
+          <div class="wheel" id="accWheel" aria-label="配飾">
+            <button class="wheel-arrow" id="accUp" aria-label="上一個配飾">▲</button>
+            <div class="wheel-view" id="accList"></div>
+            <button class="wheel-arrow" id="accDown" aria-label="下一個配飾">▼</button>
+          </div>
+        </div>
         <div class="dock-list" id="petList"></div>
       </div>
       <div class="dock dock-right" id="bgDock">

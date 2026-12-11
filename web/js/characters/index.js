@@ -1,5 +1,5 @@
 // 所有可選的夥伴角色。要新增角色：在 CHARACTERS 加一筆設定即可。
-//   paintHead / paintBody / paintHood / paintFace(n, C)：n 是球面上的方向（單位向量，x 右、y 上、z 朝前），回傳顏色
+//   paint(n, C)：n 是身體圓球上的方向（單位向量，x 右、y 上、z 朝前），回傳該處顏色，用來畫花紋
 //   lines：角色在各狀態說的話（calm 平穩、alert 有變化、comfort 變化明顯、happy 開心、poke 被點、sleep 沒放手指）
 
 import * as THREE from 'three';
@@ -7,14 +7,17 @@ import { Chibi } from './chibi.js';
 import { ShellSpirit } from './shell.js';
 
 const ax = Math.abs;
+// 頭套角色的臉（橢圓開口）
+const FACE = { rx: 0.6, ry: 0.48, cy: 0.04 };
+const isFace = (n, pad = 0) => n.z > 0 && (n.x / (FACE.rx + pad)) ** 2 + ((n.y - FACE.cy) / (FACE.ry + pad)) ** 2 < 1;
+const sphere = (r) => new THREE.SphereGeometry(r, 16, 12);
 
 export const CHARACTERS = [
   {
-    id: 'mochi', name: '麻糬', desc: '灰白貓', swatch: ['#f3e6d6', '#8f7a72'],
-    colors: { head: '#f5ebdf', patch: '#8f7b73', body: '#f3e7d8', tail: '#8f7b73', ear: '#8f7b73', toe: '#d8c6b4' },
-    whisker: '#6a5850',
-    paintHead: (n, C) => (n.y > -0.02 && !(n.z > 0.15 && n.y < 0.55 - 1.5 * ax(n.x)) ? C.patch : C.head),
-    paintBody: (n, C) => C.body,
+    id: 'mochi', name: '麻糬', desc: '灰白貓', swatch: ['#fbf3ea', '#9a857d'],
+    colors: { base: '#fdf6ee', patch: '#a8938a', tail: '#a8938a', ear: '#a8938a' },
+    whisker: '#8a7670',
+    paint: (n, C) => (n.y > 0.22 - 0.2 * ax(n.x) && !(n.z > 0.1 && n.y < 0.7 - 1.25 * ax(n.x)) ? C.patch : C.base),
     lines: {
       calm: ['你的訊號很平穩，我也跟著放鬆了～', '呼嚕嚕…這樣的節奏剛剛好', '我們就這樣安安靜靜待一下吧'],
       alert: ['咦？我感覺到你的訊號在變化', '你的身體好像注意到了什麼', '我在這裡，一起觀察看看'],
@@ -25,11 +28,10 @@ export const CHARACTERS = [
     },
   },
   {
-    id: 'coal', name: '煤球', desc: '綠眼黑貓', swatch: ['#2d2b30', '#a6e03a'], eye: 'green',
-    colors: { head: '#2f2d33', body: '#2f2d33', tail: '#2f2d33', ear: '#2f2d33', earIn: '#f0a3b4', ink: '#8d8794', toe: '#1d1b20', ribbon: '#a6e03a' },
-    whisker: '#55525a', blush: false,
-    paintHead: (n, C) => C.head,
-    paintBody: (n, C) => C.body,
+    id: 'coal', name: '煤球', desc: '綠眼黑貓', swatch: ['#2e2c34', '#a8e23c'], eye: 'green', blush: false, glow: 0,
+    colors: { base: '#34313b', earIn: '#f4a3be', ink: '#a69fb2' },
+    whisker: '#6d6878',
+    paint: (n, C) => C.base,
     lines: {
       calm: ['…（瞇眼）你的節奏很穩定', '安靜的感覺，我喜歡', '嗯，一切都很好'],
       alert: ['（耳朵動了一下）有變化喔', '我的綠眼睛看到了你的訊號在動', '別擔心，我盯著呢'],
@@ -40,11 +42,9 @@ export const CHARACTERS = [
     },
   },
   {
-    id: 'berry', name: '莓莓', desc: '草莓裝貓', swatch: ['#e8524a', '#5fb84a'], hood: 'strawberry', collar: 'petals',
-    colors: { hood: '#e65650', seed: '#f2c870', leaf: '#62b84c', face: '#f7ebdf', body: '#f5e9dc', tail: '#f5e9dc', collar: '#e65650', earIn: '#f6c9c4', toe: '#dccab8' },
-    paintHood: (n, C) => C.hood,
-    paintFace: (n, C) => C.face,
-    paintBody: (n, C) => C.body,
+    id: 'berry', name: '莓莓', desc: '草莓裝貓', swatch: ['#ef5a5a', '#6cc24f'], hood: 'strawberry', face: FACE, isFace,
+    colors: { base: '#fbf1e6', hood: '#ef5a5a', face: '#fbf1e6', seed: '#ffd27a', leaf: '#6cc24f', collar: '#ef5a5a', ear: '#ef5a5a', earIn: '#ffc6c6' },
+    paint: (n, C) => (isFace(n) ? C.face : n.y < -0.62 ? C.base : C.hood),
     lines: {
       calm: ['甜甜的平穩感～像草莓牛奶一樣', '你的心跳好溫柔', '莓莓也跟著放鬆了'],
       alert: ['哇，訊號在變化耶！', '有什麼讓你在意的事嗎？', '我的葉子都豎起來了'],
@@ -55,18 +55,15 @@ export const CHARACTERS = [
     },
   },
   {
-    id: 'melon', name: '瓜瓜', desc: '哈密瓜裝貓', swatch: ['#8cc84b', '#f0a54a'], hood: 'melon', collar: 'petals',
-    colors: { hood: '#8dc64f', net: '#c9e58e', stem: '#5f9e3c', face: '#f7ebdf', patch: '#f0a54a', body: '#f5e9dc', tail: '#f5e9dc', collar: '#79bd45', toe: '#dccab8' },
-    paintHood: (n, C) => {
+    id: 'melon', name: '瓜瓜', desc: '哈密瓜裝貓', swatch: ['#93cc55', '#f5a94e'], hood: 'melon', ears: false, face: FACE, isFace,
+    colors: { base: '#fbf1e6', hood: '#93cc55', net: '#d3ee9c', face: '#fbf1e6', patch: '#f5a94e', stem: '#5f9e3c', collar: '#7cc148' },
+    paint: (n, C) => {
+      if (isFace(n)) return n.x > 0.12 && n.y > 0.14 ? C.patch : C.face;
+      if (n.y < -0.62) return n.x > 0.35 ? C.patch : C.base;
       const lon = Math.atan2(n.x, n.z), lat = Math.asin(n.y);
-      return ax(Math.sin(lon * 4 + lat * 3)) < 0.1 || ax(Math.sin(lat * 6 - lon * 2.2)) < 0.1 ? C.net : C.hood;
+      return ax(Math.sin(lon * 4 + lat * 3)) < 0.09 || ax(Math.sin(lat * 6 - lon * 2.2)) < 0.09 ? C.net : C.hood;
     },
-    paintFace: (n, C) => (n.x > 0.12 && n.y > 0.05 ? C.patch : C.face),
-    paintBody: (n, C) => (n.x > 0.5 && n.y > -0.35 && n.z < 0.55 ? C.patch : C.body),
-    extras: (face, F, mat, patch) => {
-      // 額頭的小斑點
-      face.add(patch(F, -0.1, 0.17, new THREE_SPHERE(0.035), mat('#d9b9a0'), [1, 0.8, 0.3], 0.002));
-    },
+    extras: (face, F, mat, patch) => face.add(patch(F, -0.12, 0.2, sphere(0.03), mat('#e3c3a8'), [1.2, 0.8, 0.3], 0.004)),
     lines: {
       calm: ['夏天的午後，好舒服～', '瓜瓜跟你一樣平靜', '慢慢的，很好'],
       alert: ['咦，訊號有點不一樣了', '瓜瓜的瓜蒂感應到了！', '我們來看看發生什麼事'],
@@ -77,15 +74,13 @@ export const CHARACTERS = [
     },
   },
   {
-    id: 'shiba', name: '豆柴', desc: '柴犬', swatch: ['#eaa64e', '#f6ead8'], tail: 'curl', tongue: true, nose: '#1d1418',
-    colors: { head: '#eba650', cream: '#f8eedf', body: '#eba650', hip: '#eba650', arm: '#f6ead8', paw: '#f8eedf', tail: '#eba650', tailIn: '#f6ead8', ear: '#eba650', earIn: '#f4b2b2', ribbon: '#e65650', toe: '#dccab8' },
-    whisker: '#d38f38',
-    paintHead: (n, C) => (n.z > 0 && n.y < -0.08 + 0.35 * ax(n.x) ? C.cream : C.head),
-    paintBody: (n, C) => (n.z > 0.3 && ax(n.x) < 0.5 ? C.cream : C.body),
+    id: 'shiba', name: '豆柴', desc: '柴犬', swatch: ['#f0ac55', '#fdf3e4'], tail: 'curl', tongue: true, nose: '#241a3a',
+    colors: { base: '#f0ac55', cream: '#fdf3e4', foot: '#fdf3e4', tail: '#f0ac55', tailIn: '#fdf3e4', ear: '#f0ac55', earIn: '#ffc0c0' },
+    whisker: '#d98f3a',
+    paint: (n, C) => ((n.z > 0.25 && n.y < 0.02 + 0.28 * ax(n.x)) || (n.z > 0.1 && n.y < -0.4 && ax(n.x) < 0.5) ? C.cream : C.base),
     extras: (face, F, mat, patch) => {
-      // 柴犬的麻呂眉
-      const m = mat('#f8eedf');
-      for (const sx of [-1, 1]) face.add(patch(F, 0.13 * sx, 0.17, new THREE_SPHERE(0.04), m, [1.1, 0.8, 0.5], 0.005));
+      const m = mat('#fdf3e4');
+      for (const sx of [-1, 1]) face.add(patch(F, 0.14 * sx, 0.24, sphere(0.04), m, [1.15, 0.8, 0.5], 0.006));
     },
     lines: {
       calm: ['汪～你的心跳很穩喔', '豆柴陪你一起放鬆', '尾巴慢慢搖～'],
@@ -97,11 +92,14 @@ export const CHARACTERS = [
     },
   },
   {
-    id: 'taro', name: '芋圓', desc: '紫色貓', swatch: ['#b9a2df', '#f5ebdf'],
-    colors: { head: '#bba5e0', mask: '#f6ecdf', body: '#bba5e0', tail: '#ad95d6', ear: '#bba5e0', paw: '#efe6f5', ribbon: '#ffd36e', toe: '#cdbfe0' },
+    id: 'taro', name: '芋圓', desc: '紫色貓', swatch: ['#c3aee8', '#fbf3ea'],
+    colors: { base: '#c3aee8', mask: '#fbf3ea', paw: '#f4eefb', foot: '#f4eefb', tail: '#b49ce0', ear: '#c3aee8' },
     whisker: '#9d86c9',
-    paintHead: (n, C) => (n.z > 0.2 && (n.y < 0.38 - 1.6 * ax(n.x) || n.y < -0.05) ? C.mask : C.head),
-    paintBody: (n, C) => (n.z > 0.2 && ax(n.x) * 1.4 + ax(n.y - 0.15) < 0.32 ? C.mask : C.body),
+    paint: (n, C) => {
+      if (n.z > 0.2 && n.y > -0.42 && (n.y < 0.42 - 1.5 * ax(n.x) || n.y < -0.02)) return C.mask;
+      if (n.z > 0.3 && ax(n.x) * 1.3 + ax(n.y + 0.62) < 0.16) return C.mask;
+      return C.base;
+    },
     lines: {
       calm: ['軟綿綿的平穩感～', '芋圓也覺得很安心', '就這樣慢慢的'],
       alert: ['訊號在變化喔，芋圓注意到了', '咦？咦？', '我們一起看看寶石的顏色'],
@@ -124,7 +122,6 @@ export const CHARACTERS = [
   },
 ];
 
-function THREE_SPHERE(r) { return new THREE.SphereGeometry(r, 16, 12); }
 
 export function createCharacter(id) {
   const spec = CHARACTERS.find((c) => c.id === id) || CHARACTERS[0];
@@ -134,6 +131,7 @@ export function createCharacter(id) {
 // 背景：圖片放在 web/bg/，light 是配合背景的燈光
 export const BACKGROUNDS = [
   { id: 'room', name: '午後暖光小屋', image: 'bg/room.jpg', light: { sky: '#fff1e0', ground: '#d9a77c', hemi: 1.5, key: '#fff4e6', keyI: 1.7 }, floor: false, spark: 'normal' },
+  { id: 'forest', name: '薄荷晨光森林', image: 'bg/forest.jpg', light: { sky: '#f4fff2', ground: '#a8cf72', hemi: 1.5, key: '#fffbe8', keyI: 1.6 }, floor: false, spark: 'normal' },
   { id: 'night', name: '夢幻星夜', image: 'bg/night.jpg', light: { sky: '#d8ccff', ground: '#6a55a8', hemi: 1.35, key: '#fff2dc', keyI: 1.5 }, floor: false, spark: 'add' },
   { id: 'magic', name: '魔法星空', image: null, light: { sky: '#cfc6ff', ground: '#2a1840', hemi: 1.1, key: '#ffffff', keyI: 1.6 }, floor: true, spark: 'add' },
 ];

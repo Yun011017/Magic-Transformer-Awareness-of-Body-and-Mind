@@ -11,6 +11,8 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { CHARACTERS, BACKGROUNDS, createCharacter } from './characters/index.js';
 import { GlbCharacter } from './characters/glb.js';
+import { ACCESSORIES } from './characters/accessories.js';
+import { Surface } from './characters/chibi.js';
 
 const CALM = new THREE.Color('#6fe3d4');
 const MID = new THREE.Color('#ff8fc8');
@@ -76,11 +78,12 @@ export class Pet3D {
     const spec = CHARACTERS.find((c) => c.id === id);
     this.character = id === 'custom' && this.glb ? new GlbCharacter(this.glb) : createCharacter(id);
     this.scene.add(this.character.group);
+    this.character.setAccessory(ACCESSORIES.find((a) => a.id === this.accId));
     this.shadow.visible = spec?.kind !== 'shell';
     // 貝殼比較大，相機放遠一點
     const far = spec?.kind === 'shell';
-    this.camera.position.set(0, far ? 2.2 : 1.35, far ? 6.2 : 6.3);
-    this.controls.target.set(0, far ? 0.6 : 0.95, 0);
+    this.camera.position.set(0, far ? 2.2 : 1.2, far ? 6.2 : 5.6);
+    this.controls.target.set(0, far ? 0.6 : 0.85, 0);
     this.controls.minDistance = far ? 3.5 : 3.2;
     this.controls.maxDistance = far ? 10 : 9;
     this.controls.minAzimuthAngle = far ? -Infinity : -0.9;
@@ -90,6 +93,11 @@ export class Pet3D {
     this.controls.update();
     this.happyUntil = this.clock.elapsedTime + 1.6; // 換角色時先打個招呼
     return this.character;
+  }
+
+  setAccessory(id) {
+    this.accId = id;
+    this.character?.setAccessory(ACCESSORIES.find((a) => a.id === id));
   }
 
   setBackground(id) {
@@ -306,8 +314,8 @@ export class Pet3D {
     this.renderer.render(this.scene, this.camera);
   }
 
-  // 產生角色縮圖（給「選擇夥伴」按鈕用）
-  static renderThumbs(ids, size = 160) {
+  // 產生角色縮圖（給「選擇夥伴」按鈕用）與配飾縮圖（給滾輪用）
+  static thumbRenderer(size) {
     const r = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
     r.setSize(size, size);
     r.outputColorSpace = THREE.SRGBColorSpace;
@@ -317,6 +325,35 @@ export class Pet3D {
     const key = new THREE.DirectionalLight('#ffffff', 1.6);
     key.position.set(2.5, 4, 4);
     scene.add(key);
+    return { r, scene, done() { r.dispose(); r.forceContextLoss?.(); } };
+  }
+
+  static renderAccessoryThumbs(size = 96) {
+    const { r, scene, done } = Pet3D.thumbRenderer(size);
+    const R = new THREE.Vector3(0.56, 0.52, 0.52);
+    const a = { C: new THREE.Vector3(0, 0.56, 0), R, surf: new Surface(new THREE.Vector3(0, 0.56, 0), R), eyeX: 0.19, eyeY: 0.06 };
+    const out = {};
+    for (const acc of ACCESSORIES) {
+      if (!acc.build) continue;
+      const obj = acc.build(a);
+      scene.add(obj);
+      const box = new THREE.Box3().setFromObject(obj);
+      const c = box.getCenter(new THREE.Vector3());
+      const sz = box.getSize(new THREE.Vector3()).length();
+      const cam = new THREE.PerspectiveCamera(30, 1, 0.01, 50);
+      cam.position.copy(c).add(new THREE.Vector3(0.35, 0.45, 1).normalize().multiplyScalar(sz * 1.75));
+      cam.lookAt(c);
+      r.render(scene, cam);
+      out[acc.id] = r.domElement.toDataURL('image/png');
+      scene.remove(obj);
+      obj.traverse((o) => { o.geometry?.dispose(); o.material?.dispose?.(); });
+    }
+    done();
+    return out;
+  }
+
+  static renderThumbs(ids, size = 160) {
+    const { r, scene, done } = Pet3D.thumbRenderer(size);
     const out = {};
     for (const id of ids) {
       const spec = CHARACTERS.find((c) => c.id === id);
@@ -326,15 +363,14 @@ export class Pet3D {
       scene.add(ch.group);
       const far = spec?.kind === 'shell';
       const cam = new THREE.PerspectiveCamera(30, 1, 0.1, 50);
-      cam.position.set(far ? 0 : 0.5, far ? 2.4 : 1.05, far ? 6.5 : 3.6);
-      cam.lookAt(0, far ? 0.6 : 0.66, 0);
+      cam.position.set(far ? 0 : 0.45, far ? 2.4 : 1.0, far ? 6.5 : 3.7);
+      cam.lookAt(0, far ? 0.6 : 0.62, 0);
       r.render(scene, cam);
       out[id] = r.domElement.toDataURL('image/png');
       scene.remove(ch.group);
       ch.dispose();
     }
-    r.dispose();
-    r.forceContextLoss?.();
+    done();
     return out;
   }
 }
