@@ -7,8 +7,9 @@
 //    2. 由比較器脈衝計算 BPM；建立 GSR 個人基準並分級（平穩／有變化／變化明顯）
 //    3. Wi-Fi + WebSocket（/ws）每 40 ms 傳送一筆 JSON 給網頁
 //    4. 從 LittleFS 提供網頁（data/ 資料夾，含 three.js 與 3D 寵物）
-//    5. Serial 輸出 Serial Plotter 格式（STEP 10-1 驗證用，網頁 USB 模式也能讀）
-//    6. WS2812B／震動馬達／喇叭回饋（config.h 的 FULL_FEEDBACK：0 數據＋網頁版、1 實體＋網頁版）
+//    5. 轉存並轉發網頁的「螢幕設定」給圓形螢幕（firmware/amoled_beibei）
+//    6. Serial 輸出 Serial Plotter 格式（STEP 10-1 驗證用，網頁 USB 模式也能讀）
+//    7. WS2812B／震動馬達／喇叭回饋（config.h 的 FULL_FEEDBACK：0 數據＋網頁版、1 實體＋網頁版）
 //
 //  需要的函式庫（Arduino IDE → 程式庫管理員）：
 //    - ESP Async WebServer（作者 ESP32Async）
@@ -126,6 +127,46 @@ void feedbackUpdate() {
 #endif
 }
 
+// ---------- 螢幕設定同步（網頁 → 感測器板 → 圓形螢幕）----------
+// 網頁送 {"cmd":"settings","rev":N,...}：存進 LittleFS /settings.json，再轉給螢幕
+// 螢幕連上時送 {"cmd":"hello","device":"amoled","settingsRev":N}：手上的設定不同就推給它
+// 螢幕套用後送 {"cmd":"settingsAck","rev":N}：轉告網頁
+// 網頁送 {"cmd":"getScreen"}：回報螢幕狀態
+#define SETTINGS_FILE "/settings.json"
+#define SETTINGS_MAX_LEN 2048
+String settingsJson;          // 最新的設定（原封不動轉發）
+uint32_t settingsRev = 0;     // 最新設定的版本（網頁產生的時間戳）
+uint32_t screenClientId = 0;  // 螢幕的 WebSocket 連線 id，0 = 不在線
+uint32_t screenRev = 0;       // 螢幕目前套用的設定版本
+
+uint32_t jsonUInt(const String& s, const char* key) {
+  int i = s.indexOf(key);
+  return i < 0 ? 0 : (uint32_t)strtoul(s.c_str() + i + strlen(key), nullptr, 10);
+}
+
+void loadSettings() {
+  File f = LittleFS.open(SETTINGS_FILE, "r");
+  if (!f) return;
+  settingsJson = f.readString();
+  f.close();
+  settingsRev = jsonUInt(settingsJson, "\"rev\":");
+  Serial.printf("# settings loaded, rev %u\n", settingsRev);
+}
+
+void saveSettings(const String& json) {
+  File f = LittleFS.open(SETTINGS_FILE, "w");
+  if (!f) { Serial.println("# settings save failed"); return; }
+  f.print(json);
+  f.close();
+}
+
+String screenStatusJson() {
+  char buf[120];
+  snprintf(buf, sizeof(buf), "{\"evt\":\"screen\",\"online\":%s,\"settingsRev\":%u,\"boardRev\":%u}",
+           screenClientId ? "true" : "false", screenRev, settingsRev);
+  return String(buf);
+}
+
 // ---------- WebSocket ----------
 void onWsEvent(AsyncWebSocket* server, AsyncWebSocketClient* client, AwsEventType type,
                void* arg, uint8_t* data, size_t len) {
@@ -133,11 +174,39 @@ void onWsEvent(AsyncWebSocket* server, AsyncWebSocketClient* client, AwsEventTyp
     Serial.printf("# ws client %u connected\n", client->id());
   } else if (type == WS_EVT_DISCONNECT) {
     Serial.printf("# ws client %u disconnected\n", client->id());
+    if (client->id() == screenClientId) {
+      screenClientId = 0;
+      ws.textAll(screenStatusJson());
+    }
   } else if (type == WS_EVT_DATA) {
     AwsFrameInfo* info = (AwsFrameInfo*)arg;
-    if (info->final && info->index == 0 && info->len == len && info->opcode == WS_TEXT) {
+    if (info->final && info->index == 0 && info->len == len && info->opcode == WS_TEXT && len <= SETTINGS_MAX_LEN) {
       String msg((const char*)data, len);
-      if (msg.indexOf("baseline") >= 0) startBaseline();   // 網頁送來 {"cmd":"baseline"}
+      if (msg.indexOf("\"cmd\":\"baseline\"") >= 0) {
+        startBaseline();                                    // 網頁或螢幕送來 {"cmd":"baseline"}
+      } else if (msg.indexOf("\"cmd\":\"settings\"") >= 0) {
+        settingsJson = msg;
+        settingsRev = jsonUInt(msg, "\"rev\":");
+        saveSettings(msg);
+        Serial.printf("# settings rev %u saved, screen %s\n", settingsRev, screenClientId ? "online" : "offline");
+        if (screenClientId) ws.text(screenClientId, settingsJson);
+        char buf[96];
+        snprintf(buf, sizeof(buf), "{\"evt\":\"settingsSaved\",\"rev\":%u,\"screenOnline\":%s}",
+                 settingsRev, screenClientId ? "true" : "false");
+        client->text(buf);
+      } else if (msg.indexOf("\"cmd\":\"hello\"") >= 0 && msg.indexOf("amoled") >= 0) {
+        screenClientId = client->id();
+        screenRev = jsonUInt(msg, "\"settingsRev\":");
+        Serial.printf("# screen online (client %u, settings rev %u)\n", screenClientId, screenRev);
+        if (settingsJson.length() && settingsRev != screenRev) client->text(settingsJson);
+        ws.textAll(screenStatusJson());
+      } else if (msg.indexOf("\"cmd\":\"settingsAck\"") >= 0) {
+        screenRev = jsonUInt(msg, "\"rev\":");
+        Serial.printf("# screen applied settings rev %u\n", screenRev);
+        ws.textAll(screenStatusJson());
+      } else if (msg.indexOf("\"cmd\":\"getScreen\"") >= 0) {
+        client->text(screenStatusJson());
+      }
     }
   }
 }
@@ -220,6 +289,7 @@ void setupServer() {
   if (!LittleFS.begin(true)) {
     Serial.println("# LittleFS mount failed — 請先上傳 data/ 資料夾");
   }
+  loadSettings();
   ws.onEvent(onWsEvent);
   server.addHandler(&ws);
   // 有 .gz 檔時會自動送壓縮版（three.js 壓縮後約 170 KB）

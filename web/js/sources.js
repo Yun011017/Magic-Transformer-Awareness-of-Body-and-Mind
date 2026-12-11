@@ -120,7 +120,10 @@ export class WsSource extends BaseSource {
     this.host = host;
     this.ws = null;
     this.closedByUser = false;
+    this.onEvent = null;   // 感測器板的狀態訊息 {"evt":...}（螢幕在線、設定已存…）
   }
+
+  get connected() { return !!this.ws && this.ws.readyState === 1; }
 
   start() {
     this.closedByUser = false;
@@ -136,9 +139,16 @@ export class WsSource extends BaseSource {
       this.onStatus('err', '網址錯誤');
       return;
     }
-    this.ws.onopen = () => this.onStatus('on', `Wi-Fi 已連線`);
+    this.ws.onopen = () => {
+      this.onStatus('on', `Wi-Fi 已連線`);
+      this.send({ cmd: 'getScreen' });   // 問一下圓形螢幕在不在線
+    };
     this.ws.onmessage = (ev) => {
       for (const line of String(ev.data).split('\n')) {
+        if (line.startsWith('{"evt"')) {
+          try { this.onEvent?.(JSON.parse(line)); } catch {}
+          continue;
+        }
         const f = parseLine(line);
         if (f) this.onFrame(f);
       }
@@ -147,12 +157,15 @@ export class WsSource extends BaseSource {
     this.ws.onclose = () => {
       if (this.closedByUser) return;
       this.onStatus('err', '已斷線，3 秒後重試');
+      this.onEvent?.({ evt: 'closed' });
       setTimeout(() => !this.closedByUser && this.connect(), 3000);
     };
   }
 
   send(obj) {
-    if (this.ws && this.ws.readyState === 1) this.ws.send(JSON.stringify(obj));
+    if (!this.connected) return false;
+    this.ws.send(JSON.stringify(obj));
+    return true;
   }
 
   stop() {

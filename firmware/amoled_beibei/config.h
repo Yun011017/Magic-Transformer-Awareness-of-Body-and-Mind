@@ -23,16 +23,19 @@
 #define GSR_LEVEL1 0.04f          // 和基準差多少 V 算「有變化」
 #define GSR_LEVEL2 0.10f          // 和基準差多少 V 算「變化明顯」
 
+// ※ 標「預設」的項目可以在網頁「螢幕設定」修改並同步，同步後以網頁設定為準；
+//   這裡的值只在還沒同步過（或設定缺欄位）時使用
+
 // ---------- 關心訊息的時間 ----------
 #define CARE_TENSE_MS 12000       // 「變化明顯」持續多久，邀請一起深呼吸
-#define CARE_BPM_HIGH 100         // 心率超過多少算偏快
+#define CARE_BPM_HIGH 100         // 預設：心率超過多少算偏快
 #define CARE_BPM_HIGH_MS 15000    // 偏快持續多久提醒休息
-#define CARE_STRETCH_MS 600000    // 每陪伴多久提醒起來伸展（10 分鐘）
+#define CARE_STRETCH_MS 600000    // 預設：每陪伴多久提醒起來伸展（10 分鐘）
 #define CARE_ROTATE_MS 15000      // 平常的台詞多久換一句
 
 // ---------- 畫面 ----------
-#define FLIP_180 1        // 1：USB 朝下時畫面為正；0：USB 朝上時為正
-#define BRIGHTNESS 200    // 0～255
+#define FLIP_180 1        // 預設方向，1：USB 朝下時畫面為正；0：USB 朝上時為正
+#define BRIGHTNESS 200    // 預設亮度 0～255
 
 // 觸控方向（點的位置和反應對不上時再調整）
 #define TOUCH_SWAP_XY  0

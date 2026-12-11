@@ -1,13 +1,14 @@
 """產生圓形 AMOLED 貝貝用的中文字型（firmware/amoled_beibei/beibei_font.h）
 
 螢幕沒有內建中文字，所以把程式裡用到的字先轉成點陣圖存進韌體。
-改了 amoled_beibei.ino 裡的台詞之後，重新執行一次：
+改了 amoled_beibei.ino 裡的台詞，或在 extra_chars.txt 加了字（例如暱稱用字）之後，重新執行一次：
 
     python3 tools/make_amoled_font.py              # 自動找系統中文字型
     python3 tools/make_amoled_font.py 字型檔.ttf    # 指定字型
 
 需要 Pillow：pip install pillow
 """
+import json
 import os
 import re
 import sys
@@ -17,6 +18,8 @@ from PIL import Image, ImageDraw, ImageFont
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SKETCH = os.path.join(ROOT, 'firmware', 'amoled_beibei')
 OUT = os.path.join(SKETCH, 'beibei_font.h')
+EXTRA = os.path.join(SKETCH, 'extra_chars.txt')
+WEB_OUT = os.path.join(ROOT, 'web', 'js', 'screen_glyphs.js')
 
 CANDIDATES = [
     '/System/Library/Fonts/PingFang.ttc',                 # macOS
@@ -48,7 +51,10 @@ def used_chars():
         if name.endswith(('.ino', '.h')) and name != 'beibei_font.h':
             with open(os.path.join(SKETCH, name), encoding='utf-8') as f:
                 text += ''.join(re.findall(r'"((?:[^"\\]|\\.)*)"', f.read()))
-    return sorted(set(c for c in text if ord(c) > 0x7F) | set(ASCII))
+    if os.path.exists(EXTRA):
+        with open(EXTRA, encoding='utf-8') as f:
+            text += ''.join(line for line in f if not line.startswith('#'))
+    return sorted(set(c for c in text if ord(c) > 0x7F and not c.isspace()) | set(ASCII))
 
 
 def render(font_path, size, chars):
@@ -99,6 +105,13 @@ def main():
     with open(OUT, 'w', encoding='utf-8') as f:
         f.write('\n'.join(out))
     print('已寫入', OUT)
+    # 給網頁檢查暱稱用：螢幕上有哪些字
+    glyphs = ''.join(c for c in chars if ord(c) > 0x7F)
+    with open(WEB_OUT, 'w', encoding='utf-8') as f:
+        f.write('// 自動產生，請勿手動修改：python3 tools/make_amoled_font.py\n')
+        f.write('// 圓形螢幕字型裡有的中文字（英數字一定有），網頁用來檢查暱稱\n')
+        f.write('export const SCREEN_GLYPHS = ' + json.dumps(glyphs, ensure_ascii=False) + ';\n')
+    print('已寫入', WEB_OUT)
 
 
 if __name__ == '__main__':
