@@ -1,0 +1,17 @@
+// 舞台背景圖（CSS 背景，3D 畫布透明疊在上面）。light：配合背景的燈光色調
+// pet：這張背景是哪隻角色的專屬推薦（只是推薦，任何角色都可以選）
+export const BACKGROUNDS = [
+  { id: 'room', name: '午後暖光小屋', image: 'bg/room.jpg', light: { sky: '#fff1e0', ground: '#d9a77c', hemi: 1.6, key: '#fff4e6', keyI: 1.5 } },
+  { id: 'forest', name: '薄荷晨光森林', image: 'bg/forest.jpg', light: { sky: '#f4fff2', ground: '#a8cf72', hemi: 1.6, key: '#fffbe8', keyI: 1.5 } },
+  { id: 'night', name: '夢幻星夜', image: 'bg/night.jpg', light: { sky: '#e4dcff', ground: '#8a78c0', hemi: 1.5, key: '#fff2dc', keyI: 1.4 } },
+  { id: 'magic', name: '魔法星空', image: null, light: { sky: '#e0d8ff', ground: '#6a5a9a', hemi: 1.5, key: '#ffffff', keyI: 1.5 } },
+  // 八款角色專屬背景
+  { id: 'moon_sea', pet: 'rabbit', name: '月光雲海', image: 'bg/moon_sea.jpg', light: { sky: '#ebe3ff', ground: '#a491d4', hemi: 1.55, key: '#fff3e2', keyI: 1.4 } },
+  { id: 'bubble_pool', pet: 'axolotl', name: '淺海泡泡池', image: 'bg/bubble_pool.jpg', light: { sky: '#e8fbff', ground: '#8fd3d6', hemi: 1.6, key: '#ffffff', keyI: 1.5 } },
+  { id: 'crystal_valley', pet: 'dragon', name: '水晶山谷', image: 'bg/crystal_valley.jpg', light: { sky: '#f4edff', ground: '#b9a6e6', hemi: 1.6, key: '#fff6ea', keyI: 1.5 } },
+  { id: 'star_water', pet: 'jelly', name: '幽藍星光水域', image: 'bg/star_water.jpg', light: { sky: '#e1e8ff', ground: '#7d8fd0', hemi: 1.55, key: '#f4f2ff', keyI: 1.4 } },
+  { id: 'morning_forest', pet: 'sprout', name: '晨光森林', image: 'bg/morning_forest.jpg', light: { sky: '#f6fff0', ground: '#b3d48c', hemi: 1.6, key: '#fff8e4', keyI: 1.5 } },
+  { id: 'dusk_garden', pet: 'moth', name: '暮色花園', image: 'bg/dusk_garden.jpg', light: { sky: '#ffeaf1', ground: '#c49ac6', hemi: 1.55, key: '#ffeede', keyI: 1.45 } },
+  { id: 'star_river', pet: 'ray', name: '漂浮星河', image: 'bg/star_river.jpg', light: { sky: '#e6e0ff', ground: '#8c7fc9', hemi: 1.55, key: '#fff4e6', keyI: 1.4 } },
+  { id: 'moss_garden', pet: 'snail', name: '露水苔蘚庭園', image: 'bg/moss_garden.jpg', light: { sky: '#effff4', ground: '#9cc9a4', hemi: 1.6, key: '#fffbea', keyI: 1.5 } },
+];

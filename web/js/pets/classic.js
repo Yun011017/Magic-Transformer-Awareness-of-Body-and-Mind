@@ -1,9 +1,13 @@
-// 配飾：帽子、眼鏡、耳機…，用基本幾何體畫，風格跟貝貝一樣是圓潤亮面。
-// build(a) 會拿到角色的錨點 a = { C: 身體球心, R: 球的半徑 (x,y,z), surf: 表面工具, eyeX, eyeY }
-// hat: true 會把草莓葉、瓜蒂等頭頂裝飾藏起來；hidesEars: true 會藏起耳朵（整頂罩住的帽子）
+// 原有的 9 款配件（青蛙帽、小熊帽…），從舊的貓狗角色移植過來，八隻魔法生物都能戴。
+// build(a) 拿到角色的錨點 a = { C: 臉所在的球心, R: 球半徑 (x,y,z), surf: 表面工具, eyeX, eyeY }，
+// 物件座標是角色的 body 掛載點（臉所在那一層的原點）。造型與材質保留原樣。
 
 import * as THREE from 'three';
-import { gloss } from './chibi.js';
+
+export function gloss(color, extra = {}) {
+  return new THREE.MeshStandardMaterial({ color, roughness: 0.42, metalness: 0.08, ...extra });
+}
+
 
 const Z = new THREE.Vector3(0, 0, 1);
 const g = () => new THREE.Group();
@@ -29,10 +33,9 @@ function heartShape(s) {
   return h;
 }
 
-export const ACCESSORIES = [
-  { id: 'none', name: '不戴', build: null },
+export const CLASSIC_ACCESSORIES = [
   {
-    id: 'frog', name: '青蛙帽', hat: true, hidesEars: true,
+    id: 'classic_frog', classic: true, name: '青蛙帽', slot: 'head', mount: 'body',
     build(a) {
       const o = g();
       o.add(dome(a, Math.PI * 0.42, '#8fd16a', 1.07));
@@ -51,7 +54,7 @@ export const ACCESSORIES = [
     },
   },
   {
-    id: 'bear', name: '小熊帽', hat: true, hidesEars: true,
+    id: 'classic_bear', classic: true, name: '小熊帽', slot: 'head', mount: 'body',
     build(a) {
       const o = g();
       o.add(dome(a, Math.PI * 0.42, '#b9825a', 1.07));
@@ -69,7 +72,7 @@ export const ACCESSORIES = [
     },
   },
   {
-    id: 'cap', name: '棒球帽', hat: true,
+    id: 'classic_cap', classic: true, name: '棒球帽', slot: 'head', mount: 'body',
     build(a) {
       const o = g();
       o.add(dome(a, Math.PI * 0.3, '#3d4f9a', 1.07));
@@ -85,7 +88,7 @@ export const ACCESSORIES = [
     },
   },
   {
-    id: 'crown', name: '皇冠', hat: true,
+    id: 'classic_crown', classic: true, name: '皇冠', slot: 'head', mount: 'body',
     build(a) {
       const o = g();
       const gold = gloss('#ffd36e', { metalness: 0.55, roughness: 0.22, side: THREE.DoubleSide });
@@ -110,7 +113,7 @@ export const ACCESSORIES = [
     },
   },
   {
-    id: 'flower', name: '花草花冠', hat: true,
+    id: 'classic_flower', classic: true, name: '花草花冠', slot: 'head', mount: 'body',
     build(a) {
       const o = g();
       const y = topY(a, 0.72);
@@ -139,7 +142,7 @@ export const ACCESSORIES = [
     },
   },
   {
-    id: 'headphones', name: '耳機',
+    id: 'classic_headphones', classic: true, name: '耳機', slot: 'head', mount: 'body',
     build(a) {
       const o = g();
       const R = a.R.x + 0.05;
@@ -161,7 +164,7 @@ export const ACCESSORIES = [
     },
   },
   {
-    id: 'sunglasses', name: '墨鏡',
+    id: 'classic_sunglasses', classic: true, name: '墨鏡', slot: 'face', mount: 'body',
     build(a) {
       const o = g();
       const lensMat = gloss('#1f1b2e', { roughness: 0.12, metalness: 0.4 });
@@ -183,7 +186,7 @@ export const ACCESSORIES = [
     },
   },
   {
-    id: 'hearts', name: '愛心眼鏡',
+    id: 'classic_hearts', classic: true, name: '愛心眼鏡', slot: 'face', mount: 'body',
     build(a) {
       const o = g();
       const mat = gloss('#ff5d8f', { roughness: 0.25 });
@@ -206,7 +209,7 @@ export const ACCESSORIES = [
     },
   },
   {
-    id: 'bow', name: '蝴蝶結',
+    id: 'classic_bow', classic: true, name: '蝴蝶結', slot: 'head_side', mount: 'body',
     build(a) {
       const o = g();
       const m = gloss('#ff8fc8');
