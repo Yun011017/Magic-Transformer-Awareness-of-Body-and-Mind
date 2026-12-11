@@ -166,8 +166,16 @@ input[type=text] { width: 9.5rem; }
   display: grid; grid-template-columns: minmax(280px, 420px) minmax(0, 1fr);
   gap: 1rem; padding: 1rem 1.4rem; align-items: start;
 }
-@media (max-width: 900px) { .screen-page { grid-template-columns: 1fr; } .screen-preview-card { position: static; } }
-.screen-preview-card { position: sticky; top: 5.5rem; text-align: center; }
+.screen-preview-card { position: relative; text-align: center; }
+/* 設定頁的卡片用不透明底色，就算疊到也不會透出後面的內容 */
+.screen-preview-card, .screen-form { background: #1f1b36; }
+/* 只有寬螢幕（電腦）才讓預覽黏在左邊；手機單欄、預覽跟著頁面捲走 */
+@media (min-width: 901px) {
+  .screen-preview-card { position: sticky; top: 5.5rem; z-index: 1; }
+}
+@media (max-width: 900px) {
+  .screen-page { grid-template-columns: 1fr; padding: .8rem; }
+}
 .screen-preview {
   width: min(100%, 360px); aspect-ratio: 1; display: block; margin: .3rem auto .8rem;
   border-radius: 50%; background: #000;
