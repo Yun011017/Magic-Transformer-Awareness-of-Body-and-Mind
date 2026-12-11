@@ -64,6 +64,6 @@ export class SproutSpirit extends Creature {
       l.rotation.x = -shrink * 0.5;
     }
     this.parts.stem.rotation.z = Math.sin(t * 1.1 * speed) * 0.06;
-    this.motion.position.y += Math.abs(Math.sin(t * 4.5)) * 0.06 * happy + r * 0.16;
+    this.motion.position.y += r * 0.16;
   }
 }

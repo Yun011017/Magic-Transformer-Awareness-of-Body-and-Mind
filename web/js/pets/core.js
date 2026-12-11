@@ -146,6 +146,14 @@ export function buildFace(parent, surf, o) {
     happy.add(arcLine(surf, [[x - w, y - w * 0.3], [x, y + w * 0.38], [x + w, y - w * 0.3]]));
   }
   face.add(closed, happy);
+  // 擔心眉：安撫狀態時出現，內側往上的短斜線
+  const brows = new THREE.Group(); brows.name = 'brows_worried';
+  for (const sx of [-1, 1]) {
+    const x = o.eyeX * sx, y = o.eyeY + o.eyeR * 1.55;
+    brows.add(arcLine(surf, [[x + sx * w * 0.9, y - w * 0.22], [x + sx * w * 0.1, y + w * 0.05], [x - sx * w * 0.7, y + w * 0.32]], 0.01));
+  }
+  brows.visible = false;
+  face.add(brows);
   const blush = new THREE.Group(); blush.name = 'blush';
   for (const sx of [-1, 1]) {
     const b = new THREE.Mesh(new THREE.CircleGeometry(o.blushR, 20), blushMat());
@@ -156,7 +164,7 @@ export function buildFace(parent, surf, o) {
   }
   face.add(blush);
   parent.add(face);
-  return { face, eyes, closed, happy, blush };
+  return { face, eyes, closed, happy, blush, brows };
 }
 
 // ---------- 角色基底 ----------
@@ -232,9 +240,9 @@ export class Creature {
     if (this.react >= 0) { this.react += dt; if (this.react > this.reactDur) this.react = -1; }
 
     const a = this.arousal;
-    const speed = 0.75 + a * 0.7 + this.w.happy * 0.35;
+    const speed = 0.75 + a * 0.7 + this.w.happy * 0.45 - this.w.comfort * 0.3;
     // 緊張待安撫：先縮起來，再慢慢恢復
-    const shrink = this.w.comfort * (0.3 + 0.7 * Math.exp(-this.stateT / 3.5));
+    const shrink = this.w.comfort * (0.45 + 0.55 * Math.exp(-this.stateT / 6));
     const P = {
       t, dt, a, speed,
       calm: this.w.calm, happy: this.w.happy, comfort: this.w.comfort, shrink,
@@ -244,21 +252,33 @@ export class Creature {
     P.r = P.react >= 0 ? bump(P.react) : 0; // 點擊回應的強度 0→1→0
 
     // 共用：呼吸、漂浮、縮起
-    const breath = Math.sin(t * 1.6 * speed) * (0.018 + a * 0.012) * (1 - shrink * 0.5);
-    const s = 1 - shrink * 0.09;
-    this.motion.scale.set(s * (1 + breath), s * (1 - breath * 0.6) + this.glow * 0.015, s * (1 + breath));
+    // 安撫時改成很慢、比較深的呼吸（看得出在「吸——吐——」）
+    const bRate = 1.6 * speed * (1 - this.w.comfort * 0.45);
+    const breath = Math.sin(t * bRate) * (0.018 + a * 0.012 + this.w.comfort * 0.022);
+    const s = 1 - shrink * 0.16;
+    // 開心：彈跳時有一點壓扁拉長
+    const hopK = Math.abs(Math.sin(t * 4.2));
+    const squash = this.w.happy * (hopK < 0.25 ? (0.25 - hopK) * 0.25 : 0);
+    this.motion.scale.set(s * (1 + breath + squash), s * (1 - breath * 0.6 - squash) + this.glow * 0.015, s * (1 + breath + squash));
     const bob = this.floating ? Math.sin(t * 1.1 * speed) * (0.04 + a * 0.02) * (1 - shrink * 0.6) : 0;
-    this.motion.position.y = this.hover + bob - shrink * 0.03;
+    this.motion.position.y = this.hover + bob - shrink * 0.05 + this.w.happy * hopK * 0.07;
+    this.motion.rotation.z = this.w.happy * Math.sin(t * 2.1) * 0.06;
+    this.motion.rotation.x = shrink * 0.08; // 安撫：微微低頭
 
     // 共用：眨眼、開心眼、縮起時眼睛微瞇
     this.blinkAt -= dt;
     let open = 1;
     if (this.blinkAt < 0) { open = 0; if (this.blinkAt < -0.13) this.blinkAt = 2.5 + Math.random() * 3; }
-    const happyEyes = (this.w.happy > 0.5 && (t * speed) % 3 < 1.1) || P.r > 0.35;
+    const happyEyes = (this.w.happy > 0.5 && t % 2.4 < 1.7) || P.r > 0.35;
     const F = this.faceParts;
     if (F) {
-      const squint = 1 - shrink * 0.25;
+      const worried = this.w.comfort > 0.4 && !happyEyes;
+      const squint = 1 - this.w.comfort * 0.22;
       for (const e of F.eyes) { e.visible = open > 0 && !happyEyes; e.scale.y = squint; }
+      F.brows.visible = worried;
+      // 腮紅：開心變大變明顯、安撫變小
+      const bs = 1 + this.w.happy * 0.3 - this.w.comfort * 0.3;
+      for (const b of F.blush.children) b.scale.set(1.1 * bs, 0.9 * bs, 1);
       F.closed.visible = open === 0 && !happyEyes;
       F.happy.visible = happyEyes;
     }

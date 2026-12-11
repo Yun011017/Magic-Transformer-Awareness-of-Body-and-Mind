@@ -64,7 +64,7 @@ export class BubbleAxolotl extends Creature {
     const tail = this.parts.tail;
     tail.rotation.y = TAIL_Y + Math.sin(t * (1.6 + happy * 6 + r * 8) * speed) * (0.15 + happy * 0.2 + r * 0.35) + shrink * 0.4;
     // 開心時小跳
-    this.motion.position.y += Math.abs(Math.sin(t * 6)) * 0.05 * happy + r * 0.12;
-    this.motion.rotation.z = Math.sin(t * 6) * 0.05 * r;
+    this.motion.position.y += r * 0.12;
+    this.motion.rotation.z += Math.sin(t * 6) * 0.05 * r;
   }
 }

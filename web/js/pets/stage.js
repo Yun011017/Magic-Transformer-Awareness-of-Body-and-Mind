@@ -8,7 +8,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { PETS, petById } from './data.js';
 import { ACCESSORIES, accessoriesFor } from './accessories.js';
 import { SCENES, buildScene } from './scenes.js';
-import { STATES, damp } from './core.js';
+import { STATES, damp, starGeometry, lowBall } from './core.js';
 
 const accById = (id) => ACCESSORIES.find((a) => a.id === id);
 const sceneById = (id) => SCENES.find((s) => s.id === id);
@@ -88,6 +88,23 @@ export class PetStage {
     this.ringGlow.rotation.x = -Math.PI / 2;
     this.ringGlow.position.y = 0.006;
     this.scene.add(this.ringGlow);
+
+    // 狀態特效：開心冒小星星、安撫時頭上一朵淡淡的小雲
+    this.fx = new THREE.Group();
+    this.fx.name = 'state_fx';
+    this.scene.add(this.fx);
+    this.sparkles = [];
+    this.sparkGeo = starGeometry(0.07, 0.015);
+    this.sparkT = 0;
+    const cloud = (this.cloud = new THREE.Group());
+    cloud.name = 'comfort_cloud';
+    this.cloudMat = new THREE.MeshStandardMaterial({ color: '#f4f1ff', roughness: 0.9, flatShading: true, transparent: true, opacity: 0 });
+    for (const [x, y, r] of [[0, 0, 0.11], [0.11, -0.02, 0.08], [-0.11, -0.02, 0.085], [0.04, 0.07, 0.075]]) {
+      const b = lowBall('#fff', r, 1, [1, 0.85, 0.85], { material: this.cloudMat });
+      b.position.set(x, y, 0);
+      cloud.add(b);
+    }
+    this.fx.add(cloud);
 
     this.holder = new THREE.Group();
     this.holder.name = 'pet_holder';
@@ -224,6 +241,8 @@ export class PetStage {
     box.expandByScalar(0.08);
     // 浮空角色的光環在地面，要一起入鏡
     box.expandByPoint(new THREE.Vector3(0, 0, 0));
+    this.topY = box.max.y;
+    box.expandByPoint(new THREE.Vector3(0, box.max.y + 0.14, 0)); // 頭上留空間給安撫小雲
     return box;
   }
   fit() {
@@ -302,8 +321,42 @@ export class PetStage {
     this.ring.scale.setScalar(rs);
     this.ringGlow.scale.setScalar(rs * 1.15);
     this.ring.material.opacity = 0.45 + this.pet.glow * 0.3;
+    this.tickFx(dt, t);
     this.controls.update();
     this.renderer.render(this.scene, this.camera);
+  }
+
+  tickFx(dt, t) {
+    const w = this.pet.w;
+    const top = this.topY ?? 1.2;
+    const half = this.box ? (this.box.max.x - this.box.min.x) / 2 : 0.5;
+    // 開心：從身體兩側往上飄的小星星
+    this.sparkT -= dt;
+    if (w.happy > 0.5 && this.sparkT <= 0 && this.sparkles.length < 14) {
+      this.sparkT = 0.22;
+      const colors = ['#ffe9a8', '#ffc2e2', '#bff3ea'];
+      const m = new THREE.MeshBasicMaterial({ color: colors[this.sparkles.length % 3], transparent: true, opacity: 1, depthWrite: false });
+      const st = new THREE.Mesh(this.sparkGeo, m);
+      const side = Math.random() < 0.5 ? -1 : 1;
+      st.position.set(side * (half * (0.6 + Math.random() * 0.5)), top * (0.3 + Math.random() * 0.5), (Math.random() - 0.3) * 0.4);
+      st.userData = { life: 0, max: 1.1 + Math.random() * 0.5, spin: (Math.random() - 0.5) * 4 };
+      this.fx.add(st);
+      this.sparkles.push(st);
+    }
+    for (let i = this.sparkles.length - 1; i >= 0; i--) {
+      const st = this.sparkles[i], u = st.userData;
+      u.life += dt;
+      const k = u.life / u.max;
+      st.position.y += dt * 0.35;
+      st.rotation.z += dt * u.spin;
+      st.scale.setScalar(k < 0.2 ? k / 0.2 : 1);
+      st.material.opacity = 1 - Math.max(0, (k - 0.5) / 0.5);
+      if (k >= 1) { this.fx.remove(st); st.material.dispose(); this.sparkles.splice(i, 1); }
+    }
+    // 安撫：頭上一朵慢慢飄的小雲
+    this.cloudMat.opacity = damp(this.cloudMat.opacity, w.comfort > 0.5 ? 0.85 : 0, 3, dt);
+    this.cloud.visible = this.cloudMat.opacity > 0.02;
+    this.cloud.position.set(half * 0.55 + Math.sin(t * 0.5) * 0.04, top + 0.02 + Math.sin(t * 0.8) * 0.025, 0.05);
   }
 
   // ---------- 截圖 / 匯出 ----------

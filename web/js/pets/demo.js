@@ -2,7 +2,7 @@
 import { PetStage, PETS } from './stage.js';
 
 const $ = (id) => document.getElementById(id);
-const STATE_NAME = { calm: '平靜', happy: '開心', comfort: '安撫' };
+const STATE_NAME = { calm: '平靜', happy: '開心', comfort: '緊張・需要安撫' };
 const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
 
 const stage = new PetStage($('stage'), { transparent: true, insets: { top: 0.17, bottom: 0.15 } });

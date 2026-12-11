@@ -111,6 +111,6 @@ export class CrystalDragon extends Creature {
       if (i === 0) s.rotation.y = TAIL_Y + Math.sin(t * 1.5 * speed) * (0.2 + happy * 0.2) + shrink * 0.5;
       else s.rotation.y = Math.sin(t * 1.5 * speed - i * 0.6) * 0.15, s.rotation.x = TAIL_CURL + shrink * 0.25;
     });
-    this.motion.position.y += Math.abs(Math.sin(t * 5)) * 0.06 * happy + r * 0.18;
+    this.motion.position.y += r * 0.18;
   }
 }

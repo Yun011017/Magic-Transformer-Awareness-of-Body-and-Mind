@@ -73,6 +73,6 @@ export class DreamMoth extends Creature {
       a.rotation.z = Math.sin(t * 2.2 * speed + sx) * 0.12 - shrink * 0.25 * sx;
       a.rotation.x = -shrink * 0.3;
     }
-    this.motion.position.y += happy * Math.sin(t * 3) * 0.05 + r * 0.2;
+    this.motion.position.y += r * 0.2;
   }
 }
