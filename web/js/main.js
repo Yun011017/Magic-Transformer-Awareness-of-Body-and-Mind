@@ -2,8 +2,8 @@ import { SimSource, WsSource, SerialSource } from './sources.js';
 import { SignalState, CONFIG, LEVEL_TEXT } from './signal.js';
 import { drawPpg, drawGsr, drawHistory } from './charts.js';
 import { Pet3D } from './pet3d.js';
-import { CHARACTERS, BACKGROUNDS } from './characters/index.js';
-import { ACCESSORIES } from './characters/accessories.js';
+import { PETS, petById } from './pets/data.js';
+import { BACKGROUNDS } from './backgrounds.js';
 import {
   CHARACTERS as SCREEN_CHARACTERS, PALETTES, BACKGROUNDS as SCREEN_BACKGROUNDS, BREATHS, DEFAULTS, normalize, validate, toMessage,
   loadSettings, saveSettings, loadLastSync, saveLastSync,
@@ -44,8 +44,8 @@ state.on('beat', () => pet.beat());
 let petSpec = null;
 let thumbs = {};
 function setThumb(el, id) {
-  const c = CHARACTERS.find((x) => x.id === id);
-  const grad = c ? `linear-gradient(135deg, ${c.swatch[0]}, ${c.swatch[1]})` : 'linear-gradient(135deg, #ffd36e, #ff8fc8)';
+  const c = PETS.find((x) => x.id === id);
+  const grad = c ? `radial-gradient(circle at 50% 40%, #fff, ${c.color})` : 'linear-gradient(135deg, #ffd36e, #ff8fc8)';
   el.style.backgroundImage = thumbs[id] ? `url(${thumbs[id]}), ${grad}` : grad;
   el.classList.toggle('has-img', !!thumbs[id]);
 }
@@ -66,14 +66,14 @@ $('bgToggle').addEventListener('click', (e) => { e.stopPropagation(); toggleDock
 document.addEventListener('click', (e) => { if (!e.target.closest('.dock')) closeDocks(); });
 
 function choosePet(id, { keepBg = false } = {}) {
-  petSpec = CHARACTERS.find((c) => c.id === id) || { id, name: '自訂模型' };
+  petSpec = petById(id);
+  id = petSpec.id;
   pet.setCharacter(id);
   localStorage.setItem('petId', id);
   document.querySelectorAll('[data-pet]').forEach((b) => b.classList.toggle('active', b.dataset.pet === id));
   $('petName').textContent = pet.character.name;
   $('petCurName').textContent = pet.character.name;
   setThumb($('petCur'), id);
-  if (!keepBg && petSpec.defaultBg) chooseBg(petSpec.defaultBg);
   lineHold = 0;
 }
 function chooseBg(id) {
@@ -94,7 +94,7 @@ function petButton(id, name, desc) {
   b.addEventListener('click', () => { choosePet(id); closeDocks(); });
   $('petList').appendChild(b);
 }
-for (const c of CHARACTERS) petButton(c.id, c.name, c.desc);
+for (const c of PETS) petButton(c.id, c.name, c.desc);
 for (const bg of BACKGROUNDS) {
   const b = document.createElement('button');
   b.className = 'bg-chip';
@@ -105,66 +105,15 @@ for (const bg of BACKGROUNDS) {
   $('bgList').appendChild(b);
 }
 chooseBg(localStorage.getItem('bgId') || 'room');
-choosePet(localStorage.getItem('petId') || 'mochi', { keepBg: true });
+choosePet(localStorage.getItem('petId') || PETS[0].id, { keepBg: true });
 // 角色縮圖（用 3D 實際畫出來）
 setTimeout(() => {
-  thumbs = Pet3D.renderThumbs(CHARACTERS.map((c) => c.id));
+  thumbs = Pet3D.renderThumbs();
   document.querySelectorAll('[data-pet] .thumb').forEach((el) => setThumb(el, el.closest('[data-pet]').dataset.pet));
-  setThumb($('petCur'), localStorage.getItem('petId') || 'mochi');
+  setThumb($('petCur'), petSpec.id);
 }, 300);
-// ---------- 配飾滾輪 ----------
-const ITEM_H = 46;
-const accItems = ACCESSORIES.map((acc, i) => {
-  const el = document.createElement('div');
-  el.className = 'wheel-item';
-  el.dataset.acc = acc.id;
-  el.dataset.i = i;
-  el.innerHTML = `<span class="acc-thumb${acc.build ? '' : ' none'}"></span><span>${acc.name}</span>`;
-  el.addEventListener('click', () => scrollToAcc(i));
-  $('accList').appendChild(el);
-  return el;
-});
-let accIndex = Math.max(0, ACCESSORIES.findIndex((a) => a.id === (localStorage.getItem('accId') || 'none')));
-function scrollToAcc(i, smooth = true) {
-  i = Math.max(0, Math.min(ACCESSORIES.length - 1, i));
-  $('accList').scrollTo({ top: i * ITEM_H, behavior: smooth ? 'smooth' : 'auto' });
-}
-function applyAcc(i) {
-  if (i === accIndex && pet.accId === ACCESSORIES[i].id) return;
-  accIndex = i;
-  pet.setAccessory(ACCESSORIES[i].id);
-  localStorage.setItem('accId', ACCESSORIES[i].id);
-  accItems.forEach((el, k) => el.classList.toggle('active', k === i));
-}
-// 捲動時做出滾輪的立體感，停下來就選中間那個
-let accTimer = 0;
-function drumEffect() {
-  const top = $('accList').scrollTop;
-  accItems.forEach((el, k) => {
-    const d = k - top / ITEM_H;
-    el.style.transform = `perspective(240px) rotateX(${(-d * 32).toFixed(1)}deg) scale(${(1 - Math.min(1, Math.abs(d)) * 0.18).toFixed(3)})`;
-    el.style.opacity = String(Math.max(0.15, 1 - Math.abs(d) * 0.55));
-  });
-}
-$('accList').addEventListener('scroll', () => {
-  drumEffect();
-  clearTimeout(accTimer);
-  accTimer = setTimeout(() => applyAcc(Math.round($('accList').scrollTop / ITEM_H)), 120);
-});
-$('accUp').addEventListener('click', () => scrollToAcc(Math.round($('accList').scrollTop / ITEM_H) - 1));
-$('accDown').addEventListener('click', () => scrollToAcc(Math.round($('accList').scrollTop / ITEM_H) + 1));
-pet.setAccessory(ACCESSORIES[accIndex].id);
-accItems.forEach((el, k) => el.classList.toggle('active', k === accIndex));
-requestAnimationFrame(() => { scrollToAcc(accIndex, false); drumEffect(); });
-setTimeout(() => {
-  const at = Pet3D.renderAccessoryThumbs();
-  document.querySelectorAll('[data-acc] .acc-thumb').forEach((el) => {
-    const url = at[el.parentElement.dataset.acc];
-    if (url) el.style.backgroundImage = `url(${url})`;
-  });
-}, 500);
+// 配件之後依參考圖製作，完成後再把配飾滾輪加回「選擇夥伴」旁邊
 
-pet.loadCustomModel().then((ok) => { if (ok) petButton('custom', '自訂模型', 'models/pet.glb'); });
 
 // 點角色：開心跳起來，說一句話
 pet.onPoke = () => holdLine(pick(pet.character.lines.poke), 3000);

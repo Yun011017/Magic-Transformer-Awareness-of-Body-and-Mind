@@ -67,15 +67,14 @@ python -m http.server 8000
 
 - **網頁存在 ESP32 的快閃記憶體（LittleFS）裡**，ESP32 自己開 Wi-Fi 熱點並當網頁伺服器，不需要網路。原始碼放在 `web/`，用 `tools/build_web_data.py` 壓縮後放進 `firmware/magic_transformer/data/` 上傳。整個網頁（含 three.js）壓縮後約 230 KB，4 MB 的 ESP32-S3 放得下。
 - 也可以在電腦上開 `web/`，再透過 WebSocket 或 USB 連到 ESP32；兩種方式用的是同一份網頁。
-- **3D 夥伴角色**：用 [three.js](https://threejs.org/) 程式畫出 7 隻角色，美術風格統一成貝殼小精靈「貝貝」的圓潤亮面風格。舞台左上角「選擇夥伴」可以切換：麻糬（灰白貓）、煤球（綠眼黑貓）、莓莓（草莓裝貓）、瓜瓜（哈密瓜裝貓）、豆柴（柴犬）、芋圓（紫色貓）、貝貝（貝殼小精靈）。
-  - 夥伴按鈕旁的 ▲▼ 滾輪可以換配飾：青蛙帽、小熊帽、棒球帽、皇冠、花草花冠、耳機、墨鏡、愛心眼鏡、蝴蝶結（`web/js/characters/accessories.js`）。
-  - 角色會隨心跳彈跳、寶石閃光；GSR 變化程度決定動作：**平穩**閉眼放鬆、**有變化**睜眼張望、**變化明顯**皺眉後把手放胸口陪你平復。
-  - 點角色會開心跳起來、冒愛心並說話；完成基準或情境時也會開心。情境探索時有專屬動作（深呼吸跟著 4-2-6 秒起伏、心算歪頭、聽音樂搖擺）。
-  - 舞台右上角可以換場景：午後暖光小屋、薄荷晨光森林、夢幻星夜、魔法星空，圖片放在 `web/bg/`。
-  - 角色設定都在 `web/js/characters/index.js`（顏色、花紋、對白），新增角色加一筆設定即可。
-  - 也可以放 Blender 匯出的 `pet.glb`（建議 < 1 MB）到 `web/models/`，會多一個「自訂模型」可選，詳見 [web/models/README.md](web/models/README.md)。
+- **3D 夥伴角色**：用 [three.js](https://threejs.org/) 程式建模的八款低多邊形魔法生物：月眠兔、泡泡螈、晶角龍、星鈴水母、芽芽靈、夢織蛾、浮光魟、晶殼蝸（`web/js/pets/`）。舞台左上角「選擇夥伴」可以切換。
+  - 每一次心跳：水晶亮一下、身體微微脹一下。訊號強度越大，動作幅度與速度越大。
+  - GSR 變化程度決定狀態：**平穩／有變化**是平靜（呼吸、漂浮、眨眼），**變化明顯**是安撫（鬧彆扭臉、縮起來、慢而深的呼吸、頭上一朵小雲）。
+  - 點角色、完成基準或情境、「想開心的事」與「聽音樂」情境時是開心（^^ 眼、彈跳、冒小星星）。
+  - 舞台右上角可以換場景：午後暖光小屋、薄荷晨光森林、夢幻星夜、魔法星空（`web/js/backgrounds.js`，圖片在 `web/bg/`）。
+  - 配件與背景之後依參考圖製作，先在 `pets.html` 試做，確定後再放進首頁。
 
-### 八款魔法生物角色（新版，`web/pets.html`）
+### 角色試做頁（`web/pets.html`）
 
 ```bash
 cd web
@@ -150,11 +149,9 @@ python3 -m http.server 8000
 
 ```txt
 web/                      網頁延伸互動（three.js 3D 寵物、波形、四階段流程）
-  js/                     main / sources（模擬、WebSocket、Web Serial）/ signal / charts / pet3d（舞台）
-  js/characters/          首頁夥伴角色（chibi：貓與柴犬、shell：貝殼小精靈、accessories：配飾、glb：自訂模型）
-  js/pets/                八款魔法生物角色（pets.html 展示頁）
+  js/                     main / sources（模擬、WebSocket、Web Serial）/ signal / charts / pet3d（首頁舞台，接上訊號）/ backgrounds
+  js/pets/                八款魔法生物：core 共用架構、species 各角色、data 資料表、stage 舞台、demo 試做頁
   bg/                     舞台背景圖
-  models/                 放自訂的 pet.glb
   vendor/                 three.js r170（MIT）
 firmware/
   magic_transformer/      ESP32-S3 Arduino 程式（config.h 設定腳位與 Wi-Fi）

@@ -206,6 +206,11 @@ export class PetStage {
     this.scene.fog = new THREE.Fog(def.fog, 9, 26);
     this.emit('scene', def);
   }
+  // 背景用 CSS 圖片時，只調整燈光配合背景色調
+  setLight(L) {
+    this.hemi.color.set(L.sky); this.hemi.groundColor.set(L.ground); this.hemi.intensity = L.hemi;
+    this.key.color.set(L.key); this.key.intensity = L.keyI;
+  }
   clearScene() {
     if (this.bg) { this.scene.remove(this.bg.group); this.bg.dispose(); this.bg = null; }
     this.scene.fog = null;
