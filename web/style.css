@@ -159,3 +159,52 @@ input[type=text] { width: 9.5rem; }
 .chip:hover { color: var(--text); }
 
 .foot { text-align: center; color: var(--muted); font-size: .8rem; padding: 1rem 1.4rem 2rem; }
+
+/* ---------- 選擇夥伴與背景 ---------- */
+.picker {
+  display: flex; flex-wrap: wrap; gap: 1rem 1.6rem; align-items: flex-start;
+  padding: 1rem 1.4rem 0;
+}
+.picker h3 { margin-bottom: .4rem; }
+.picker h3 small { font-weight: 400; opacity: .7; margin-left: .3rem; }
+.pet-list, .bg-list { display: flex; flex-wrap: wrap; gap: .5rem; }
+.pet-chip {
+  width: 92px; padding: .35rem .3rem .45rem; border-radius: 14px; cursor: pointer;
+  background: var(--card); border: 1px solid var(--line); color: var(--text); font: inherit;
+  display: flex; flex-direction: column; align-items: center; gap: .1rem;
+  transition: transform .12s, border-color .15s, background .15s;
+}
+.pet-chip:hover { transform: translateY(-2px); background: rgba(255, 255, 255, .1); }
+.pet-chip.active { border-color: var(--pink); background: rgba(255, 143, 200, .16); box-shadow: 0 0 0 2px rgba(255, 143, 200, .25); }
+.pet-chip .thumb {
+  width: 72px; height: 72px; border-radius: 12px; display: block;
+  background-size: cover; background-position: center;
+}
+.pet-chip .thumb.has-img { background-size: 100% 100%, cover; background-color: #fbeee2; }
+.pet-chip .nm { font-weight: 700; font-size: .9rem; }
+.pet-chip small { font-size: .7rem; color: var(--muted); }
+.bg-chip {
+  width: 112px; height: 72px; border-radius: 12px; cursor: pointer; position: relative; overflow: hidden;
+  border: 1px solid var(--line); background-size: cover; background-position: center; font: inherit; padding: 0;
+}
+.bg-chip span {
+  position: absolute; left: 0; right: 0; bottom: 0; padding: .15rem .3rem;
+  font-size: .72rem; color: #fff; background: rgba(20, 12, 40, .55);
+}
+.bg-chip.active { border-color: var(--pink); box-shadow: 0 0 0 2px var(--pink); }
+
+/* 背景圖放在舞台上，3D 畫布是透明的疊在上面 */
+.pet-canvas {
+  background: radial-gradient(900px 500px at 50% 0%, #2b1f55 0%, #141a33 70%);
+  background-size: cover; background-position: center 78%;
+}
+.pet-canvas::after {
+  content: ""; position: absolute; inset: 0; pointer-events: none;
+  background: radial-gradient(60% 60% at 50% 60%, transparent 40%, var(--glow, #6fe3d4) 140%);
+  opacity: var(--glow-a, 0); mix-blend-mode: screen; transition: opacity .3s;
+}
+.bubble b { display: block; font-size: .75rem; color: #b0569a; letter-spacing: .05em; }
+
+/* 舞台固定高度、捲動時跟著畫面，角色大小不會因為右側內容變長而改變 */
+.stage { position: sticky; top: 84px; align-self: start; height: min(calc(100vh - 100px), 720px); min-height: 480px; }
+@media (max-width: 900px) { .stage { position: relative; top: 0; height: 70vh; } }

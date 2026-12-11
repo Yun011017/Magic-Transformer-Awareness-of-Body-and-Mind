@@ -67,7 +67,12 @@ python -m http.server 8000
 
 - **網頁存在 ESP32 的快閃記憶體（LittleFS）裡**，ESP32 自己開 Wi-Fi 熱點並當網頁伺服器，不需要網路。原始碼放在 `web/`，用 `tools/build_web_data.py` 壓縮後放進 `firmware/magic_transformer/data/` 上傳。整個網頁（含 three.js）壓縮後約 230 KB，4 MB 的 ESP32-S3 放得下。
 - 也可以在電腦上開 `web/`，再透過 WebSocket 或 USB 連到 ESP32；兩種方式用的是同一份網頁。
-- **3D 模型**：用 [three.js](https://threejs.org/)。內建一隻用程式產生的「貝殼小精靈」，會隨心跳彈跳、寶石閃光，GSR 變化越大貝殼開得越大、顏色與星光越明顯。想換成自己的模型，把 Blender 匯出的 `pet.glb`（建議 < 1 MB）放進 `web/models/` 即可，詳見 [web/models/README.md](web/models/README.md)。
+- **3D 夥伴角色**：用 [three.js](https://threejs.org/) 程式畫出 7 隻角色，網頁上方「選擇夥伴」可以切換：麻糬（灰白貓）、煤球（綠眼黑貓）、莓莓（草莓裝貓）、瓜瓜（哈密瓜裝貓）、豆柴（柴犬）、芋圓（紫色貓），以及原本的貝貝（貝殼小精靈）。
+  - 角色會隨心跳彈跳、胸前寶石閃光；GSR 變化程度決定動作：**平穩**閉眼放鬆、**有變化**睜眼張望、**變化明顯**皺眉後把手放胸口陪你平復。
+  - 點角色會開心跳起來、冒愛心並說話；完成基準或情境時也會開心。情境探索時有專屬動作（深呼吸跟著 4-2-6 秒起伏、心算歪頭、聽音樂搖擺）。
+  - 背景可選「午後暖光小屋」「夢幻星夜」「魔法星空」，圖片放在 `web/bg/`。
+  - 角色設定都在 `web/js/characters/index.js`（顏色、花紋、對白），新增角色加一筆設定即可。
+  - 也可以放 Blender 匯出的 `pet.glb`（建議 < 1 MB）到 `web/models/`，會多一個「自訂模型」可選，詳見 [web/models/README.md](web/models/README.md)。
 
 ## 目前進度
 
@@ -110,7 +115,9 @@ python -m http.server 8000
 
 ```txt
 web/                      網頁延伸互動（three.js 3D 寵物、波形、四階段流程）
-  js/                     main / sources（模擬、WebSocket、Web Serial）/ signal / charts / pet3d
+  js/                     main / sources（模擬、WebSocket、Web Serial）/ signal / charts / pet3d（舞台）
+  js/characters/          夥伴角色（chibi：貓與柴犬、shell：貝殼小精靈、glb：自訂模型）
+  bg/                     舞台背景圖
   models/                 放自訂的 pet.glb
   vendor/                 three.js r170（MIT）
 firmware/

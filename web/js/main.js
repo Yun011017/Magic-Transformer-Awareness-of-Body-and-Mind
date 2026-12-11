@@ -2,6 +2,7 @@ import { SimSource, WsSource, SerialSource } from './sources.js';
 import { SignalState, CONFIG, LEVEL_TEXT } from './signal.js';
 import { drawPpg, drawGsr, drawHistory } from './charts.js';
 import { Pet3D } from './pet3d.js';
+import { CHARACTERS, BACKGROUNDS } from './characters/index.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -16,6 +17,8 @@ const SCENARIO_MS = 30000;
 const state = new SignalState();
 const pet = new Pet3D($('petCanvas'));
 let source = null;
+let lastSay = '';
+let lineHold = 0;  // 在這個時間之前，對白不會被一般狀態覆蓋
 let phase = 'baseline';
 let scenarioRun = null; // {key, start}
 const scenarioResults = {}; // key -> {bpm, gsrDelta}
@@ -30,6 +33,57 @@ function setStatus(kind, text) {
 function onFrame(f) { state.push(f); }
 
 state.on('beat', () => pet.beat());
+
+// ---------- 選擇夥伴與背景 ----------
+let petSpec = null;
+function choosePet(id, { keepBg = false } = {}) {
+  petSpec = CHARACTERS.find((c) => c.id === id) || { id, name: '自訂模型' };
+  pet.setCharacter(id);
+  localStorage.setItem('petId', id);
+  document.querySelectorAll('[data-pet]').forEach((b) => b.classList.toggle('active', b.dataset.pet === id));
+  $('petName').textContent = pet.character.name;
+  if (!keepBg && petSpec.defaultBg) chooseBg(petSpec.defaultBg);
+  lineHold = 0;
+}
+function chooseBg(id) {
+  pet.setBackground(id);
+  localStorage.setItem('bgId', id);
+  document.querySelectorAll('[data-bg]').forEach((b) => b.classList.toggle('active', b.dataset.bg === id));
+}
+function petButton(id, name, desc, swatch) {
+  const b = document.createElement('button');
+  b.className = 'pet-chip';
+  b.dataset.pet = id;
+  b.title = desc;
+  b.innerHTML = `<span class="thumb" style="background:linear-gradient(135deg, ${swatch[0]}, ${swatch[1]})"></span><span class="nm">${name}</span><small>${desc}</small>`;
+  b.addEventListener('click', () => choosePet(id));
+  $('petList').appendChild(b);
+}
+for (const c of CHARACTERS) petButton(c.id, c.name, c.desc, c.swatch);
+for (const bg of BACKGROUNDS) {
+  const b = document.createElement('button');
+  b.className = 'bg-chip';
+  b.dataset.bg = bg.id;
+  b.title = bg.name;
+  b.style.backgroundImage = bg.image ? `url(${bg.image})` : 'radial-gradient(circle at 30% 20%, #3a2a6e, #141a33)';
+  b.innerHTML = `<span>${bg.name}</span>`;
+  b.addEventListener('click', () => chooseBg(bg.id));
+  $('bgList').appendChild(b);
+}
+chooseBg(localStorage.getItem('bgId') || 'room');
+choosePet(localStorage.getItem('petId') || 'mochi', { keepBg: true });
+// 角色縮圖（用 3D 實際畫出來）
+setTimeout(() => {
+  const thumbs = Pet3D.renderThumbs(CHARACTERS.map((c) => c.id));
+  document.querySelectorAll('[data-pet] .thumb').forEach((el) => {
+    const url = thumbs[el.parentElement.dataset.pet];
+    if (url) { el.style.backgroundImage = `url(${url}), ${el.style.backgroundImage}`; el.classList.add('has-img'); }
+  });
+}, 300);
+pet.loadCustomModel().then((ok) => { if (ok) petButton('custom', '自訂模型', 'models/pet.glb', ['#ffd36e', '#ff8fc8']); });
+
+// 點角色：開心跳起來，說一句話
+pet.onPoke = () => holdLine(pick(pet.character.lines.poke), 3000);
 
 async function connect() {
   if (source) await source.stop();
@@ -113,6 +167,8 @@ function updateScenario() {
     const maxAbs = (a) => (a.length ? a.reduce((m, x) => (Math.abs(x) > Math.abs(m) ? x : m), 0) : null);
     scenarioResults[scenarioRun.key] = { bpm: mean(scenarioRun.bpm), gsrMean: mean(scenarioRun.gsr), gsrPeak: maxAbs(scenarioRun.gsr) };
     $('scenarioInfo').textContent = `「${sc.name}」完成！可以再試其他情境，或到「結果回顧」看看。`;
+    pet.celebrate();
+    holdLine(`「${sc.name}」完成！你好棒～`, 3000);
     $('scenarioPrompt').textContent = '';
     document.querySelectorAll('[data-scenario]').forEach((x) => x.classList.remove('active'));
     scenarioRun = null;
@@ -160,18 +216,27 @@ $('exportBtn').addEventListener('click', () => {
 });
 
 // ---------- 畫面更新 ----------
-let lastSay = '';
 function say(text) {
-  if (text !== lastSay) { $('petBubble').textContent = text; lastSay = text; }
+  if (performance.now() < lineHold) return;
+  if (text !== lastSay) { $('petText').textContent = text; lastSay = text; }
 }
+function holdLine(text, ms) {
+  lineHold = 0;
+  say(text);
+  lineHold = performance.now() + ms;
+}
+function pick(arr) { return arr[Math.floor(Math.random() * arr.length)]; }
+// 同一種狀態每 6 秒換一句話
+function rotate(arr) { return arr[Math.floor(performance.now() / 6000) % arr.length]; }
 
 function petLine() {
+  const L = pet.character.lines;
   if (!source) return '按右上角「連線」開始。';
-  if (!state.fingerOn()) return '把手指放上感測區，我們來建立你的基準吧！';
+  if (!state.fingerOn()) return rotate(L.sleep);
   if (state.collecting) return '正在認識你…保持放鬆 ✨';
   if (!state.baseline) return '共鳴連結成功！按「開始建立基準」吧。';
   if (scenarioRun) return SCENARIOS[scenarioRun.key].name + '中…我在感受你的身體訊號';
-  return ['你的訊號很平穩，我也跟著放鬆了～', '我感覺到你的訊號在變化！', '哇！訊號變化好明顯，貝殼都打開了！'][state.level()];
+  return rotate([L.calm, L.alert, L.comfort][state.level()]);
 }
 
 let lastUi = 0;
@@ -184,11 +249,13 @@ function tick() {
     $('baselineBtn').textContent = '重新建立基準';
     document.querySelector('[data-phase=baseline]').classList.add('done');
     setTimeout(() => setPhase('perception'), 800);
+    pet.celebrate();
+    holdLine('基準建立好了！我記住你了 ✨', 3000);
   }
   $('baselineBar').style.width = `${state.baselineProgress() * 100}%`;
   updateScenario();
 
-  pet.setState({ intensity: state.intensity(), bpm: state.bpm, active: state.fingerOn() });
+  pet.setState({ intensity: state.intensity(), bpm: state.bpm, active: state.fingerOn(), level: state.level(), scenario: scenarioRun?.key });
 
   drawPpg($('ppgChart'), state.ppg, state.ppg.length ? state.ppg[state.ppg.length - 1].t : now);
   drawGsr($('gsrChart'), state.gsr, state.gsr.length ? state.gsr[state.gsr.length - 1].t : now,
