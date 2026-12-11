@@ -217,13 +217,15 @@ export class PetStage {
   }
   toggle(id) { if (this.isWorn(id)) { this.remove(id); return []; } return this.wear(id); }
   clearAccessories() { for (const id of this.wornIds()) this.detach(id); this.outfit = []; this.changed([]); }
-  // 套用套裝：套裝的單品優先，只換下衝突的，其餘保留
+  // 套用套裝：整套換上，先脫掉目前所有配件（不跟其他套裝疊穿）；之後可以再到單品區自己加減
   applySet(setId) {
     const set = setById(setId);
     if (!set) return [];
-    const removed = [];
-    for (const id of set.items) for (const r of this.wear(id, { silent: true })) if (!set.items.includes(r.id)) removed.push(r);
-    this.changed(removed);
+    const removed = this.wornIds().filter((id) => !set.items.includes(id)).map((id) => itemById(id));
+    for (const id of this.wornIds()) this.detach(id);
+    this.outfit = [];
+    for (const id of set.items) this.wear(id, { silent: true });
+    this.changed([]);
     return removed;
   }
   // 完整穿戴的套裝；搭配剛好等於某一套時回傳那一套，否則是自訂搭配

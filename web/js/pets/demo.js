@@ -216,7 +216,7 @@ function renderSets() {
     b.dataset.set = set.id;
     b.title = `套用「${set.name}」：${set.items.map((id) => itemById(id).name).join('、')}`;
     b.innerHTML = `<span class="sthumb"></span><span class="txt"><b>${set.name}</b><small>${set.items.length} 件 · 推薦：${petName(set.pet)}${set.pet === cur ? ' ★' : ''}</small><em class="full">✓ 完整穿戴</em></span>`;
-    b.onclick = () => { const removed = stage.applySet(set.id); toastRemoved(removed); };
+    b.onclick = () => { const removed = stage.applySet(set.id); if (removed.length) toast(`已換成「${set.name}」`); };
     grid.appendChild(b);
   }
   paintThumbs();
