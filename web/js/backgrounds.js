@@ -4,8 +4,8 @@ export const BACKGROUNDS = [
   { id: 'room', name: '午後暖光小屋', image: 'bg/room.jpg', light: { sky: '#fff1e0', ground: '#d9a77c', hemi: 1.6, key: '#fff4e6', keyI: 1.5 } },
   { id: 'forest', name: '薄荷晨光森林', image: 'bg/forest.jpg', light: { sky: '#f4fff2', ground: '#a8cf72', hemi: 1.6, key: '#fffbe8', keyI: 1.5 } },
   { id: 'night', name: '夢幻星夜', image: 'bg/night.jpg', light: { sky: '#e4dcff', ground: '#8a78c0', hemi: 1.5, key: '#fff2dc', keyI: 1.4 } },
-  { id: 'magic', name: '魔法星空', image: null, light: { sky: '#e0d8ff', ground: '#6a5a9a', hemi: 1.5, key: '#ffffff', keyI: 1.5 } },
-  // 八款角色專屬背景
+  { id: 'magic', pet: 'beibei', name: '魔法星空', image: null, light: { sky: '#e0d8ff', ground: '#6a5a9a', hemi: 1.5, key: '#ffffff', keyI: 1.5 } },
+  // 八款新角色專屬背景（魔法星空是貝貝的推薦背景）
   { id: 'moon_sea', pet: 'rabbit', name: '月光雲海', image: 'bg/moon_sea.jpg', light: { sky: '#ebe3ff', ground: '#a491d4', hemi: 1.55, key: '#fff3e2', keyI: 1.4 } },
   { id: 'bubble_pool', pet: 'axolotl', name: '淺海泡泡池', image: 'bg/bubble_pool.jpg', light: { sky: '#e8fbff', ground: '#8fd3d6', hemi: 1.6, key: '#ffffff', keyI: 1.5 } },
   { id: 'crystal_valley', pet: 'dragon', name: '水晶山谷', image: 'bg/crystal_valley.jpg', light: { sky: '#f4edff', ground: '#b9a6e6', hemi: 1.6, key: '#fff6ea', keyI: 1.5 } },

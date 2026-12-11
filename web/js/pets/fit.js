@@ -1,0 +1,181 @@
+// 角色適配資料：每隻角色的掛載位置（相對於臉所在那層的表面球心 C），
+// 以及需要掛在會動部位上的配件（角、觸角、翅膀、腳、尾巴、螺殼…）該放在哪裡。
+// 配件的 build(a) 會讀 a.fit；沒有對應部位的角色，配件會改用替代的掛法（頭箍、側掛支架、下方懸掛…）。
+//
+// 高度 y 都是相對於表面球心 C 的位置（單位與角色相同，身高約 1）。
+
+import * as THREE from 'three';
+
+const PI = Math.PI;
+
+// 一側一個的成對部位。pos/rot 是在該部位區域座標裡的位置與旋轉；sx 會自動帶入（左 -1、右 +1）
+const pair = (L, R, fn) => [fn(-1, L), fn(1, R)];
+
+export const FIT = {
+  beibei: {
+    helmet: { back: true, rho: 0.6, dy: 0.06 }, // 耳朵短，整個包在泡泡裡
+    crown: { y: 0.2, tilt: -0.05 },
+    neck: { y: -0.19 },
+    waist: { y: -0.26 },
+    side: { y: -0.12 },
+    alias: { brow: 'crown' }, // 額頭有寶石
+    // 圓錐耳朵：角套、線軸套在耳朵根部
+    pairTop: pair('ear_L', 'ear_R', (sx, part) => ({ part, pos: [0, 0.02, 0], rot: [0, 0, 0], scale: 0.85 })),
+    clips: pair('ear_L', 'ear_R', (sx, part) => ({ part, pos: [0.07 * sx, 0.1, 0], rot: [0, 0, 0.4 * sx], scale: 0.6 })),
+    above: { y: 0.3, z: -0.2 },
+  },
+  rabbit: {
+    helmet: { rho: 0.6, dy: 0.04, open: 0.5, ports: [{ part: 'ear_L', r: 0.08 }, { part: 'ear_R', r: 0.08 }] },
+    crown: { y: 0.27, tilt: -0.04 },
+    brow: { y: 0.3 },
+    neck: { y: -0.19, tilt: 0.02 },
+    waist: { y: -0.27 },
+    back: { y: 0.02 },
+    side: { y: -0.16 },
+    alias: { brow: 'crown' }, // 額頭有月眠兔的水晶，額飾改戴在頭頂那一圈
+    // 耳朵：量尺夾夾在耳朵下半段
+    clips: pair('ear_L', 'ear_R', (sx, part) => ({ part, pos: [0.376 * sx, -0.318, 0], rot: [0, 0, 0.78 * sx], scale: 0.9 })),
+    feet: pair('paw_L', 'paw_R', (sx, part) => ({ part, pos: [0, -0.03, 0.01], rot: [0, 0, 0], scale: 0.85 })),
+    clamp: { part: 'moon', pos: [0.476, -0.205, 0], rot: [0, 0, Math.atan2(-0.205, 0.476)] },
+    above: { y: 0.24, z: -0.2 },
+  },
+  axolotl: {
+    helmet: { rho: 0.62, dy: 0.03, open: 0.48, ports: [{ part: 'gill_L1', r: 0.075 }, { part: 'gill_L2', r: 0.075 }, { part: 'gill_L3', r: 0.075 }, { part: 'gill_R1', r: 0.075 }, { part: 'gill_R2', r: 0.075 }, { part: 'gill_R3', r: 0.075 }] },
+    crown: { y: 0.3 },
+    neck: { y: -0.33, tilt: 0.02 },
+    waist: { y: -0.17 },
+    back: { y: 0.0 },
+    side: { y: -0.18 },
+    // 鰓：量尺夾夾在中間那對鰓；螺旋吸管夾夾在右上方的鰓
+    clips: pair('gill_L2', 'gill_R2', (sx, part) => ({ part, pos: [0.21 * sx, 0, 0], rot: [0, 0, sx > 0 ? 0 : PI], scale: 0.85 })),
+    straw: { part: 'gill_R1', pos: [0.17, 0, 0], rot: [0, 0, -0.55] },
+    feet: pair('leg_FL', 'leg_FR', (sx, part) => ({ part, pos: [0, -0.02, 0], scale: 0.95, comp: true })),
+    tail: { mount: 'tail', axis: 'z', scale: 1.15 },
+    above: { y: 0.24, z: -0.25 },
+  },
+  dragon: {
+    helmet: { ports: [{ part: 'horn_L', r: 0.07 }, { part: 'horn_R', r: 0.07 }, { part: 'wing_L', r: 0.1, oval: 1.6 }, { part: 'wing_R', r: 0.1, oval: 1.6 }] },
+    crown: { y: 0.41 },
+    neck: { y: -0.1, tilt: -0.07, lift: 0.03 },
+    waist: { y: -0.27 },
+    back: { y: -0.1 },
+    side: { y: -0.2, phiFront: 1.05, phiBack: 1.8 },
+    wings: true,
+    // 兩根短角：角套套在角的根部，角尖從爆米花裡冒出來
+    pairTop: pair('horn_L', 'horn_R', (sx, part) => ({ part, pos: [0, -0.06, 0], rot: [0, 0, 0], scale: 1 })),
+    clips: pair('wing_L', 'wing_R', (sx, part) => ({ part, child: 0, pos: [0.4, -0.04, 0.0], rot: [0, 0, 0], scale: 0.62 })),
+    feet: pair('foot_L', 'foot_R', (sx, part) => ({ part, pos: [0, -0.01, 0], scale: 1 })),
+    tail: { mount: 'tail', axis: 'z', scale: 1.1 },
+    above: { y: 0.05, z: -0.34, back: true },
+  },
+  jelly: {
+    helmet: { rho: 0.7, dy: 0.05, open: 0.35 },
+    crown: { y: 0.46 },
+    neck: { y: 0.07, tilt: 0.035, lift: 0.025 },
+    waist: { y: 0.07, tilt: 0.035 },
+    back: { y: 0.2 },
+    side: { y: 0.1 },
+    alias: { waist: 'neck' }, // 傘緣上只有一圈的位置
+    below: { y: -0.15 },
+    clips: pair('tentacle_1', 'tentacle_5', (sx, part) => ({ part, pos: [0, -0.33, 0], rot: [0, 0, PI / 2], scale: 0.8 })),
+    feet: pair('tentacle_2', 'tentacle_4', (sx, part) => ({ part, pos: [0, -0.56, 0], scale: 0.8 })),
+    mic: { part: 'tentacle_5', pos: [0, -0.24, 0] },
+    above: { y: 0.3, z: -0.25 },
+  },
+  sprout: {
+    helmet: { rho: 0.82, dy: 0.12, open: 0.45, ports: [{ part: 'leaf_L', r: 0.09 }, { part: 'leaf_R', r: 0.09 }] },
+    crown: { y: 0.4 },
+    neck: { y: -0.045, lift: 0.022, pend: 0.62 },
+    waist: { y: -0.25 },
+    chest: { lift: 0.075 },
+    back: { y: 0.0 },
+    side: { y: -0.2, phiBack: 2.0 },
+    clips: pair('leaf_L', 'leaf_R', (sx, part) => ({ part, pos: [0, 0.46, 0], rot: [0, 0.65 * sx, PI / 2], scale: 0.85 })),
+    feet: pair('root_L', 'root_R', (sx, part) => ({ part, pos: [0, 0.03, 0], rot: [PI, 0, 0], scale: 0.85 })),
+    above: { y: 0.3, z: -0.28 },
+  },
+  moth: {
+    helmet: { ports: [{ part: 'antenna_L', r: 0.06 }, { part: 'antenna_R', r: 0.06 }, { part: 'wing_UL', r: 0.1, oval: 1.6 }, { part: 'wing_UR', r: 0.1, oval: 1.6 }, { part: 'wing_LL', r: 0.1, oval: 1.6 }, { part: 'wing_LR', r: 0.1, oval: 1.6 }] },
+    crown: { y: 0.3 },
+    neck: { y: -0.19, tilt: 0.03 },
+    waist: { y: -0.29 },
+    back: { y: -0.05 },
+    side: { y: -0.2 },
+    wings: true,
+    pairTop: pair('antenna_L', 'antenna_R', (sx, part) => ({ part, pos: [0.012 * sx, 0.1, 0], rot: [0, 0, -0.12 * sx], scale: 0.75 })),
+    clips: pair('wing_LL', 'wing_LR', (sx, part) => ({ part, child: 0, pos: [0.43, 0, 0], rot: [0, 0, 0], scale: 0.85 })),
+    above: { y: 0.3, z: -0.22 },
+  },
+  ray: {
+    helmet: { ports: [{ part: 'fin_L', r: 0.11, oval: 1.6 }, { part: 'fin_R', r: 0.11, oval: 1.6 }] },
+    crown: { y: 0.3, lift: 0.03 },
+    brow: { y: 0.3 },
+    neck: { y: -0.1 },
+    waist: { y: -0.2 },
+    back: { y: 0.04 },
+    side: { y: -0.05, phi: 0.95 },
+    wings: true,
+    clips: pair('fin_L', 'fin_R', (sx, part) => ({ part, child: 0, pos: [0.56, 0.0, 0], rot: [0, 0, 0], scale: 0.8 })),
+    tail: { mount: 'tail', axis: 'y', scale: 0.8 },
+    above: { y: 0.1, z: -0.2, back: true },
+  },
+  snail: {
+    helmet: { back: true, ports: [{ part: 'antenna_L', r: 0.06 }, { part: 'antenna_R', r: 0.06 }] },
+    crown: { y: 0.2 },
+    neck: { y: -0.16 },
+    waist: { y: -0.22 },
+    back: { y: 0.0 },
+    side: { y: -0.2 },
+    pairTop: pair('antenna_L', 'antenna_R', (sx, part) => ({ part, pos: [0.02 * sx, 0.1, 0], rot: [0, 0, -0.2 * sx], scale: 0.8 })),
+    // 螺殼：殼底兩側的量尺夾、殼頂的遮棚與星盤、殼後面的烤箱門
+    clips: pair('shell', 'shell', (sx, part) => ({ part, pos: [0.3 * sx, -0.33, 0.25], rot: [0.6, 0, 0], scale: 0.8 })),
+    feet: pair('foot', 'foot', (sx, part) => ({ part, pos: [0.15 * sx, -0.06, 0.5], scale: 0.9, comp: true })),
+    shellTop: { part: 'shell', pos: [0, 0.49, 0] },
+    shellBack: { part: 'shell', pos: [0, -0.02, -0.5], rot: [0, PI, 0] },
+    shellSide: { part: 'shell', pos: [0.4, -0.14, 0.12] },
+  },
+};
+
+// 沒寫在 FIT 裡的值，依五官位置推算
+export function fitFor(a) {
+  const R = a.R;
+  const faceBottom = Math.min(a.eyeY - a.eyeR * 1.9, (a.blushY ?? a.eyeY - 0.1) - (a.blushR ?? 0.06) * 1.1);
+  const F = FIT[a.pet] || {};
+  const d = {
+    crown: { y: 0.74 * R.y, tilt: -0.03, lift: 0.022 },
+    brow: { y: a.eyeY + a.eyeR * 2.4 },
+    neck: { y: faceBottom - 0.05, tilt: 0.02, lift: 0.018, pend: 0 },
+    waist: { y: faceBottom - 0.17, tilt: 0, lift: 0.025 },
+    chest: { lift: 0.022 },
+    back: { y: 0 },
+    side: { y: -0.3 * R.y, phi: 1.45, phiFront: 1.05, phiBack: 1.85 },
+    below: { y: -R.y },
+    above: { y: 0.6 * R.y, z: -0.3 * R.z },
+    alias: {},
+  };
+  const out = { ...d, ...F };
+  for (const k of Object.keys(d)) if (typeof d[k] === 'object' && F[k]) out[k] = { ...d[k], ...F[k] };
+  return out;
+}
+
+// 角色錨點＋適配資料（給配件 build 用）
+export function anchorFor(pet) {
+  const a = { ...pet.anchor };
+  a.fit = fitFor(a);
+  // 角色在「臉那一層」座標裡的最高點（遮棚、集雨傘要架在角、葉子、觸角的上面）
+  pet.root.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(pet.root, true);
+  const m = new THREE.Vector3();
+  pet.mounts.body.getWorldPosition(m);
+  a.top = box.max.y - m.y;
+  a.bottom = box.min.y - m.y;
+  return a;
+}
+
+// 縮圖用的中性錨點：一顆球，沒有任何部位，配件會用替代掛法呈現
+export function neutralAnchor(Surface) {
+  const C = new THREE.Vector3(0, 0, 0), R = new THREE.Vector3(0.4, 0.4, 0.38);
+  const a = { surf: new Surface(C, R), C, R, eyeX: 0.15, eyeY: 0.08, eyeR: 0.075, blushY: -0.03, blushR: 0.06, parts: null, mounts: null, pet: null, top: 0.4, bottom: -0.4 };
+  a.fit = fitFor(a);
+  return a;
+}

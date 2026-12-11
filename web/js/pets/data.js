@@ -1,4 +1,4 @@
-// 八款魔法生物的資料表：新增或調整角色時只要改這裡。
+// 九款魔法生物的資料表（貝貝＋八款新角色）：新增或調整角色時只要改這裡。
 // cls：角色模型類別；scene：預設背景；floating：浮空角色（下方顯示淡青色光環）
 // lines：對話框文字（calm 平靜 / alert 訊號有變化 / happy 開心 / comfort 緊張待安撫 / sleep 沒放手指 / poke 點擊）
 
@@ -10,8 +10,22 @@ import { SproutSpirit } from './species/sprout.js';
 import { DreamMoth } from './species/moth.js';
 import { GlowRay } from './species/ray.js';
 import { CrystalSnail } from './species/snail.js';
+import { ShellSpirit } from './species/shell.js';
 
 export const PETS = [
+  {
+    id: 'beibei', no: '00', name: '貝貝', cls: ShellSpirit, scene: 'star_water', floating: false, hover: 0, reactDur: 1.3,
+    desc: '貝殼裡的小精靈',
+    color: '#ffd9ec',
+    lines: {
+      calm: ['你的訊號很平穩，我也跟著放鬆了～', '貝殼慢慢開、慢慢闔，跟你一起呼吸', '珍珠在旁邊陪我們'],
+      happy: ['好開心！貝殼都打開了！', '耳朵翹起來啦～', '嘿嘿，今天也很棒'],
+      comfort: ['我先躲進貝殼一下下，你也慢慢吸氣', '沒關係，我在這裡陪你', '吸氣…吐氣…貝殼慢慢打開'],
+      alert: ['我感覺到你的訊號在變化！', '寶石亮了一下，發生什麼事？', '我們一起看看'],
+      sleep: ['把手指放上感測區，我們來建立你的基準吧！'],
+      poke: ['貝殼被敲了一下！', '嗨～', '嘿嘿，好癢'],
+    },
+  },
   {
     id: 'rabbit', no: '01', name: '月眠兔', cls: MoonRabbit, scene: 'moon_sea', floating: true, hover: 0.12, reactDur: 1.4,
     desc: '坐在月牙上的淡紫兔',
