@@ -12,18 +12,33 @@
 <body>
   <main class="app" id="app">
     <section class="stage" id="stage">
-      <!-- 左上：選擇夥伴＋配飾轉盤；右上：背景。點按鈕展開直排清單 -->
+      <!-- 左上：選擇夥伴＋配件（套裝區／單品背包）；右上：背景。點按鈕展開 -->
       <div class="dock dock-left" id="petDock">
         <div class="dock-row">
           <button class="dock-btn" id="petToggle" aria-expanded="false"><span class="thumb" id="petCur"></span><span class="lbl">選擇夥伴<small id="petCurName"></small></span></button>
-          <!-- 配飾轉盤：按 ▲▼、滑鼠滾輪或手指上下滑動，停下來就會戴上中間那一款；再點一下中間那款可以拿下 -->
-          <div class="wheel" id="accWheel" aria-label="配飾">
-            <button class="wheel-arrow" id="accUp" aria-label="上一個配飾">▲</button>
-            <div class="wheel-view" id="accList" title="轉到想要的配件就會戴上；再點一下中間那款可以拿下"></div>
-            <button class="wheel-arrow" id="accDown" aria-label="下一個配飾">▼</button>
-          </div>
+          <button class="dock-btn" id="accToggle" aria-expanded="false" aria-controls="bag"><span class="thumb acc" id="accCur"></span><span class="lbl">配件<small id="accCurName">未穿戴配件</small></span></button>
         </div>
         <div class="dock-list" id="petList"></div>
+        <div class="bag" id="bag" aria-label="配件">
+          <div class="bag-head">
+            <div class="tabs" role="tablist">
+              <button role="tab" data-tab="sets" class="on" aria-selected="true">套裝</button>
+              <button role="tab" data-tab="items" aria-selected="false">單品</button>
+            </div>
+            <button class="bag-close" id="bagClose" title="收合配件面板">收合 ▴</button>
+          </div>
+          <div class="bag-body">
+            <section class="pane on" id="setPane" data-pane="sets">
+              <p class="pane-note">套裝是推薦搭配，每隻角色都能穿；穿上後也能再換掉其中幾件。</p>
+              <div class="set-grid" id="setGrid"></div>
+            </section>
+            <section class="pane" id="itemPane" data-pane="items">
+              <div class="cat-bar" id="catBar"></div>
+              <div class="item-grid" id="itemGrid"></div>
+            </section>
+          </div>
+          <div class="bag-foot"><span id="outfitStatus">未穿戴配件</span><button id="bagClear">清空配件</button></div>
+        </div>
       </div>
       <div class="dock dock-right" id="bgDock">
         <button class="dock-btn" id="bgToggle" aria-expanded="false"><span class="lbl">背景<small id="bgCurName"></small></span><span class="thumb bg" id="bgCur"></span></button>
@@ -51,6 +66,8 @@
         <button data-state="comfort">安撫</button>
       </div>
 
+      <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
       <button class="present" id="presentBtn" title="隱藏面板（再按一次或按 Esc 回來）">展示模式</button>
     </section>
 
@@ -61,10 +78,10 @@
       <h2>配件</h2>
       <p class="note" id="accNow">目前沒有配件</p>
       <div class="row">
-        <button id="setBtn">套用專屬套裝</button>
-        <button id="clearAccBtn">移除全部配件</button>
+        <button id="openBagBtn">打開配件面板</button>
+        <button id="clearAccBtn">清空配件</button>
       </div>
-      <p class="note">左上角的配飾轉盤：轉到想要的配件就會戴上，再點一下中間那款可以拿下。同一個位置只能戴一件，不同位置可以一起戴；每隻角色會各自記住自己的配件。</p>
+      <p class="note">左上角「配件」：套裝區一鍵穿上整套，單品區可以自由混搭（點一下穿上、再點一下拿下）。只有佔用同一個位置的配件會互相替換；換角色時會保留目前的搭配，並依新角色的身形重新調整。</p>
 
       <h2>角色選項</h2>
       <label class="row" id="moonRow"><input type="checkbox" id="moonToggle" checked /> 顯示月牙</label>

@@ -1,14 +1,15 @@
 // PetStage：魔法生物的 3D 舞台。
 // 負責：渲染器、燈光、相機自動取景、背景場景、浮空光環／接觸陰影、點擊互動、
-//      配件穿脫（同 slot 互斥）、縮圖、GLB 匯出，以及對外 API：
+//      配件穿脫（佔用位置重疊才互斥，換角色時整套重新適配）、縮圖、GLB 匯出，以及對外 API：
 //      setPetState(state) / setHeartRate(bpm) / triggerHeartbeat() / setArousalLevel(value)
 
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { PETS, petById } from './data.js';
-import { ACCESSORIES, accessoriesFor, accById, petSet } from './accessories.js';
+import { ITEMS, SETS, CATEGORIES, itemById, setById, zonesFor } from './accessories.js';
+import { anchorFor, neutralAnchor } from './fit.js';
 import { SCENES, buildScene } from './scenes.js';
-import { STATES, damp, starGeometry, lowBall } from './core.js';
+import { STATES, damp, starGeometry, lowBall, Surface } from './core.js';
 
 const sceneById = (id) => SCENES.find((s) => s.id === id);
 const VIEWS = { front: 0, three_quarter: 0.5 };
@@ -38,10 +39,14 @@ export class PetStage {
     this.insets = { top: 0.14, bottom: 0.16, ...(opts.insets || {}) };
     this.listeners = {};
     this.clock = new THREE.Clock();
-    this.worn = new Map(); // slot -> { def, obj }
-    // 每隻角色各自記住穿戴的配件（切換角色不會沿用到別隻）
+    this.worn = new Map(); // id -> { def, obj, zones }（目前角色身上實際戴著的）
+    // 目前的搭配（換角色時保留，依新角色重新適配）；存在 localStorage，已移除的舊配件 id 會被略過
     this.storeKey = opts.storeKey || null;
-    try { this.memory = (this.storeKey && JSON.parse(localStorage.getItem(this.storeKey))) || {}; } catch { this.memory = {}; }
+    this.outfit = [];
+    try {
+      const saved = this.storeKey && JSON.parse(localStorage.getItem(this.storeKey));
+      if (Array.isArray(saved?.outfit)) this.outfit = saved.outfit.filter((id) => itemById(id));
+    } catch {}
     this.bpm = 0;
     this.nextBeat = Infinity;
     this.view = 'three_quarter';
@@ -142,9 +147,8 @@ export class PetStage {
     this.worn.clear();
     this.def = def;
     this.pet = new def.cls(def);
-    this.restoring = true;
-    for (const aid of this.memory[def.id] || []) this.wear(aid);
-    this.restoring = false;
+    this.anchor = this.pet.anchor ? anchorFor(this.pet) : null; // 在戴配件之前量好角色外形
+    this.dressUp();
     this.pet.setState(prev?.state || 'calm');
     this.pet.setArousal(prev?.arousalTarget ?? 0.3);
     this.holder.add(this.pet.root);
@@ -153,59 +157,91 @@ export class PetStage {
     if (!keepScene && !this.opts.transparent) this.setScene(def.scene);
     this.fit();
     this.emit('pet', def);
-    this.emit('accessories', this.wornIds());
+    this.emit('accessories', { ids: this.wornIds(), removed: [] });
     return def;
   }
 
   // ---------- 配件 ----------
-  wornIds() { return [...this.worn.values()].map((w) => w.def.id); }
-  isWorn(id) { return this.wornIds().includes(id); }
-  canWear(id) { const d = accById(id); return !!d && (!d.pet || d.pet === this.def.id); }
-  wear(id) {
-    const def = accById(id);
-    if (!def || !this.canWear(id)) return false;
-    if (this.worn.get(def.slot)?.def.id === id) return true;
-    const mount = this.pet.mounts[def.mount];
-    if (!mount) { console.warn('找不到掛載點', def.mount); return false; }
-    this.removeSlot(def.slot);
-    const obj = def.build(this.pet.anchor);
+  // 單品可以自由混搭；佔用位置（zones）重疊的才會互相替換
+  wornIds() { return [...this.worn.keys()]; }
+  isWorn(id) { return this.worn.has(id); }
+  zonesOf(def) { return this.anchor ? zonesFor(def, this.anchor) : []; }
+  conflictsOf(def) {
+    const z = this.zonesOf(def);
+    return [...this.worn.values()].filter((w) => w.def.id !== def.id && w.zones.some((k) => z.includes(k))).map((w) => w.def);
+  }
+  // 依目前的搭配重新穿上（換角色時）：新角色身上互相衝突的，先穿的優先，其餘暫時不顯示但保留在搭配裡
+  dressUp() {
+    for (const id of this.outfit) {
+      const def = itemById(id);
+      if (def && !this.conflictsOf(def).length) this.attach(def);
+    }
+  }
+  attach(def) {
+    const mount = this.pet.mounts.body;
+    if (!mount || !this.anchor) return false;
+    let obj;
+    try { obj = def.build(this.anchor); } catch (e) { console.warn('配件建立失敗', def.id, e); return false; }
     obj.name = `acc_${def.id}`;
     obj.traverse((o) => { if (o.isMesh) o.userData.pet = this.def.id; });
     mount.add(obj);
-    // 有些配件的一部分要掛在會動的部位上（例如泡泡頭罩套在鰓上的圓環）
-    for (const [parent, o] of obj.userData.extra || []) { o.userData.pet = this.def.id; parent.add(o); }
-    this.worn.set(def.slot, { def, obj });
-    this.changed();
+    // 有些配件的一部分要掛在會動的部位上（角、翅膀、尾巴…），跟著動畫一起動
+    for (const [parent, o] of obj.userData.extra || []) { o.traverse((m) => { if (m.isMesh) m.userData.pet = this.def.id; }); parent.add(o); }
+    this.worn.set(def.id, { def, obj, zones: this.zonesOf(def) });
     return true;
   }
-  removeSlot(slot) {
-    const w = this.worn.get(slot);
+  detach(id) {
+    const w = this.worn.get(id);
     if (!w) return;
-    w.obj.parent.remove(w.obj);
+    w.obj.parent?.remove(w.obj);
     w.obj.traverse((o) => o.geometry?.dispose());
-    for (const [parent, o] of w.obj.userData.extra || []) { parent.remove(o); o.geometry?.dispose(); }
-    this.worn.delete(slot);
+    for (const [parent, o] of w.obj.userData.extra || []) { parent.remove(o); o.traverse((m) => m.geometry?.dispose()); }
+    this.worn.delete(id);
+  }
+  // 戴上一件；回傳因位置衝突被換下的單品
+  wear(id, { silent = false } = {}) {
+    const def = itemById(id);
+    if (!def) return [];
+    if (this.isWorn(id)) return [];
+    const removed = this.conflictsOf(def);
+    for (const r of removed) { this.detach(r.id); this.outfit = this.outfit.filter((x) => x !== r.id); }
+    if (!this.attach(def)) return [];
+    this.outfit = [...this.outfit.filter((x) => x !== id), id];
+    if (!silent) this.changed(removed);
+    return removed;
   }
   remove(id) {
-    const def = accById(id);
-    if (def && this.worn.get(def.slot)?.def.id === id) { this.removeSlot(def.slot); this.changed(); }
+    this.outfit = this.outfit.filter((x) => x !== id);
+    if (this.isWorn(id)) this.detach(id);
+    this.changed([]);
   }
-  toggle(id) { return this.isWorn(id) ? (this.remove(id), false) : this.wear(id); }
-  clearAccessories() { for (const slot of [...this.worn.keys()]) this.removeSlot(slot); this.changed(); }
-  // 專屬套裝：一次戴上 3 款；只替換同位置（衝突）的配件，其他位置保留
-  setIds() { return petSet(this.def.id).map((a) => a.id); }
-  wearSet() { for (const id of this.setIds()) this.wear(id); }
-  isSetWorn() { const ids = this.setIds(); return ids.length > 0 && ids.every((id) => this.isWorn(id)); }
-  changed() {
-    if (this.restoring) return;
-    this.memory[this.def.id] = this.wornIds();
-    // 戴上比較大的配件（例如泡泡頭罩）時，若超出目前取景範圍就重新取景，避免被裁切
+  toggle(id) { if (this.isWorn(id)) { this.remove(id); return []; } return this.wear(id); }
+  clearAccessories() { for (const id of this.wornIds()) this.detach(id); this.outfit = []; this.changed([]); }
+  // 套用套裝：套裝的單品優先，只換下衝突的，其餘保留
+  applySet(setId) {
+    const set = setById(setId);
+    if (!set) return [];
+    const removed = [];
+    for (const id of set.items) for (const r of this.wear(id, { silent: true })) if (!set.items.includes(r.id)) removed.push(r);
+    this.changed(removed);
+    return removed;
+  }
+  // 完整穿戴的套裝；搭配剛好等於某一套時回傳那一套，否則是自訂搭配
+  completeSets() { return SETS.filter((s) => s.items.every((id) => this.isWorn(id))); }
+  outfitStatus() {
+    const ids = this.wornIds();
+    if (!ids.length) return { kind: 'none', name: '未穿戴配件', ids };
+    const exact = SETS.find((s) => s.items.length === ids.length && s.items.every((id) => this.isWorn(id)));
+    return exact ? { kind: 'set', set: exact, name: exact.name, ids } : { kind: 'custom', name: '自訂搭配', ids };
+  }
+  changed(removed = []) {
+    // 戴上比較大的配件（例如集雨傘、泡泡頭罩）時，若超出目前取景範圍就重新取景，避免被裁切
     if (this.box && !this.rotateMode) {
       const box = this.measure();
       if (!this.box.containsBox(box)) this.fit();
     }
-    if (this.storeKey) try { localStorage.setItem(this.storeKey, JSON.stringify(this.memory)); } catch {}
-    this.emit('accessories', this.wornIds());
+    if (this.storeKey) try { localStorage.setItem(this.storeKey, JSON.stringify({ outfit: this.outfit })); } catch {}
+    this.emit('accessories', { ids: this.wornIds(), removed });
   }
 
   // ---------- 背景 ----------
@@ -426,33 +462,46 @@ export class PetStage {
     done();
     return out;
   }
-  // 某隻角色可用配件的縮圖（配件依角色的身形建立）；'__set' 是戴著專屬套裝的角色
-  static renderAccessoryThumbs(petId, size = 84) {
-    const def = petById(petId);
+  // 單品縮圖：在一顆中性的球形身體上建立（不含部位，會用替代掛法），只拍配件本身
+  static renderItemThumbs(size = 84) {
     const { r, scene, cam, done } = offscreen(size);
+    const a = neutralAnchor(Surface);
     const out = {};
-    const pet = new def.cls(def);
-    for (const acc of accessoriesFor(def.id)) {
-      const obj = acc.build({ ...pet.anchor, parts: null });
+    for (const it of ITEMS) {
+      let obj;
+      try { obj = it.build(a); } catch (e) { console.warn(it.id, e); continue; }
       scene.add(obj);
       frame(cam, obj, 0.5);
       r.render(scene, cam);
-      out[acc.id] = r.domElement.toDataURL('image/png');
+      out[it.id] = r.domElement.toDataURL('image/png');
       scene.remove(obj);
       obj.traverse((o) => o.geometry?.dispose());
     }
-    for (const acc of petSet(def.id)) {
-      const obj = acc.build(pet.anchor);
-      pet.mounts[acc.mount].add(obj);
-      for (const [parent, o] of obj.userData.extra || []) parent.add(o);
+    done();
+    return out;
+  }
+  // 套裝縮圖：推薦角色穿著整套
+  static renderSetThumbs(size = 96) {
+    const { r, scene, cam, done } = offscreen(size);
+    const out = {};
+    for (const set of SETS) {
+      const def = petById(set.pet);
+      const pet = new def.cls(def);
+      const a = anchorFor(pet);
+      for (const id of set.items) {
+        const obj = itemById(id).build(a);
+        pet.mounts.body.add(obj);
+        for (const [parent, o] of obj.userData.extra || []) parent.add(o);
+      }
+      pet.update(0.016, 0.5);
+      scene.add(pet.root);
+      frame(cam, pet.root, 0.45);
+      r.render(scene, cam);
+      out[set.id] = r.domElement.toDataURL('image/png');
+      scene.remove(pet.root);
+      pet.root.traverse((o) => o.geometry?.dispose());
+      pet.dispose();
     }
-    pet.update(0.016, 0.5);
-    scene.add(pet.root);
-    frame(cam, pet.root, 0.45);
-    r.render(scene, cam);
-    out.__set = r.domElement.toDataURL('image/png');
-    scene.remove(pet.root);
-    pet.dispose();
     done();
     return out;
   }
@@ -483,4 +532,4 @@ function frame(cam, obj, az = 0.45) {
   cam.lookAt(sphere.center);
 }
 
-export { PETS, SCENES, ACCESSORIES, accessoriesFor, petSet, accById };
+export { PETS, SCENES, ITEMS, SETS, CATEGORIES, itemById, setById };

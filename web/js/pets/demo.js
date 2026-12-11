@@ -1,5 +1,5 @@
 // 角色展示頁（pets.html）的介面邏輯
-import { PetStage, PETS, accessoriesFor, accById } from './stage.js';
+import { PetStage, PETS, ITEMS, SETS, CATEGORIES, itemById } from './stage.js';
 import { BACKGROUNDS } from '../backgrounds.js';
 
 const $ = (id) => document.getElementById(id);
@@ -8,7 +8,7 @@ const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
 
 const narrow = () => matchMedia('(max-width: 820px)').matches;
 const INSETS = () => (narrow() ? { top: 0.34, bottom: 0.25 } : { top: 0.27, bottom: 0.22 });
-const stage = new PetStage($('stage'), { transparent: true, insets: INSETS(), storeKey: 'magicPetAccessories' });
+const stage = new PetStage($('stage'), { transparent: true, insets: INSETS(), storeKey: 'magicPetOutfit' });
 matchMedia('(max-width: 820px)').addEventListener('change', () => { stage.insets = INSETS(); stage.fit(); });
 window.petStage = stage;
 // 對外 API（之後接真實感測器時直接呼叫這四個）
@@ -43,7 +43,7 @@ function choose(id) {
   for (const b of $('petList').children) b.classList.toggle('active', b.dataset.pet === id);
   $('petCurName').textContent = stage.def.name;
   $('petCur').style.backgroundImage = `url(${thumbs[id]})`;
-  buildWheel();
+  renderSets();
   markBgRecommend();
   $('moonRow').style.display = id === 'rabbit' ? '' : 'none';
   if (id === 'rabbit') stage.pet.parts.moon.visible = $('moonToggle').checked;
@@ -124,9 +124,11 @@ function closeDocks(except) {
     $(d).classList.remove('open');
     $(d).querySelector('.dock-btn').setAttribute('aria-expanded', 'false');
   }
+  if (except !== 'bag') setBag(false);
 }
 function toggleDock(id) {
   closeDocks(id);
+  setBag(false);
   const open = $(id).classList.toggle('open');
   $(id).querySelector('.dock-btn').setAttribute('aria-expanded', String(open));
 }
@@ -177,95 +179,119 @@ function markBgRecommend() {
   }
 }
 
-// ---------- 左上：配飾轉盤（停在哪一格就戴上；再點一下中間那格可以拿下） ----------
-const ITEM_H = 46;
-const accThumbs = {};
-let wheelItems = [], accItems = [], accIndex = 0, accTimer = 0, quietScroll = false;
-function buildWheel() {
-  const pet = stage.def;
-  accItems = [
-    { type: 'clear', name: '移除全部配件' },
-    { type: 'set', name: '專屬套裝' },
-    ...accessoriesFor(pet.id).map((a) => ({ type: 'acc', id: a.id, name: a.name, own: !!a.pet })),
-  ];
-  const list = $('accList');
-  list.innerHTML = '';
-  wheelItems = accItems.map((it, i) => {
-    const el = document.createElement('div');
-    el.className = 'wheel-item' + (it.type === 'set' ? ' set' : '');
-    el.dataset.i = i;
-    if (it.id) el.dataset.acc = it.id;
-    el.innerHTML = `<span class="acc-thumb${it.type === 'clear' ? ' none' : ''}"></span><span class="nm">${it.name}</span><span class="ck">✓</span>`;
-    el.title = it.type === 'acc' ? `${it.name}（再點一下可以戴上／拿下）` : it.name;
-    el.addEventListener('click', () => {
-      const centered = Math.round(list.scrollTop / ITEM_H) === i;
-      if (centered) applyAcc(i, true);
-      else scrollToAcc(i);
-    });
-    list.appendChild(el);
-    return el;
-  });
-  accIndex = 0;
-  quietScroll = true; // 換角色時把轉盤轉回最上面，不要觸發「移除全部」
-  list.scrollTo({ top: 0, behavior: 'auto' });
-  setTimeout(() => { quietScroll = false; }, 200);
-  drumEffect();
-  markWorn();
-  // 縮圖：依角色身形畫一次
-  const paint = () => wheelItems.forEach((el, i) => {
-    const it = accItems[i];
-    const url = it.type === 'set' ? accThumbs[pet.id].__set : accThumbs[pet.id][it.id];
-    if (url) el.querySelector('.acc-thumb').style.backgroundImage = `url(${url})`;
-  });
-  if (accThumbs[pet.id]) paint();
-  else setTimeout(() => { accThumbs[pet.id] ||= PetStage.renderAccessoryThumbs(pet.id); if (stage.def.id === pet.id) paint(); }, 30);
+// ---------- 左上：配件（套裝區＋單品背包） ----------
+const petName = (id) => PETS.find((p) => p.id === id)?.name || '';
+const setOf = (id) => SETS.find((s) => s.items.includes(id));
+let itemThumbs = null, setThumbs = null, curCat = 'all', curTab = 'sets';
+function setBag(open) {
+  $('petDock').classList.toggle('bag-open', open);
+  $('accToggle').setAttribute('aria-expanded', String(open));
+  if (open) ensureThumbs();
 }
-function scrollToAcc(i, smooth = true) {
-  i = Math.max(0, Math.min(accItems.length - 1, i));
-  $('accList').scrollTo({ top: i * ITEM_H, behavior: smooth ? 'smooth' : 'auto' });
-}
-// toggle=true：點中間那格（已戴的拿下、沒戴的戴上）；false：轉盤停下來（戴上）
-function applyAcc(i, toggle = false) {
-  const it = accItems[i];
-  if (!it) return;
-  accIndex = i;
-  if (it.type === 'clear') stage.clearAccessories();
-  else if (it.type === 'set') toggle && stage.isSetWorn() ? stage.setIds().forEach((id) => stage.remove(id)) : stage.wearSet();
-  else if (toggle) stage.toggle(it.id);
-  else stage.wear(it.id);
-  wheelItems.forEach((el, k) => el.classList.toggle('active', k === i));
-}
-function markWorn() {
-  wheelItems.forEach((el, k) => {
-    const it = accItems[k];
-    el.classList.toggle('worn', it.type === 'acc' ? stage.isWorn(it.id) : it.type === 'set' ? stage.isSetWorn() : false);
-  });
-  const names = stage.wornIds().map((id) => accById(id).name);
-  $('accNow').textContent = names.length ? `目前配件：${names.join('、')}` : '目前沒有配件';
-}
-stage.on('accessories', markWorn);
-function drumEffect() {
-  const top = $('accList').scrollTop;
-  wheelItems.forEach((el, k) => {
-    const d = k - top / ITEM_H;
-    el.style.transform = `perspective(240px) rotateX(${(-d * 32).toFixed(1)}deg) scale(${(1 - Math.min(1, Math.abs(d)) * 0.18).toFixed(3)})`;
-    el.style.opacity = String(Math.max(0.15, 1 - Math.abs(d) * 0.55));
-  });
-}
-$('accList').addEventListener('scroll', () => {
-  drumEffect();
-  clearTimeout(accTimer);
-  accTimer = setTimeout(() => {
-    const i = Math.round($('accList').scrollTop / ITEM_H);
-    if (quietScroll) { quietScroll = false; return; }
-    if (i !== accIndex || accItems[i]?.type === 'acc') applyAcc(i);
-  }, 140);
+$('accToggle').addEventListener('click', (e) => {
+  e.stopPropagation();
+  const open = !$('petDock').classList.contains('bag-open');
+  closeDocks('bag');
+  setBag(open);
 });
-$('accUp').addEventListener('click', () => scrollToAcc(Math.round($('accList').scrollTop / ITEM_H) - 1));
-$('accDown').addEventListener('click', () => scrollToAcc(Math.round($('accList').scrollTop / ITEM_H) + 1));
-$('setBtn').onclick = () => stage.wearSet();
+$('bagClose').onclick = () => setBag(false);
+$('openBagBtn').onclick = (e) => { e.stopPropagation(); closeDocks('bag'); setBag(true); };
+$('bag').addEventListener('click', (e) => e.stopPropagation());
+for (const b of document.querySelectorAll('.tabs [data-tab]')) b.onclick = () => showTab(b.dataset.tab);
+function showTab(tab) {
+  curTab = tab;
+  for (const b of document.querySelectorAll('.tabs [data-tab]')) { b.classList.toggle('on', b.dataset.tab === tab); b.setAttribute('aria-selected', String(b.dataset.tab === tab)); }
+  for (const p of document.querySelectorAll('.pane')) p.classList.toggle('on', p.dataset.pane === tab);
+}
+
+// 套裝卡片：目前角色推薦的排前面；每隻角色都能套用任何一套
+function renderSets() {
+  const grid = $('setGrid');
+  const cur = stage.def.id;
+  const list = [...SETS].sort((a, b) => (b.pet === cur) - (a.pet === cur));
+  grid.innerHTML = '';
+  for (const set of list) {
+    const b = document.createElement('button');
+    b.className = 'set-card';
+    b.dataset.set = set.id;
+    b.title = `套用「${set.name}」：${set.items.map((id) => itemById(id).name).join('、')}`;
+    b.innerHTML = `<span class="sthumb"></span><span class="txt"><b>${set.name}</b><small>${set.items.length} 件 · 推薦：${petName(set.pet)}${set.pet === cur ? ' ★' : ''}</small><em class="full">✓ 完整穿戴</em></span>`;
+    b.onclick = () => { const removed = stage.applySet(set.id); toastRemoved(removed); };
+    grid.appendChild(b);
+  }
+  paintThumbs();
+  markWorn();
+}
+// 分類（每件單品只屬於一個主要分類，「全部」不會重複）
+for (const c of CATEGORIES) {
+  const n = c.id === 'all' ? ITEMS.length : ITEMS.filter((it) => it.cat === c.id).length;
+  if (!n) continue;
+  const b = document.createElement('button');
+  b.className = 'cat' + (c.id === 'all' ? ' on' : '');
+  b.dataset.cat = c.id;
+  b.innerHTML = `${c.name}<small>${n}</small>`;
+  b.onclick = () => { curCat = c.id; for (const x of $('catBar').children) x.classList.toggle('on', x === b); filterItems(); };
+  $('catBar').appendChild(b);
+}
+for (const it of ITEMS) {
+  const b = document.createElement('button');
+  b.className = 'item-card';
+  b.dataset.item = it.id;
+  b.dataset.cat = it.cat;
+  const set = setOf(it.id);
+  b.title = `${it.name}${set ? `（${set.name}）` : ''}：點一下穿上，再點一下拿下`;
+  b.innerHTML = `<span class="ithumb"></span><span class="nm">${it.name}</span><span class="ck" aria-hidden="true">✓</span>`;
+  b.onclick = () => { const removed = stage.toggle(it.id); toastRemoved(removed); };
+  $('itemGrid').appendChild(b);
+}
+function filterItems() { for (const b of $('itemGrid').children) b.hidden = curCat !== 'all' && b.dataset.cat !== curCat; }
+$('bagClear').onclick = () => stage.clearAccessories();
 $('clearAccBtn').onclick = () => stage.clearAccessories();
+
+function ensureThumbs() {
+  if (itemThumbs) return;
+  itemThumbs = PetStage.renderItemThumbs(84);
+  setThumbs = PetStage.renderSetThumbs(96);
+  paintThumbs();
+  markWorn();
+}
+function paintThumbs() {
+  if (!itemThumbs) return;
+  for (const b of $('itemGrid').children) b.querySelector('.ithumb').style.backgroundImage = `url(${itemThumbs[b.dataset.item]})`;
+  for (const b of $('setGrid').children) b.querySelector('.sthumb').style.backgroundImage = `url(${setThumbs[b.dataset.set]})`;
+}
+
+let toastTimer = 0;
+function toast(msg) {
+  const t = $('toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove('show'), 2200);
+}
+function toastRemoved(removed) {
+  if (removed?.length) toast(`位置重疊，已換下：${removed.map((d) => d.name).join('、')}`);
+}
+
+function markWorn() {
+  const st = stage.outfitStatus();
+  const complete = new Set(stage.completeSets().map((s) => s.id));
+  for (const b of $('itemGrid').children) b.classList.toggle('worn', stage.isWorn(b.dataset.item));
+  for (const b of $('setGrid').children) b.classList.toggle('worn', complete.has(b.dataset.set));
+  const names = st.ids.map((id) => itemById(id).name);
+  const label = st.kind === 'none' ? '未穿戴配件' : st.kind === 'set' ? `${st.name}（完整穿戴）` : `自訂搭配 · ${names.length} 件`;
+  $('outfitStatus').textContent = label;
+  $('accCurName').textContent = st.kind === 'none' ? '未穿戴' : st.kind === 'set' ? st.name : '自訂搭配';
+  $('accNow').textContent = names.length ? `目前搭配（${st.name}）：${names.join('、')}` : '目前沒有配件';
+  const cur = $('accCur');
+  const url = st.kind === 'set' ? setThumbs?.[st.set.id] : st.ids.length ? itemThumbs?.[st.ids[st.ids.length - 1]] : null;
+  cur.style.backgroundImage = url ? `url(${url})` : '';
+  cur.classList.toggle('empty', !st.ids.length);
+}
+stage.on('accessories', () => markWorn());
 
 chooseBg(localStorage.getItem('magicBg') || 'plain');
 choose(localStorage.getItem('magicPet') || PETS[0].id);
 markView();
+// 縮圖在背景慢慢畫好（第一次打開面板時也會補畫）
+setTimeout(() => (window.requestIdleCallback ? requestIdleCallback(ensureThumbs, { timeout: 1500 }) : ensureThumbs()), 400);
