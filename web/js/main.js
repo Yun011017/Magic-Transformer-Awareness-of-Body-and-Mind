@@ -9,6 +9,7 @@ import {
   loadSettings, saveSettings, loadLastSync, saveLastSync,
 } from './screen_settings.js';
 import { ScreenPreview } from './screen_preview.js';
+import { mountOutfitPanel } from './pets/outfit_ui.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -49,15 +50,18 @@ function setThumb(el, id) {
   el.style.backgroundImage = thumbs[id] ? `url(${thumbs[id]}), ${grad}` : grad;
   el.classList.toggle('has-img', !!thumbs[id]);
 }
+let outfit = null; // 配件面板（下面建立）
 function closeDocks(except) {
   for (const d of ['petDock', 'bgDock']) {
     if (d === except) continue;
     $(d).classList.remove('open');
     $(d).querySelector('.dock-btn').setAttribute('aria-expanded', 'false');
   }
+  if (except !== 'bag') outfit?.setBag(false);
 }
 function toggleDock(id) {
   closeDocks(id);
+  outfit?.setBag(false);
   const open = $(id).classList.toggle('open');
   $(id).querySelector('.dock-btn').setAttribute('aria-expanded', String(open));
 }
@@ -71,6 +75,7 @@ function choosePet(id, { keepBg = false } = {}) {
   pet.setCharacter(id);
   localStorage.setItem('petId', id);
   document.querySelectorAll('[data-pet]').forEach((b) => b.classList.toggle('active', b.dataset.pet === id));
+  markBgRecommend();
   $('petName').textContent = pet.character.name;
   $('petCurName').textContent = pet.character.name;
   setThumb($('petCur'), id);
@@ -100,7 +105,7 @@ for (const bg of BACKGROUNDS) {
   b.className = 'bg-chip';
   b.dataset.bg = bg.id;
   b.style.backgroundImage = bgImage(bg);
-  b.innerHTML = `<span>${bg.name}</span>`;
+  b.innerHTML = `<em class="tag" hidden></em><span>${bg.name}</span>`;
   b.addEventListener('click', () => { chooseBg(bg.id); closeDocks(); });
   $('bgList').appendChild(b);
 }
@@ -112,7 +117,22 @@ setTimeout(() => {
   document.querySelectorAll('[data-pet] .thumb').forEach((el) => setThumb(el, el.closest('[data-pet]').dataset.pet));
   setThumb($('petCur'), petSpec.id);
 }, 300);
-// 配件之後依參考圖製作，完成後再把配飾滾輪加回「選擇夥伴」旁邊
+// 角色的推薦背景只是標記，不會自動切換
+function markBgRecommend() {
+  const cur = pet.character.id;
+  document.querySelectorAll('#bgList [data-bg]').forEach((b) => {
+    const bg = BACKGROUNDS.find((x) => x.id === b.dataset.bg);
+    const tag = b.querySelector('.tag');
+    tag.hidden = bg.pet !== cur;
+    tag.textContent = '★ 推薦';
+  });
+}
+markBgRecommend();
+// 配件：「選擇夥伴」旁的「配件」按鈕（套裝區＋單品背包，和 pets.html 共用同一份搭配）
+outfit = mountOutfitPanel(pet.stage, {
+  dock: $('petDock'), row: $('petDock').querySelector('.dock-row'), toastHost: $('petCanvas').parentElement,
+  closeOthers: () => closeDocks('bag'),
+});
 
 
 // 點角色：開心跳起來，說一句話
