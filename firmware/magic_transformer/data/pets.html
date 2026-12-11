@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>魔法生物寵物 · 角色展示</title>
   <link rel="stylesheet" href="pets.css" />
+  <link rel="stylesheet" href="outfit.css" />
   <script type="importmap">
     { "imports": { "three": "./vendor/three.module.min.js", "three/addons/": "./vendor/addons/" } }
   </script>
@@ -16,29 +17,8 @@
       <div class="dock dock-left" id="petDock">
         <div class="dock-row">
           <button class="dock-btn" id="petToggle" aria-expanded="false"><span class="thumb" id="petCur"></span><span class="lbl">選擇夥伴<small id="petCurName"></small></span></button>
-          <button class="dock-btn" id="accToggle" aria-expanded="false" aria-controls="bag"><span class="thumb acc" id="accCur"></span><span class="lbl">配件<small id="accCurName">未穿戴配件</small></span></button>
         </div>
         <div class="dock-list" id="petList"></div>
-        <div class="bag" id="bag" aria-label="配件">
-          <div class="bag-head">
-            <div class="tabs" role="tablist">
-              <button role="tab" data-tab="sets" class="on" aria-selected="true">套裝</button>
-              <button role="tab" data-tab="items" aria-selected="false">單品</button>
-            </div>
-            <button class="bag-close" id="bagClose" title="收合配件面板">收合 ▴</button>
-          </div>
-          <div class="bag-body">
-            <section class="pane on" id="setPane" data-pane="sets">
-              <p class="pane-note">套裝是推薦搭配，每隻角色都能穿；點新的套裝會整套換掉，之後也能到單品區再加減。</p>
-              <div class="set-grid" id="setGrid"></div>
-            </section>
-            <section class="pane" id="itemPane" data-pane="items">
-              <div class="cat-bar" id="catBar"></div>
-              <div class="item-grid" id="itemGrid"></div>
-            </section>
-          </div>
-          <div class="bag-foot"><span id="outfitStatus">未穿戴配件</span><button id="bagClear">清空配件</button></div>
-        </div>
       </div>
       <div class="dock dock-right" id="bgDock">
         <button class="dock-btn" id="bgToggle" aria-expanded="false"><span class="lbl">背景<small id="bgCurName"></small></span><span class="thumb bg" id="bgCur"></span></button>
@@ -65,8 +45,6 @@
         <button data-state="happy">開心</button>
         <button data-state="comfort">安撫</button>
       </div>
-
-      <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
       <button class="present" id="presentBtn" title="隱藏面板（再按一次或按 Esc 回來）">展示模式</button>
     </section>

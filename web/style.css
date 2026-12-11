@@ -195,6 +195,9 @@ input[type=text] { width: 9.5rem; }
 }
 .dock.open .dock-list { transform: none; opacity: 1; pointer-events: auto; }
 .dock { max-height: calc(100% - 6rem); }
+/* 收起來的清單不擋住旁邊的按鈕 */
+.dock { pointer-events: none; }
+.dock-btn { pointer-events: auto; }
 
 .pet-chip {
   display: flex; align-items: center; gap: .55rem; width: 150px; padding: .3rem; cursor: pointer;
@@ -209,6 +212,10 @@ input[type=text] { width: 9.5rem; }
 .bg-chip {
   width: 132px; height: 84px; border-radius: 12px; cursor: pointer; position: relative; overflow: hidden; flex: none;
   border: 2px solid transparent; background-size: cover; background-position: center; font: inherit; padding: 0;
+}
+.bg-chip .tag {
+  position: absolute; top: 4px; left: 4px; padding: .05rem .4rem; border-radius: 999px; font-style: normal;
+  font-size: .66rem; background: rgba(255, 255, 255, .9); color: #3a2a4e;
 }
 .bg-chip span {
   position: absolute; left: 0; right: 0; bottom: 0; padding: .15rem .3rem;
@@ -325,3 +332,12 @@ input[type=text] { width: 9.5rem; }
 .options input:focus-visible + span { outline: 2px solid var(--teal); }
 .swatch { display: inline-flex; border-radius: 6px; overflow: hidden; border: 1px solid rgba(255, 255, 255, .25); }
 .swatch i { width: 14px; height: 18px; }
+
+/* 手機：選擇夥伴、配件、背景三個按鈕排得下 */
+@media (max-width: 640px) {
+  .dock-btn .lbl small { display: none; }
+  .dock-btn .thumb { width: 36px; height: 36px; border-radius: 10px; }
+  .dock-btn .thumb.bg { width: 40px; height: 32px; }
+  .dock-right .dock-btn .lbl { display: none; }
+  .dock-left .bag { top: 52px; width: calc(100vw - 72px); }
+}

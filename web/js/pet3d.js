@@ -11,7 +11,8 @@ import { BACKGROUNDS } from './backgrounds.js';
 export class Pet3D {
   constructor(container) {
     this.container = container;
-    this.stage = new PetStage(container, { transparent: true, insets: { top: 0.27, bottom: 0.16 } });
+    // 搭配存在 magicPetOutfit，和 pets.html 共用
+    this.stage = new PetStage(container, { transparent: true, insets: { top: 0.27, bottom: 0.16 }, storeKey: 'magicPetOutfit' });
     this.happyUntil = 0;
     this.onPoke = null;
     window.petAPI = {

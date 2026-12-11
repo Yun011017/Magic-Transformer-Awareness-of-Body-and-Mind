@@ -1,5 +1,6 @@
 // 角色展示頁（pets.html）的介面邏輯
-import { PetStage, PETS, ITEMS, SETS, CATEGORIES, itemById } from './stage.js';
+import { PetStage, PETS } from './stage.js';
+import { mountOutfitPanel } from './outfit_ui.js';
 import { BACKGROUNDS } from '../backgrounds.js';
 
 const $ = (id) => document.getElementById(id);
@@ -43,7 +44,6 @@ function choose(id) {
   for (const b of $('petList').children) b.classList.toggle('active', b.dataset.pet === id);
   $('petCurName').textContent = stage.def.name;
   $('petCur').style.backgroundImage = `url(${thumbs[id]})`;
-  renderSets();
   markBgRecommend();
   $('moonRow').style.display = id === 'rabbit' ? '' : 'none';
   if (id === 'rabbit') stage.pet.parts.moon.visible = $('moonToggle').checked;
@@ -179,119 +179,16 @@ function markBgRecommend() {
   }
 }
 
-// ---------- 左上：配件（套裝區＋單品背包） ----------
-const petName = (id) => PETS.find((p) => p.id === id)?.name || '';
-const setOf = (id) => SETS.find((s) => s.items.includes(id));
-let itemThumbs = null, setThumbs = null, curCat = 'all', curTab = 'sets';
-function setBag(open) {
-  $('petDock').classList.toggle('bag-open', open);
-  $('accToggle').setAttribute('aria-expanded', String(open));
-  if (open) ensureThumbs();
-}
-$('accToggle').addEventListener('click', (e) => {
-  e.stopPropagation();
-  const open = !$('petDock').classList.contains('bag-open');
-  closeDocks('bag');
-  setBag(open);
+// ---------- 左上：配件（套裝區＋單品背包，和首頁共用） ----------
+const outfit = mountOutfitPanel(stage, {
+  dock: $('petDock'), row: $('petDock').querySelector('.dock-row'), toastHost: $('stage'),
+  closeOthers: () => closeDocks('bag'),
+  onChange: (st, names) => { $('accNow').textContent = names.length ? `目前搭配（${st.name}）：${names.join('、')}` : '目前沒有配件'; },
 });
-$('bagClose').onclick = () => setBag(false);
+const setBag = (open) => outfit.setBag(open);
 $('openBagBtn').onclick = (e) => { e.stopPropagation(); closeDocks('bag'); setBag(true); };
-$('bag').addEventListener('click', (e) => e.stopPropagation());
-for (const b of document.querySelectorAll('.tabs [data-tab]')) b.onclick = () => showTab(b.dataset.tab);
-function showTab(tab) {
-  curTab = tab;
-  for (const b of document.querySelectorAll('.tabs [data-tab]')) { b.classList.toggle('on', b.dataset.tab === tab); b.setAttribute('aria-selected', String(b.dataset.tab === tab)); }
-  for (const p of document.querySelectorAll('.pane')) p.classList.toggle('on', p.dataset.pane === tab);
-}
-
-// 套裝卡片：目前角色推薦的排前面；每隻角色都能套用任何一套
-function renderSets() {
-  const grid = $('setGrid');
-  const cur = stage.def.id;
-  const list = [...SETS].sort((a, b) => (b.pet === cur) - (a.pet === cur));
-  grid.innerHTML = '';
-  for (const set of list) {
-    const b = document.createElement('button');
-    b.className = 'set-card';
-    b.dataset.set = set.id;
-    b.title = `套用「${set.name}」：${set.items.map((id) => itemById(id).name).join('、')}`;
-    b.innerHTML = `<span class="sthumb"></span><span class="txt"><b>${set.name}</b><small>${set.items.length} 件 · 推薦：${petName(set.pet)}${set.pet === cur ? ' ★' : ''}</small><em class="full">✓ 完整穿戴</em></span>`;
-    b.onclick = () => { const removed = stage.applySet(set.id); if (removed.length) toast(`已換成「${set.name}」`); };
-    grid.appendChild(b);
-  }
-  paintThumbs();
-  markWorn();
-}
-// 分類（每件單品只屬於一個主要分類，「全部」不會重複）
-for (const c of CATEGORIES) {
-  const n = c.id === 'all' ? ITEMS.length : ITEMS.filter((it) => it.cat === c.id).length;
-  if (!n) continue;
-  const b = document.createElement('button');
-  b.className = 'cat' + (c.id === 'all' ? ' on' : '');
-  b.dataset.cat = c.id;
-  b.innerHTML = `${c.name}<small>${n}</small>`;
-  b.onclick = () => { curCat = c.id; for (const x of $('catBar').children) x.classList.toggle('on', x === b); filterItems(); };
-  $('catBar').appendChild(b);
-}
-for (const it of ITEMS) {
-  const b = document.createElement('button');
-  b.className = 'item-card';
-  b.dataset.item = it.id;
-  b.dataset.cat = it.cat;
-  const set = setOf(it.id);
-  b.title = `${it.name}${set ? `（${set.name}）` : ''}：點一下穿上，再點一下拿下`;
-  b.innerHTML = `<span class="ithumb"></span><span class="nm">${it.name}</span><span class="ck" aria-hidden="true">✓</span>`;
-  b.onclick = () => { const removed = stage.toggle(it.id); toastRemoved(removed); };
-  $('itemGrid').appendChild(b);
-}
-function filterItems() { for (const b of $('itemGrid').children) b.hidden = curCat !== 'all' && b.dataset.cat !== curCat; }
-$('bagClear').onclick = () => stage.clearAccessories();
 $('clearAccBtn').onclick = () => stage.clearAccessories();
-
-function ensureThumbs() {
-  if (itemThumbs) return;
-  itemThumbs = PetStage.renderItemThumbs(84);
-  setThumbs = PetStage.renderSetThumbs(96);
-  paintThumbs();
-  markWorn();
-}
-function paintThumbs() {
-  if (!itemThumbs) return;
-  for (const b of $('itemGrid').children) b.querySelector('.ithumb').style.backgroundImage = `url(${itemThumbs[b.dataset.item]})`;
-  for (const b of $('setGrid').children) b.querySelector('.sthumb').style.backgroundImage = `url(${setThumbs[b.dataset.set]})`;
-}
-
-let toastTimer = 0;
-function toast(msg) {
-  const t = $('toast');
-  t.textContent = msg;
-  t.classList.add('show');
-  clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => t.classList.remove('show'), 2200);
-}
-function toastRemoved(removed) {
-  if (removed?.length) toast(`位置重疊，已換下：${removed.map((d) => d.name).join('、')}`);
-}
-
-function markWorn() {
-  const st = stage.outfitStatus();
-  const complete = new Set(stage.completeSets().map((s) => s.id));
-  for (const b of $('itemGrid').children) b.classList.toggle('worn', stage.isWorn(b.dataset.item));
-  for (const b of $('setGrid').children) b.classList.toggle('worn', complete.has(b.dataset.set));
-  const names = st.ids.map((id) => itemById(id).name);
-  const label = st.kind === 'none' ? '未穿戴配件' : st.kind === 'set' ? `${st.name}（完整穿戴）` : `自訂搭配 · ${names.length} 件`;
-  $('outfitStatus').textContent = label;
-  $('accCurName').textContent = st.kind === 'none' ? '未穿戴' : st.kind === 'set' ? st.name : '自訂搭配';
-  $('accNow').textContent = names.length ? `目前搭配（${st.name}）：${names.join('、')}` : '目前沒有配件';
-  const cur = $('accCur');
-  const url = st.kind === 'set' ? setThumbs?.[st.set.id] : st.ids.length ? itemThumbs?.[st.ids[st.ids.length - 1]] : null;
-  cur.style.backgroundImage = url ? `url(${url})` : '';
-  cur.classList.toggle('empty', !st.ids.length);
-}
-stage.on('accessories', () => markWorn());
 
 chooseBg(localStorage.getItem('magicBg') || 'plain');
 choose(localStorage.getItem('magicPet') || PETS[0].id);
 markView();
-// 縮圖在背景慢慢畫好（第一次打開面板時也會補畫）
-setTimeout(() => (window.requestIdleCallback ? requestIdleCallback(ensureThumbs, { timeout: 1500 }) : ensureThumbs()), 400);
