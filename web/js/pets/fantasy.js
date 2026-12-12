@@ -643,6 +643,58 @@ function flower(r, petalColor, centerColor, n = 5, { petalMat = null, center = '
   return o;
 }
 
+
+// 蝸牛：極光罩紗整片罩在殼上（沿殼的外圈包住頂、後、兩側外環），下擺與兩側垂邊輕飄
+function snailVeil(g, a, sw, grad) {
+  const o = G('shell_veil');
+  const R0 = sw.r + 0.045;
+  const P = (u, v, out = 0) => {
+    // u：左 → 右（橫跨殼的軸向），v：前上方（頭的後上方）→ 後下方
+    const xn = u * 2 - 1, ax = Math.abs(xn), sg = Math.sign(xn) || 1;
+    const p0 = -0.38 + 0.3 * ax ** 3, p1 = 2.75 - 0.25 * ax ** 3; // 前後角圓順收進
+    const phi = p0 + (p1 - p0) * v + 0.05 * Math.sin(u * TAU * 1.5) * v;
+    let x, r, nx = 0, nr = 1;
+    if (ax <= 0.6) { x = (xn / 0.6) * 0.4; r = R0 - 0.02 * (xn / 0.6) ** 2; }
+    else { const t = (ax - 0.6) / 0.4, a2 = t * PI * 0.62; x = sg * (0.4 + 0.075 * Math.sin(a2)); r = R0 - 0.02 - 0.24 * (1 - Math.cos(a2)) / (1 - Math.cos(PI * 0.62)) * (0.9 + 0.1 * Math.cos(v * TAU * 2)); nx = sg * Math.sin(a2); nr = Math.cos(a2); }
+    // 往下（φ 大）與兩側垂邊多一點離殼的鬆份
+    const slack = 0.02 * Math.max(0, v - 0.5) / 0.5 + 0.01 * Math.max(0, ax - 0.6) / 0.4;
+    const n = V(nx, nr * Math.cos(phi), -nr * Math.sin(phi)).normalize();
+    const p = V(x, r * Math.cos(phi), -r * Math.sin(phi)).addScaledVector(n, slack + out);
+    return { p, n };
+  };
+  const sh = sheet(P, { nU: 48, nV: 40, color: (u, v) => grad(0, Math.min(1, v * 0.7 + Math.abs(u * 2 - 1) * 0.35)), material: gauzeM(), thick: 0 });
+  sh.userData.outer.renderOrder = 3;
+  o.add(sh);
+  const fl = sheetFlutter(g, sh, { weight: (p) => Math.min(1, Math.max(0, (-p.z - 0.1) / 0.45) * 0.7 + Math.max(0, (Math.abs(p.x) - 0.38) / 0.12) * 0.6), dir: (p) => V(Math.sign(p.x) * 0.3, -0.4, -0.6).normalize(), amp: 0.008, lag: 0.8, speed: 1.2, wave: 2, limit: 0.025 });
+  const irid = cached('irid', () => new THREE.MeshStandardMaterial({ color: '#e9f4ff', roughness: 0.15, metalness: 0.55, emissive: '#c9b8ff', emissiveIntensity: 0.25 }));
+  // 四周虹彩細邊
+  const loop = [];
+  for (let i = 0; i <= 30; i++) loop.push([i / 30, 0]);
+  for (let i = 1; i <= 30; i++) loop.push([1, i / 30]);
+  for (let i = 1; i <= 30; i++) loop.push([1 - i / 30, 1]);
+  for (let i = 1; i < 30; i++) loop.push([0, 1 - i / 30]);
+  o.add(fl.ride(pipe(onSheet(sh, loop, 0), 0.0035, irid, true, 360)));
+  // 後下擺與兩側垂邊：珍珠＋透明水滴
+  let k = 0;
+  for (const [u, v] of [...Array.from({ length: 13 }, (_, i) => [0.04 + (0.92 * i) / 12, 1]), ...[0.25, 0.45, 0.65, 0.85].flatMap((v) => [[0, v], [1, v]])]) {
+    const q = sh.userData.at(u, v, 0.004);
+    const holder = G('hem_pt'); holder.position.copy(q.p); o.add(holder); fl.pin(holder);
+    holder.add(pearl(k % 3 === 1 ? 0.009 : 0.0065));
+    if (k % 3 === 1) hang(g, holder, V(0, -0.006, 0), (pv) => add(pv, teardrop(0.0085, 'silver'), 0, -0.004, 0), { len: 0.02, stiff: 20, damp: 2.5, phase: k });
+    k++;
+  }
+  // 殼頂一排銀葉紋
+  const leafM2 = metal('#e4e8f4');
+  for (let i = 0; i < 5; i++) {
+    const q = sh.userData.at(0.5, 0.1 + i * 0.17, 0.004);
+    const lf = G('leaf_motif');
+    for (const kk of [-1, 1]) { const l = leafShape(0.03, 0.014, leafM2, 0.05); l.rotation.z = kk * 0.6; lf.add(l); }
+    lf.position.copy(q.p); orientTo(lf, q.n, V(1, 0, 0)); o.add(lf); fl.pin(lf);
+  }
+  frameOn(g, a, { part: sw.part, pos: [0, 0, 0] }, o);
+  return g;
+}
+
 // ================= 單品 =================
 const CAT = { clothes: 'clothes', head: 'head', body: 'neckwaist', wing: 'wingtail', charm: 'charm', seat: 'seat' };
 
@@ -1271,7 +1323,7 @@ export const FANTASY_ITEMS = [
   // ───── 極光浮紗（推薦：星鈴水母） ─────
   {
     id: 'aurora_gauze', name: '珠露極光罩紗', cat: CAT.clothes, tags: ['極光', '薄紗'], preview: true,
-    zones: (a) => (fit3(a).veil && a.parts ? ['torso', 'skirt'] : ['back']),
+    zones: (a) => { const F = fit3(a); if (F.veil && a.parts) return ['torso', 'skirt']; if (F.shellwrap && a.parts) return ['shellwrap']; return a.pet === 'ray' ? ['back'] : ['back', 'crown']; },
     build(a) {
       const g = G(this.id), F = fit3(a), f = F.garb;
       const cA = new THREE.Color('#bfe6fb'), cB = new THREE.Color('#d6c4f4'), cC = new THREE.Color('#f7c6dc'), c = new THREE.Color();
@@ -1288,16 +1340,28 @@ export const FANTASY_ITEMS = [
           return h.hem + 0.02 * Math.sin(th * 5 + 0.6) * (1 - sArch) + (h.arch - h.hem) * sArch;
         };
         veil = cloth(a, { top: h.top, bot, nV: 16, nTh: 128, lift: (th, v, y) => 0.03 + h.hemLift * Math.max(0, (0.2 - y) / 0.4) ** 1.6, color: grad, material: gauzeM(), thick: 0 });
+      } else if (F.shellwrap && has(a, F.shellwrap)) {
+        return snailVeil(g, a, F.shellwrap, grad);
+      } else if (a.pet === 'ray' && a.parts) {
+        // 魟魚：披在背面（雙鰭之間），從頭後往尾巴方向垂，下緣多一點離身的飄
+        th0 = PI - 1.2; th1 = PI + 1.2;
+        veil = cloth(a, { th0, th1, top: (th) => 0.3 - 0.06 * ((th - PI) / 1.2) ** 2, bot: (th) => -0.33 + 0.015 * Math.sin(th * 5), nV: 14, nTh: 72, lift: (th, v) => 0.022 + 0.05 * v ** 1.6, flare: (th, v) => 0.03 * v * v, color: grad, material: gauzeM(), thick: 0 });
       } else {
-        th0 = 1.25; th1 = TAU - 1.25;
-        veil = cloth(a, { th0, th1, top: Math.min(a.fit.crown.y - 0.04, 0.38 * a.R.y), bot: (th) => f.bot - 0.03 + 0.016 * Math.sin(th * 5), nV: 12, nTh: 72, lift: (th, v) => 0.04 + 0.05 * v * v, flare: 0.05, color: grad, material: gauzeM(), thick: 0 });
+        // 頭紗：從頭頂往後披，蓋過後腦勺與背部；正面敞開、兩側前緣圓順地框住臉
+        th0 = 1.2; th1 = TAU - 1.2;
+        const crown = 0.82 * a.R.y;
+        const top = (th) => { const k = Math.abs(wrapTh(th - PI)) / (PI - 1.2); return crown - 0.3 * a.R.y * k ** 2.2; };
+        veil = cloth(a, { th0, th1, top, bot: (th) => f.bot - 0.04 + 0.016 * Math.sin(th * 5), nV: 16, nTh: 80, lift: (th, v) => 0.02 + 0.07 * v ** 1.5, flare: (th, v) => 0.05 * v * v, color: grad, material: gauzeM(), thick: 0 });
+        // 頭頂細珍珠髮帶（固定頭紗）
+        g.add(pearlRow(along(veil, sweep(th0 + 0.05, th1 - 0.05, 0.0, 40), 0.008), 0.0055, 0.016));
       }
       const mesh = veil.userData.outer;
       mesh.renderOrder = 3;
       g.add(veil);
       // 頂部固定、越往下越飄：波沿著傘緣傳遞，跟著上下浮動延遲
-      const vtop = h ? h.top : Math.min(a.fit.crown.y - 0.04, 0.38 * a.R.y);
-      const wfn = (p) => Math.min(1, Math.max(0, (vtop - (p.y - a.C.y)) / (vtop - (h ? h.hem : f.bot) + 0.02))) ** 1.6;
+      const vtop = h ? h.top : a.pet === 'ray' ? 0.3 : 0.82 * a.R.y;
+      const vbot = h ? h.hem : a.pet === 'ray' ? -0.33 : f.bot - 0.04;
+      const wfn = (p) => Math.min(1, Math.max(0, (vtop - (p.y - a.C.y)) / (vtop - vbot + 0.02))) ** 1.6;
       const fl = new Flutter(mesh, { weight: wfn, phase: (p) => Math.atan2(p.x - a.C.x, p.z - a.C.z), dir: (p) => V(p.x - a.C.x, 0.25, p.z - a.C.z).normalize(), amp: 0.013, lag: 0.8, speed: 1.2, wave: 2, limit: 0.035 });
       (g.userData.drape ||= []).push(fl);
       const ride = (m) => { (g.userData.drape ||= []).push(new Flutter(m, { weight: wfn, phase: (p) => Math.atan2(p.x - a.C.x, p.z - a.C.z), dir: (p) => V(p.x - a.C.x, 0.25, p.z - a.C.z).normalize(), amp: 0.013, lag: 0.8, speed: 1.2, wave: 2, limit: 0.035 })); return m; };
