@@ -138,11 +138,13 @@ def box(cx, cy, cz, sx, sy, sz):
 
 
 def sector(r0, r1, a0, a1, z0, z1):
-    """環形扇區 a0→a1（度，逆時針）"""
-    pts_out = [polar(r1, a0 + (a1 - a0) * i / 24) for i in range(25)]
-    pts_in = [polar(r0, a1 - (a1 - a0) * i / 24) for i in range(25)]
-    return (cq.Workplane("XY").workplane(offset=z0)
-            .polyline(pts_out + pts_in).close().extrude(z1 - z0))
+    """環形扇區 a0→a1（度，逆時針），用真圓弧"""
+    am = (a0 + a1) / 2
+    w = (cq.Workplane("XY").workplane(offset=z0)
+         .moveTo(*polar(r1, a0)).threePointArc(polar(r1, am), polar(r1, a1))
+         .lineTo(*polar(r0, a1)).threePointArc(polar(r0, am), polar(r0, a0))
+         .close())
+    return w.extrude(z1 - z0)
 
 
 def radial_box(ang, r_mid, tang_w, rad_w, z0, z1):
@@ -154,9 +156,11 @@ def radial_box(ang, r_mid, tang_w, rad_w, z0, z1):
 def wall_opening(ang, w, h, zc, r_in=R_IN - 2, r_out=R_OUT + 2):
     """穿牆圓角矩形開口"""
     depth = r_out - r_in
-    s = (cq.Workplane("YZ").rect(w, h).extrude(depth)
-         .edges("|X").fillet(min(w, h) / 2 - 0.01)
-         .translate((r_in, 0, zc)))
+    if w >= h:   # 兩端全圓的長槽（不用 fillet，避免留下 0.02 mm 的細長面）
+        s = cq.Workplane("YZ").slot2D(w, h, 0).extrude(depth)
+    else:
+        s = cq.Workplane("YZ").slot2D(h, w, 90).extrude(depth)
+    s = s.translate((r_in, 0, zc))
     return s.rotate((0, 0, 0), (0, 0, 1), ang)
 
 
@@ -213,8 +217,10 @@ def bottom_shell():
         for side in (-1, 1):
             off = math.degrees(3.6 / R_IN) * side
             s = s.union(radial_box(ang + off, R_IN - 1.1, 1.2, 2.4, FLOOR, 30.0))
-            for zc in (8, 19, 27):
-                s = s.union(radial_box(ang + off * 0.69, R_IN - 2.0, 1.2, 0.8, zc, zc + 3))
+        # 兩條肋之間的橫樑（線從中間穿過去），兩端完整埋進肋裡
+        for zc in (9, 22):
+            off_deg = math.degrees(3.6 / R_IN)
+            s = s.union(sector(R_IN - 2.0, R_IN - 1.2, ang - off_deg, ang + off_deg, zc, zc + 2))
 
     # 感測平台的螺絲柱（貼牆，頂面 = 平台底面，M2 自攻 Ø1.8）
     for a in DECK_SCREW_ANG:
@@ -235,7 +241,7 @@ def bottom_shell():
                   abs(HINGE_X + 44.0), y1 - y0, HINGE_Z - zb)
         # 下方斜撐
         gus = (cq.Workplane("XZ").workplane(offset=-y0)
-               .polyline([(HINGE_X, zb), (-46.0, zb), (-46.0, zb - 6.0)]).close()
+               .polyline([(HINGE_X, zb), (-44.0, zb), (-44.0, zb - 7.5)]).close()
                .extrude(-(y1 - y0)))
         k = ycyl(KNUCKLE_R, y0, y1).union(blk).union(gus)
         k = k.cut(cyl(R_IN, FLOOR, 60))
@@ -292,8 +298,8 @@ def top_lid():
     arm = radial_box(LATCH_ANG, LATCH_R0 + LATCH_T / 2, LATCH_W, LATCH_T, LATCH_Z0, root_z0 + 0.1)
     r_a = LATCH_R0 + LATCH_T
     hook = (cq.Workplane("XZ")
-            .polyline([(r_a - 0.1, LATCH_Z0), (R_IN + LATCH_HOOK, LATCH_Z0 + 1.2),
-                       (R_IN + LATCH_HOOK, LATCH_Z0 + 1.8), (r_a - 0.1, LATCH_Z0 + 3.0)]).close()
+            .polyline([(r_a - 0.5, LATCH_Z0), (R_IN + LATCH_HOOK, LATCH_Z0 + 1.2),
+                       (R_IN + LATCH_HOOK, LATCH_Z0 + 1.8), (r_a - 0.5, LATCH_Z0 + 3.0)]).close()
             .extrude(half_w, both=True)
             .rotate((0, 0, 0), (0, 0, 1), LATCH_ANG))
     s = s.union(arm).union(hook)
@@ -404,7 +410,7 @@ def ring_clamp():
     for a in CLAMP_SCREW_ANG:
         xy = polar(CLAMP_SCREW_R, a)
         c = c.union(cyl(3.2, CLAMP_Z0, RING_Z0, xy))
-        c = c.union(radial_box(a, 37.5, 6.4, 3, CLAMP_Z0, RING_Z0))
+        c = c.union(radial_box(a, 37.5, 5.6, 3, CLAMP_Z0, RING_Z0))
         c = c.cut(cyl(1.15, CLAMP_Z0 - 1, RING_Z0 + 1, xy))
         c = c.cut(cyl(2.1, CLAMP_Z0 - 1, CLAMP_Z0 + 1.0, xy))     # 螺絲頭沉孔
     c = c.cut(sector(20, 45, USB_NOTCH[0], USB_NOTCH[1], CLAMP_Z0 - 1, RING_Z0 + 1))

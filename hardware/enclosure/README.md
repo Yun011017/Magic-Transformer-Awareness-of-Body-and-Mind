@@ -32,6 +32,7 @@
 | `step/*.step` | 同樣六個零件的 STEP，加上 `assembly.step`（蓋上）和 `assembly_open.step`（上蓋翻開 100°）。兩個組合檔都多一根橘色的 `hinge_pin_ref` 鉸鏈軸，只是參考，不用印 |
 | `enclosure.py` | CadQuery 參數化模型，所有尺寸都在檔案最上面 |
 | `render.py`、`wiring.py` | 產生 `images/` 的預覽圖和走線圖 |
+| `check_step.py` | 檢查 STEP 能不能乾淨匯入 Onshape：幾何是否有效、有沒有極小／極細的面（全部要是 0） |
 
 STEP 是組裝座標，STL 是列印方向。
 
@@ -185,6 +186,7 @@ pip install cadquery
 python enclosure.py   # 產生 stl/、step/
 python render.py      # 產生預覽圖（需要 VTK 離線繪圖，Linux 要裝 libosmesa6）
 python wiring.py      # 產生走線圖
+python check_step.py  # 匯入 Onshape 前檢查 STEP，最後要印出 ALL OK
 ```
 
 `enclosure.py` 的座標：CAD 的 y 往上（SuperMini USB-C 在 +y），PCB README 的 y 往下，兩邊 y 差一個負號。
