@@ -80,3 +80,13 @@
   .sthumb { width: 44px; height: 44px; }
   .toast { top: auto; bottom: 110px; }
 }
+/* 在目前角色身上和後選的配件位置重疊、先收起來的單品（仍在搭配裡） */
+.item-card.stowed { border-color: rgba(143, 123, 224, .45); border-style: dashed; }
+.item-card.stowed .ithumb { opacity: .45; }
+.item-card.stowed .ck { display: grid; background: #b9aee0; }
+.item-card.stowed .ck::after { content: '收'; }
+.item-card.stowed .ck { font-size: 0; }
+.item-card.stowed .ck::after { font-size: .6rem; }
+/* 特別服裝 */
+.set-card .badge { display: inline-block; margin-left: .3rem; padding: 0 .35rem; border-radius: 999px; font-style: normal; font-size: .6rem; font-weight: 700; color: #fff; background: linear-gradient(90deg, #9d86e6, #7fd3c8); vertical-align: middle; }
+.set-card.special { background: linear-gradient(135deg, rgba(157, 134, 230, .13), rgba(127, 211, 200, .13)); }

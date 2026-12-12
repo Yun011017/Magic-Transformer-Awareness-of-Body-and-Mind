@@ -9,7 +9,7 @@ const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
 
 const narrow = () => matchMedia('(max-width: 820px)').matches;
 const INSETS = () => (narrow() ? { top: 0.34, bottom: 0.25 } : { top: 0.27, bottom: 0.22 });
-const stage = new PetStage($('stage'), { transparent: true, insets: INSETS(), storeKey: 'magicPetOutfit' });
+const stage = new PetStage($('stage'), { transparent: true, insets: INSETS(), storeKey: 'magicPetOutfit', preview: true });
 matchMedia('(max-width: 820px)').addEventListener('change', () => { stage.insets = INSETS(); stage.fit(); });
 window.petStage = stage;
 // 對外 API（之後接真實感測器時直接呼叫這四個）

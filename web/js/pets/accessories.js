@@ -279,6 +279,96 @@ const popcorn = (r = 0.028) => lowBall(CREAM, r, 0);
 // 小氣泡（虹彩透明球）
 const bubble = (r) => new THREE.Mesh(new THREE.IcosahedronGeometry(r, 1), glassMat('#dff6ff', 0.5));
 
+// ---------- 貝貝專屬配件用的小零件 ----------
+const MINT_D = '#8fd6c0', SAGE_L = '#a9cfa6';
+const pearlMat = () => mat(CREAM, { roughness: 0.2, metalness: 0.25 });
+// 花冠花瓣：底部細、上面圓的水滴形，往 +y 長
+function petal(h, color) {
+  const o = G('petal');
+  const top = lowBall(color, 1, 1, [h * 0.36, h * 0.55, h * 0.26]);
+  top.position.y = h * 0.52;
+  o.add(top);
+  const stem = new THREE.Mesh(new THREE.ConeGeometry(h * 0.2, h * 0.5, 5), mat(color));
+  stem.rotation.z = Math.PI;
+  stem.scale.z = 0.7;
+  stem.position.y = h * 0.2;
+  o.add(stem);
+  return o;
+}
+// 海葵觸鬚：細長、往上收細，尖端是小圓球，微微彎曲（往 +y 長）
+function tentacle(h, color) {
+  const o = G('tentacle');
+  const m = mat(color);
+  const n = 3;
+  let y = 0, x = 0;
+  for (let i = 0; i < n; i++) {
+    const r0 = h * (0.24 - i * 0.035), r1 = h * (0.24 - (i + 1) * 0.035), len = h / n;
+    const seg = new THREE.Mesh(new THREE.CylinderGeometry(r1, r0, len, 6), m);
+    const bend = 0.12 * i;
+    seg.position.set(x + Math.sin(bend) * len / 2, y + Math.cos(bend) * len / 2, 0);
+    seg.rotation.z = -bend;
+    o.add(seg);
+    x += Math.sin(bend) * len; y += Math.cos(bend) * len;
+  }
+  add(o, lowBall(color, h * 0.19, 1), x, y, 0);
+  return o;
+}
+// 裙飾的葉形花瓣：上緣掛在領圈，尖端往下（-y），面向 +z
+function leafPetal(w, h, color, opacity = 1) {
+  const o = G('leaf_petal');
+  const m = opacity < 1 ? glassMat(color, opacity) : mat(color);
+  const top = lowBall(color, 1, 1, [w * 0.5, h * 0.32, 0.016], { material: m });
+  top.position.y = -h * 0.3;
+  o.add(top);
+  const tip = new THREE.Mesh(new THREE.ConeGeometry(w * 0.42, h * 0.55, 4), m);
+  tip.rotation.z = Math.PI;
+  tip.scale.z = 0.3;
+  tip.position.y = -h * 0.66;
+  o.add(tip);
+  return o;
+}
+// 小海螺（往 +y 收尖的螺旋圓錐，底部是螺口）
+function conchShell(r) {
+  const o = G('conch');
+  const m = mat('#f7d9c4');
+  add(o, new THREE.Mesh(new THREE.ConeGeometry(r, r * 2.2, 7), m), 0, r * 1.1, 0);
+  for (let i = 0; i < 3; i++) {
+    const t = new THREE.Mesh(new THREE.TorusGeometry(r * (0.95 - i * 0.27), r * 0.16, 4, 10), mat('#f2c9b2'));
+    t.rotation.x = Math.PI / 2;
+    t.position.y = r * (0.25 + i * 0.6);
+    o.add(t);
+  }
+  add(o, lowBall('#fbe9dc', r * 1.02, 1, [1, 0.55, 1]), 0, 0, 0);
+  return o;
+}
+// 露珠
+function dewdrop(r) {
+  const m = glassMat(CLEAR_AQUA, 0.85);
+  m.depthWrite = true;
+  const o = G('dewdrop');
+  add(o, new THREE.Mesh(new THREE.ConeGeometry(r, r * 1.7, 6), m), 0, r * 0.8, 0);
+  o.add(lowBall(CLEAR_AQUA, r, 1, [1, 1, 1], { material: m }));
+  return o;
+}
+// 半透明扇貝紗（扇形，有放射紋），上緣在原點、往 -y 展開，面向 +z
+function fanVeil(r) {
+  const o = G('fan_veil');
+  const geo = new THREE.CircleGeometry(r, 12, -Math.PI / 2 - 1.1, 2.2);
+  const m = glassMat('#c6ecf2', 0.72);
+  m.depthWrite = true;
+  const fan = new THREE.Mesh(geo, m);
+  fan.position.y = 0;
+  o.add(fan);
+  for (let i = 0; i <= 4; i++) {
+    const ang = -Math.PI / 2 - 0.9 + (1.8 * i) / 4;
+    const rib = new THREE.Mesh(new THREE.CylinderGeometry(0.003, 0.005, r * 0.95, 4), mat('#d4c6f6'));
+    rib.position.set(Math.cos(ang) * r * 0.48, Math.sin(ang) * r * 0.48, 0.004);
+    rib.rotation.z = ang + Math.PI / 2;
+    o.add(rib);
+  }
+  return o;
+}
+
 // ---------- 單品 ----------
 // cat：介面分類；zones：實際佔用的位置（同位置互斥），可以依角色決定；set：所屬套裝（只用來標示推薦）
 export const CATEGORIES = [
@@ -1432,6 +1522,252 @@ export const ITEMS = [
       return g;
     },
   },
+  // ====== 貝貝專屬：海葵花語（一般服裝，海底花園的小精靈）、月光螺潮（特別服裝）；所有角色都能穿 ======
+  // ---- 海葵花語 ----
+  {
+    id: 'beibei_anemone_halo', name: '海葵花冠', cat: 'head', tags: ['海洋', '花'], zones: ['crown'], preview: true,
+    build(a) {
+      const g = G(this.id);
+      const X = 0.74 * a.R.x, Y = 0.97 * a.R.y;
+      const xy = [];
+      for (let i = 0; i <= 18; i++) {
+        const phi = 0.42 + ((Math.PI - 0.84) * i) / 18;
+        xy.push([Math.cos(phi) * X, Math.sin(phi) * Y]);
+      }
+      g.add(surfBand(a, xy, 0.02, 0.05, 0.034, mat(LAV)));
+      // 海葵觸鬚：粉橘與淡紫交錯，中間最長、越外側越短越往外傾；稍微往後仰，不擋住耳朵和額頭水晶
+      const tent = [];
+      // 照參考圖：圓胖的水滴形觸鬚，中間蜜桃色最高，往外紫、蜜桃交錯，最外側是小圓球
+      const K = [[0, 0.21, PEACH], [0.3, 0.18, LAV], [-0.3, 0.18, LAV], [0.58, 0.15, PEACH], [-0.58, 0.15, PEACH], [0.86, 0.115, LAV], [-0.86, 0.115, LAV], [1.1, 0.07, LAV], [-1.1, 0.07, LAV]];
+      for (const [i, [k, h, c]] of K.entries()) {
+        const phi = Math.PI / 2 - k;
+        const x = Math.cos(phi) * X, y = Math.sin(phi) * Y;
+        const p = petal(h, c);
+        p.position.copy(a.surf.point(x, y, 0.025));
+        p.rotation.set(-0.34, 0, -k * 0.8);
+        p.userData.base = p.rotation.clone();
+        p.userData.ph = i * 0.9;
+        g.add(p);
+        tent.push(p);
+      }
+      // 觸鬚在水裡慢慢擺動
+      g.userData.sway = (t) => { for (const p of tent) { p.rotation.x = p.userData.base.x + Math.sin(t * 1.3 + p.userData.ph) * 0.07; p.rotation.z = p.userData.base.z + Math.sin(t * 0.9 + p.userData.ph) * 0.05; } };
+      // 小珍珠
+      const px = Math.cos(Math.PI / 2 - 0.47) * X, py = Math.sin(Math.PI / 2 - 0.47) * Y;
+      const pearl = add(g, lowBall(CREAM, 0.026, 1, [1, 1, 1], { material: pearlMat() }), ...a.surf.point(px, py, 0.075).toArray());
+      pearl.position.y += 0.05;
+      // 整頂花冠繞頭部中心往後仰，戴在耳朵後面：雙耳和額頭水晶都露出來
+      const ax = V(1, 0, 0), tilt = -0.42;
+      for (const c of g.children) { c.position.sub(a.C).applyAxisAngle(ax, tilt).add(a.C); c.rotateOnWorldAxis(ax, tilt); }
+      return g;
+    },
+  },
+  {
+    id: 'beibei_petal_wrap', name: '花瓣裙飾', cat: 'clothes', tags: ['花'], zones: ['neck'], preview: true,
+    build(a) {
+      const g = G(this.id), f = a.fit.neck;
+      g.add(loopBand(a, f.y, 0.03, 0.026, mat(MINT_D), { lift: f.lift + 0.008, tilt: f.tilt }));
+      // 一圈往下垂的花瓣（前面大、後面小），粉紅與淡紫交錯
+      const N = 15, petals = [];
+      for (let i = 0; i < N; i++) {
+        const th = (i / N) * Math.PI * 2;
+        const front = (1 + Math.cos(th)) / 2;
+        const p = leafPetal(0.12 + 0.04 * front, 0.13 + 0.05 * front, i % 2 ? LAV : PINK, 0.72);
+        const at = loopPoint(a, f.y - 0.008, th, f.lift + 0.022, f.tilt);
+        p.position.copy(at);
+        p.rotation.set(0, th, 0);
+        p.rotateX(-0.55); // 往外翻開，像一圈花瓣領
+        p.translateZ(i % 2 ? 0.006 : 0); // 交錯前後，花瓣疊在一起
+        p.userData.bx = p.rotation.x;
+        g.add(p);
+        petals.push(p);
+      }
+      // 半透明花瓣隨漂浮輕輕晃動（像水波一圈圈傳過去）
+      g.userData.sway = (t) => { for (const [i, p] of petals.entries()) p.rotation.x = p.userData.bx + Math.sin(t * 1.6 - i * 0.7) * 0.06; };
+      const fp = loopPoint(a, f.y, 0, f.lift + 0.03, f.tilt);
+      add(g, lowBall(CREAM, 0.026, 1, [1, 1, 1], { material: pearlMat() }), fp.x, fp.y, fp.z);
+      return g;
+    },
+  },
+  {
+    id: 'beibei_pearl_lamp', name: '珍珠花苞燈', cat: 'prop', tags: ['花', '珍珠'], zones: ['side_r'], preview: true,
+    build(a) {
+      const g = G(this.id);
+      const lamp = G('pearl_lamp');
+      add(lamp, lowBall('#fff3d6', 0.05, 1, [1, 1, 1], { material: mat('#fff3d6', { roughness: 0.2, emissive: '#ffe7a8', emissiveIntensity: 0.65 }) }), 0, 0.075, 0);
+      for (let i = 0; i < 5; i++) {
+        const ang = (i / 5) * Math.PI * 2;
+        const p = lowBall(i % 2 ? LAV : LAV_D, 1, 1, [0.04, 0.065, 0.022]);
+        p.position.set(Math.sin(ang) * 0.042, 0.06, Math.cos(ang) * 0.042);
+        p.rotation.set(0, ang, 0);
+        p.rotateX(0.38);
+        lamp.add(p);
+      }
+      add(lamp, lowBall(LAV_D, 0.04, 1, [1, 0.7, 1]), 0, 0.03, 0);
+      for (const sx of [-1, 1]) {
+        const leaf = lowBall(SAGE_L, 1, 1, [0.075, 0.016, 0.03]);
+        leaf.position.set(0.065 * sx, 0.012, 0.01);
+        leaf.rotation.set(0, 0.25 * sx, -0.35 * sx);
+        lamp.add(leaf);
+      }
+      // 貝貝：夾在扇貝右前方的邊緣；其他角色：側邊小支架
+      if (!onPart(g, a, a.fit.lamp, lamp)) {
+        const s = sideSpot(a, 1, 0.02, 0);
+        const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.013, 0.013, 0.1, 5), mat(SAGE_L));
+        arm.position.copy(s.p).addScaledVector(s.n, 0.045);
+        facing(arm, s.n).rotateX(Math.PI / 2);
+        g.add(arm);
+        lamp.position.copy(s.p).addScaledVector(s.n, 0.1).add(V(0, -0.03, 0));
+        lamp.rotation.y = s.phi;
+        g.add(lamp);
+      }
+      return g;
+    },
+  },
+  // ---- 月光螺潮（特別服裝） ----
+  {
+    id: 'beibei_jelly_clip', name: '水母海螺髮夾', cat: 'head', tags: ['海洋', '月亮'], zones: ['head_r'], preview: true,
+    build(a) {
+      const g = G(this.id);
+      const clip = G('jelly_clip');
+      // 半透明水母傘＋荷葉邊
+      const domeMat = glassMat('#d7c6ff', 0.62);
+      domeMat.depthWrite = true;
+      const dome = new THREE.Mesh(new THREE.SphereGeometry(0.085, 10, 5, 0, Math.PI * 2, 0, Math.PI / 2), domeMat);
+      dome.scale.set(1, 0.85, 1);
+      clip.add(dome);
+      const rim = new THREE.Mesh(new THREE.TorusGeometry(0.085, 0.014, 4, 14), glassMat('#cbb6ff', 0.6));
+      rim.rotation.x = Math.PI / 2;
+      clip.add(rim);
+      // 裡面的小海螺
+      const conch = conchShell(0.03);
+      conch.position.set(0, 0.025, 0);
+      conch.rotation.set(0.2, 0, -0.6);
+      clip.add(conch);
+      // 兩條垂下的觸手，尾端是小珍珠
+      for (const sx of [-1, 1]) {
+        const len = sx < 0 ? 0.11 : 0.085;
+        add(clip, new THREE.Mesh(new THREE.CylinderGeometry(0.009, 0.009, len, 5), mat(LAV_D)), 0.03 * sx, -len / 2, 0.01);
+        add(clip, lowBall(CREAM, 0.02, 1, [1, 1, 1], { material: pearlMat() }), 0.03 * sx, -len - 0.01, 0.01);
+      }
+      // 側邊的小夾環
+      const ring = add(clip, new THREE.Mesh(new THREE.TorusGeometry(0.022, 0.008, 4, 10), mat(LAV_D)), 0.1, 0.02, 0);
+      ring.rotation.y = Math.PI / 2;
+      clip.scale.setScalar(1.05);
+      const x = 0.6 * a.R.x, y = 0.62 * a.R.y;
+      clip.position.copy(a.surf.point(x, y, 0.05));
+      a.surf.orient(clip, x, y);
+      clip.rotateX(Math.PI / 2 - 0.55); // 傘頂朝外上方
+      clip.rotateY(0.4);
+      g.add(clip);
+      return g;
+    },
+  },
+  {
+    id: 'beibei_tidal_veil', name: '潮汐輕紗裙飾', cat: 'clothes', tags: ['海洋', '月亮'], zones: ['neck'], preview: true,
+    build(a) {
+      const g = G(this.id), f = a.fit.neck;
+      g.add(loopBand(a, f.y, 0.024, 0.022, mat(MINT_D), { lift: f.lift + 0.008, tilt: f.tilt }));
+      // 波浪形的薄荷色領片（前半圈）
+      const pts = [], nrms = [];
+      const N = 30, from = -1.75, to = 1.75;
+      for (let i = 0; i <= N; i++) {
+        const th = from + ((to - from) * i) / N;
+        const p = loopPoint(a, f.y - 0.035, th, f.lift + 0.04, f.tilt);
+        p.y += 0.022 * Math.cos(th * 5);
+        pts.push(p);
+        nrms.push(V(Math.sin(th), 0.8, Math.cos(th)));
+      }
+      g.add(ribbon(pts, nrms, 0.055, 0.016, mat(MINT), false));
+      // 兩側半透明的扇形鰭紗
+      const fans = [];
+      for (const sx of [-1, 1]) {
+        const th = 1.2 * sx;
+        const fan = fanVeil(0.19);
+        fan.position.copy(loopPoint(a, f.y - 0.03, th, f.lift + 0.06, f.tilt));
+        fan.rotation.set(0, th, 0);
+        fan.rotateX(-0.45);
+        fan.userData.bx = fan.rotation.x;
+        fan.userData.ph = sx;
+        g.add(fan);
+        fans.push(fan);
+      }
+      // 扇形鰭紗隨水流輕擺
+      g.userData.sway = (t) => { for (const f2 of fans) f2.rotation.x = f2.userData.bx + Math.sin(t * 1.4 + f2.userData.ph) * 0.09; };
+      const fp = loopPoint(a, f.y - 0.01, 0, f.lift + 0.04, f.tilt);
+      add(g, lowBall(CREAM, 0.024, 1, [1, 1, 1], { material: pearlMat() }), fp.x, fp.y, fp.z);
+      return g;
+    },
+  },
+  {
+    id: 'beibei_conch_lantern', name: '海螺露滴晶燈', cat: 'prop', tags: ['海洋', '月亮'], zones: ['pendant'], preview: true,
+    build(a) {
+      const g = G(this.id), f = a.fit.neck;
+      const o = G('conch_lantern');
+      const ring = add(o, new THREE.Mesh(new THREE.TorusGeometry(0.02, 0.008, 4, 10), mat(LAV_D)), 0, 0.075, 0);
+      ring.rotation.y = Math.PI / 2;
+      const conch = conchShell(0.05);
+      conch.rotation.set(-Math.PI * 0.32, 0, 0); // 螺尖朝上後方，螺口朝前下方
+      conch.position.set(0, 0.0, 0);
+      o.add(conch);
+      // 螺口裡發光的薄荷寶石
+      const gm = add(o, gem(MINT, 0.024), 0, -0.012, 0.04);
+      gm.material = mat(MINT, { roughness: 0.2, emissive: MINT, emissiveIntensity: 0.7 });
+      for (const sx of [-1, 1]) {
+        add(o, new THREE.Mesh(new THREE.CylinderGeometry(0.004, 0.004, 0.03, 4), mat(CREAM)), 0.018 * sx, -0.075, 0.01);
+        const d = dewdrop(0.016);
+        d.position.set(0.018 * sx, -0.1, 0.01);
+        o.add(d);
+      }
+      // 掛在頸部右前方
+      const th = 0.62;
+      const p = loopPoint(a, f.y - 0.02, th, f.lift + 0.07, f.tilt);
+      o.position.copy(p).add(V(0, -0.05, 0));
+      o.rotation.y = th;
+      o.scale.setScalar(1.2);
+      g.add(o);
+      return g;
+    },
+  },
+  {
+    id: 'beibei_dewdrop_trim', name: '貝緣露滴飾條', cat: 'neckwaist', tags: ['露水', '月亮'], preview: true,
+    zones: (a) => (a.fit.trim ? ['trim'] : ['waist']),
+    build(a) {
+      const g = G(this.id);
+      const make = (span, r) => {
+        const o = G('dewdrop_trim');
+        // 弧形橫桿＋兩端小環，三顆露珠垂在下面
+        const pts = [], nrms = [];
+        for (let i = 0; i <= 16; i++) {
+          const th = -span + (2 * span * i) / 16;
+          pts.push(V(Math.sin(th) * r, 0, Math.cos(th) * r - r));
+          nrms.push(V(Math.sin(th), 0, Math.cos(th)));
+        }
+        o.add(ribbon(pts, nrms, 0.024, 0.02, mat(LAV), false));
+        for (const sx of [-1, 1]) {
+          const end = add(o, new THREE.Mesh(new THREE.TorusGeometry(0.016, 0.007, 4, 8), mat(LAV_D)), Math.sin(span * sx) * r, 0, Math.cos(span) * r - r);
+          end.rotation.y = span * sx;
+        }
+        for (const k of [-0.55, 0, 0.55]) {
+          const th = k * span, x = Math.sin(th) * r, z = Math.cos(th) * r - r;
+          add(o, new THREE.Mesh(new THREE.CylinderGeometry(0.004, 0.004, 0.035, 4), mat(CREAM)), x, -0.02, z + 0.006);
+          const d = dewdrop(k === 0 ? 0.024 : 0.02);
+          d.position.set(x, -0.058 - (k === 0 ? 0.006 : 0), z + 0.006);
+          o.add(d);
+        }
+        return o;
+      };
+      // 貝貝：掛在扇貝前緣；其他角色：腰部正前方的半圈
+      if (a.fit.trim && onPart(g, a, a.fit.trim, make(0.32, 0.95))) return g;
+      const f = a.fit.waist;
+      const front = loopPoint(a, f.y, 0, f.lift + 0.012, f.tilt);
+      const k = Math.sqrt(Math.max(0.05, 1 - (f.y / a.R.y) ** 2));
+      const o = make(0.62, a.R.z * k + f.lift + 0.012);
+      o.position.copy(front);
+      g.add(o);
+      return g;
+    },
+  },
 ];
 
 // 有翅膀（或大鰭）的角色：披風改成披在肩上、背後留開口
@@ -1462,6 +1798,8 @@ function mantle(g, a, color, collarColor, claspColor, stars) {
 
 // ---------- 套裝：推薦搭配（任何角色都能套用，套裝只是多款單品的預設組合） ----------
 export const SETS = [
+  { id: 'set_beibei_anemone', name: '海葵花語', pet: 'beibei', preview: true, items: ['beibei_anemone_halo', 'beibei_petal_wrap', 'beibei_pearl_lamp'] },
+  { id: 'set_beibei_lunar', name: '月光螺潮', pet: 'beibei', special: true, preview: true, items: ['beibei_jelly_clip', 'beibei_tidal_veil', 'beibei_conch_lantern', 'beibei_dewdrop_trim'] },
   { id: 'set_rabbit_dream', name: '星夜好眠', pet: 'rabbit', items: ['rabbit_nightcap', 'rabbit_star_necklace', 'rabbit_star_cape'] },
   { id: 'set_axolotl_bubble', name: '泡泡潛水', pet: 'axolotl', items: ['axolotl_bubble_helmet', 'axolotl_shell_necklace', 'axolotl_coral'] },
   { id: 'set_dragon_adventure', name: '小小冒險家', pet: 'dragon', items: ['dragon_crown', 'dragon_cape', 'dragon_bag'] },

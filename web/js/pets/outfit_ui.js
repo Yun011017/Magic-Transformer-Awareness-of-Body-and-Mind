@@ -4,10 +4,11 @@
 //     closeOthers()：打開面板前關掉其他下拉；onChange(status, names)：搭配改變時通知頁面
 import { PetStage } from './stage.js';
 import { PETS } from './data.js';
-import { ITEMS, SETS, CATEGORIES, itemById } from './accessories.js';
+import { SETS, CATEGORIES, itemById } from './accessories.js';
 
 const petName = (id) => PETS.find((p) => p.id === id)?.name || '';
 const setOf = (id) => SETS.find((s) => s.items.includes(id));
+const nameList = (defs) => defs.map((d) => d.name).join('、');
 
 export function mountOutfitPanel(stage, { dock, row, toastHost, closeOthers = () => {}, onChange = () => {} }) {
   const btn = document.createElement('button');
@@ -52,6 +53,7 @@ export function mountOutfitPanel(stage, { dock, row, toastHost, closeOthers = ()
   const q = (sel) => bag.querySelector(sel);
   const setGrid = q('#setGrid'), itemGrid = q('#itemGrid'), catBar = q('#catBar');
   let itemThumbs = null, setThumbs = null, curCat = 'all';
+  const ITEMS_ = stage.items(), SETS_ = stage.sets();
 
   function setBag(open) {
     dock.classList.toggle('bag-open', open);
@@ -76,14 +78,15 @@ export function mountOutfitPanel(stage, { dock, row, toastHost, closeOthers = ()
   // 套裝卡片：目前角色推薦的排前面；每隻角色都能套用任何一套（點了就整套換掉）
   function renderSets() {
     const cur = stage.def.id;
-    const list = [...SETS].sort((a, b) => (b.pet === cur) - (a.pet === cur));
+    const list = [...SETS_].sort((a, b) => (b.pet === cur) - (a.pet === cur));
     setGrid.innerHTML = '';
     for (const set of list) {
       const b = document.createElement('button');
       b.className = 'set-card';
       b.dataset.set = set.id;
       b.title = `套用「${set.name}」：${set.items.map((id) => itemById(id).name).join('、')}`;
-      b.innerHTML = `<span class="sthumb"></span><span class="txt"><b>${set.name}</b><small>${set.items.length} 件 · 推薦：${petName(set.pet)}${set.pet === cur ? ' ★' : ''}</small><em class="full">✓ 完整穿戴</em></span>`;
+      b.classList.toggle('special', !!set.special);
+      b.innerHTML = `<span class="sthumb"></span><span class="txt"><b>${set.name}${set.special ? '<i class="badge">特別服裝</i>' : ''}</b><small>${set.items.length} 件 · 推薦：${petName(set.pet)}${set.pet === cur ? ' ★' : ''}</small><em class="full">✓ 完整穿戴</em></span>`;
       b.onclick = () => { const removed = stage.applySet(set.id); if (removed.length) toast(`已換成「${set.name}」`); };
       setGrid.appendChild(b);
     }
@@ -92,7 +95,7 @@ export function mountOutfitPanel(stage, { dock, row, toastHost, closeOthers = ()
   }
   // 分類（每件單品只屬於一個主要分類，「全部」不會重複）
   for (const c of CATEGORIES) {
-    const n = c.id === 'all' ? ITEMS.length : ITEMS.filter((it) => it.cat === c.id).length;
+    const n = c.id === 'all' ? ITEMS_.length : ITEMS_.filter((it) => it.cat === c.id).length;
     if (!n) continue;
     const b = document.createElement('button');
     b.className = 'cat' + (c.id === 'all' ? ' on' : '');
@@ -101,7 +104,7 @@ export function mountOutfitPanel(stage, { dock, row, toastHost, closeOthers = ()
     b.onclick = () => { curCat = c.id; for (const x of catBar.children) x.classList.toggle('on', x === b); filterItems(); };
     catBar.appendChild(b);
   }
-  for (const it of ITEMS) {
+  for (const it of ITEMS_) {
     const b = document.createElement('button');
     b.className = 'item-card';
     b.dataset.item = it.id;
@@ -109,16 +112,19 @@ export function mountOutfitPanel(stage, { dock, row, toastHost, closeOthers = ()
     const set = setOf(it.id);
     b.title = `${it.name}${set ? `（${set.name}）` : ''}：點一下穿上，再點一下拿下`;
     b.innerHTML = `<span class="ithumb"></span><span class="nm">${it.name}</span><span class="ck" aria-hidden="true">✓</span>`;
-    b.onclick = () => { const removed = stage.toggle(it.id); if (removed?.length) toast(`位置重疊，已換下：${removed.map((d) => d.name).join('、')}`); };
+    b.onclick = () => { const removed = stage.toggle(it.id); if (removed?.length) toast(`位置重疊，已換下：${nameList(removed)}`); };
     itemGrid.appendChild(b);
   }
   function filterItems() { for (const b of itemGrid.children) b.hidden = curCat !== 'all' && b.dataset.cat !== curCat; }
   q('#bagClear').onclick = () => stage.clearAccessories();
 
+  // 單品縮圖依目前角色畫（和實際穿上的樣子一致）；套裝縮圖畫一次就好
+  let thumbPet = null;
   function ensureThumbs() {
-    if (itemThumbs) return;
-    itemThumbs = PetStage.renderItemThumbs(84);
-    setThumbs = PetStage.renderSetThumbs(96);
+    if (thumbPet === stage.def.id && itemThumbs) return;
+    thumbPet = stage.def.id;
+    itemThumbs = stage.itemThumbs(84);
+    setThumbs ||= PetStage.renderSetThumbs(96);
     paintThumbs();
     markWorn();
   }
@@ -133,16 +139,23 @@ export function mountOutfitPanel(stage, { dock, row, toastHost, closeOthers = ()
     toastEl.textContent = msg;
     toastEl.classList.add('show');
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => toastEl.classList.remove('show'), 2200);
+    toastTimer = setTimeout(() => toastEl.classList.remove("show"), Math.max(2200, msg.length * 110));
   }
 
   function markWorn() {
     const st = stage.outfitStatus();
     const complete = new Set(stage.completeSets().map((s) => s.id));
-    for (const b of itemGrid.children) b.classList.toggle('worn', stage.isWorn(b.dataset.item));
+    for (const b of itemGrid.children) {
+      const id = b.dataset.item, hid = stage.isHidden(id);
+      b.classList.toggle('worn', stage.isWorn(id));
+      b.classList.toggle('stowed', hid);
+      const base = b.title.split('｜')[0];
+      b.title = hid ? `${base}｜在${stage.def.name}身上和後選的配件位置重疊，先收起來了；點一下拿掉` : base;
+    }
     for (const b of setGrid.children) b.classList.toggle('worn', complete.has(b.dataset.set));
     const names = st.ids.map((id) => itemById(id).name);
-    q('#outfitStatus').textContent = st.kind === 'none' ? '未穿戴配件' : st.kind === 'set' ? `${st.name}（完整穿戴）` : `自訂搭配 · ${names.length} 件`;
+    const stowed = stage.hidden.length ? ` · ${stage.hidden.length} 件收起` : '';
+    q('#outfitStatus').textContent = (st.kind === 'none' ? '未穿戴配件' : st.kind === 'set' ? `${st.name}（完整穿戴）` : `自訂搭配 · ${names.length} 件`) + stowed;
     btn.querySelector('#accCurName').textContent = st.kind === 'none' ? '未穿戴' : st.kind === 'set' ? st.name : '自訂搭配';
     const cur = btn.querySelector('#accCur');
     const url = st.kind === 'set' ? setThumbs?.[st.set.id] : st.ids.length ? itemThumbs?.[st.ids[st.ids.length - 1]] : null;
@@ -150,8 +163,12 @@ export function mountOutfitPanel(stage, { dock, row, toastHost, closeOthers = ()
     cur.classList.toggle('empty', !st.ids.length);
     onChange(st, names);
   }
-  stage.on('accessories', markWorn);
-  stage.on('pet', renderSets);
+  stage.on('accessories', (e) => {
+    markWorn();
+    // 換角色時，有配件因為在新角色身上位置重疊而收起來，就提示一下
+    if (e?.petChanged && e.hidden?.length) toast(`${stage.def.name}身上位置重疊，先收起：${nameList(e.hidden)}（以後選的為主）`);
+  });
+  stage.on('pet', () => { renderSets(); if (dock.classList.contains('bag-open')) ensureThumbs(); });
   if (stage.def) renderSets();
   // 縮圖在背景慢慢畫好（第一次打開面板時也會補畫）
   setTimeout(() => (window.requestIdleCallback ? requestIdleCallback(ensureThumbs, { timeout: 1500 }) : ensureThumbs()), 400);

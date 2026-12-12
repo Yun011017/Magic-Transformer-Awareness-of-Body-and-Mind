@@ -15,14 +15,17 @@ export const FIT = {
   beibei: {
     helmet: { back: true, rho: 0.6, dy: 0.06 }, // 耳朵短，整個包在泡泡裡
     crown: { y: 0.2, tilt: -0.05 },
-    neck: { y: -0.19 },
-    waist: { y: -0.26 },
+    neck: { y: -0.15 },
+    waist: { y: -0.25 },
     side: { y: -0.12 },
     alias: { brow: 'crown' }, // 額頭有寶石
     // 圓錐耳朵：角套、線軸套在耳朵根部
     pairTop: pair('ear_L', 'ear_R', (sx, part) => ({ part, pos: [0, 0.02, 0], rot: [0, 0, 0], scale: 0.85 })),
     clips: pair('ear_L', 'ear_R', (sx, part) => ({ part, pos: [0.07 * sx, 0.1, 0], rot: [0, 0, 0.4 * sx], scale: 0.6 })),
     above: { y: 0.3, z: -0.2 },
+    // 扇貝：珍珠花苞燈夾在右前方的殼緣，露珠垂飾掛在殼的正前緣
+    lamp: { part: 'shell_bottom', pos: [0.45, 0.17, 0.74], rot: [0, 0.55, 0], scale: 1.05 },
+    trim: { part: 'shell_bottom', pos: [0, 0.17, 0.965], rot: [0, 0, 0], scale: 1 },
   },
   rabbit: {
     helmet: { rho: 0.6, dy: 0.04, open: 0.5, ports: [{ part: 'ear_L', r: 0.08 }, { part: 'ear_R', r: 0.08 }] },
@@ -71,11 +74,11 @@ export const FIT = {
   jelly: {
     helmet: { rho: 0.7, dy: 0.05, open: 0.35 },
     crown: { y: 0.46 },
+    // 頸部飾品戴在傘緣，腰部飾品戴在傘緣下的荷葉邊外圈，兩圈分開才不會擠在一起
     neck: { y: 0.07, tilt: 0.035, lift: 0.025 },
-    waist: { y: 0.07, tilt: 0.035 },
+    waist: { y: -0.02, tilt: 0.03, lift: 0.075 },
     back: { y: 0.2 },
     side: { y: 0.1 },
-    alias: { waist: 'neck' }, // 傘緣上只有一圈的位置
     below: { y: -0.15 },
     clips: pair('tentacle_1', 'tentacle_5', (sx, part) => ({ part, pos: [0, -0.33, 0], rot: [0, 0, PI / 2], scale: 0.8 })),
     feet: pair('tentacle_2', 'tentacle_4', (sx, part) => ({ part, pos: [0, -0.56, 0], scale: 0.8 })),
