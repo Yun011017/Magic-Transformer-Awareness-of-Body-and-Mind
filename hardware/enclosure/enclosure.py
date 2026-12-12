@@ -17,7 +17,7 @@ import os
 import cadquery as cq
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-VERSION = "v7"          # 輸出檔名會帶這個版本號，方便確認匯入的是哪一版
+VERSION = "v7"          # 目前版本（只記在這裡和 README 的版本表，檔名不帶版本號）
 
 # ---------------------------------------------------------------- 參數
 # ── 待量測（改這裡再重跑） ─────────────────────────────
@@ -163,30 +163,16 @@ def wall_opening(ang, w, h, zc, r_in=R_IN - 2, r_out=R_OUT + 2):
 
 
 # ---------------------------------------------------------------- 底殼
-def bottom_shell(upto="H", base="revolve"):
-    """upto：只做到某一組特徵（A…H），給 Onshape 匯入測試用；預設 H = 完整底殼"""
+def bottom_shell():
     # v7：外殼本體用「剖面旋轉」做，底部 R2 圓角是軸朝 +Z 的環面。
     # v6 以前用 fillet() 做圓角，產生的環面軸朝 −Z，Onshape（Parasolid）匯入會把整個底殼標成有錯
     # （連只有外殼本體、沒有任何其他特徵的測試件都是紅的；上蓋的圓角軸朝 +Z 就沒事）。
-    # 2026-12-12 在 Onshape 用 onshape_test/bs_test_v7.step 確認：revolve 正常，fillet 是紅的。
+    # 2026-12-12 在 Onshape 比較 5 種做法確認：revolve 正常，fillet 是紅的。
     k = 2.0 * (1 - math.cos(math.radians(45)))
     prof = (cq.Workplane("XZ").moveTo(0, 0).lineTo(R_OUT - 2.0, 0)
             .threePointArc((R_OUT - k, k), (R_OUT, 2.0))
             .lineTo(R_OUT, Z_SPLIT).lineTo(R_IN, Z_SPLIT).lineTo(R_IN, FLOOR).lineTo(0, FLOOR).close())
     s = prof.revolve(360, (0, 0, 0), (0, 1, 0))
-    # 以下幾種是給 onshape_test.py 比較用的其他做法
-    if base == "fillet":      # v6 以前的做法
-        s = cyl(R_OUT, 0, Z_SPLIT).cut(cyl(R_IN, FLOOR, Z_SPLIT + 1)).faces("<Z").edges().fillet(2.0)
-    elif base == "flipped":   # 照上蓋的做法（上蓋匯入沒問題）做好再翻過來
-        s = (cyl(R_OUT, 0, Z_SPLIT).cut(cyl(R_IN, -1, Z_SPLIT - FLOOR)).faces(">Z").edges().fillet(2.0)
-             .rotate((0, 0, 0), (1, 0, 0), 180).translate((0, 0, Z_SPLIT)))
-    elif base == "chamfer":   # 底部改成 1.5 mm 倒角
-        s = cyl(R_OUT, 0, Z_SPLIT).cut(cyl(R_IN, FLOOR, Z_SPLIT + 1)).faces("<Z").edges().chamfer(1.5)
-    elif base == "plain":     # 底部不倒圓角
-        s = cyl(R_OUT, 0, Z_SPLIT).cut(cyl(R_IN, FLOOR, Z_SPLIT + 1))
-    if upto == "A":
-        return s
-
     # PCB 銅柱（M3 熱熔螺母 Ø4.0×6）
     for xy in H_HOLES:
         s = s.union(cyl(3.5, FLOOR - 0.1, PCB_Z0, xy))
@@ -223,18 +209,12 @@ def bottom_shell(upto="H", base="revolve"):
         s = s.union(box(BOOST_C[0] + dx * (BOOST[0] / 2 - 2), BOOST_C[1] + 1, FLOOR + 0.75,
                         4.0, BOOST[1] - 6, 1.5))
 
-    if upto == "B":
-        return s
-
     # 側牆開口
     for o in (USB_SUPERMINI, USB_BOOST):
         s = s.cut(wall_opening(o["ang"], o["w"], o["h"], o["zc"]))
     s = s.cut(wall_opening(SWITCH["ang"], SWITCH["w"], SWITCH["h"], SWITCH["zc"]))
     # 開關本體內側凹座（8.8×4.2，深 1）
     s = s.cut(radial_box(SWITCH["ang"], R_IN - 0.3, 9.0, 1.6, SWITCH["zc"] - 2.2, SWITCH["zc"] + 2.2))
-
-    if upto == "C":
-        return s
 
     # 牆上走線夾：兩條直肋，頂端有勾，線塞在中間（PCB 外緣與牆之間 3.5 mm 溝）
     for ang in WIRE_GUIDES:
@@ -245,9 +225,6 @@ def bottom_shell(upto="H", base="revolve"):
         for zc in (9, 22):
             # v6：平面方塊（內面比兩條肋再往內 0.8 mm，避免兩個面只差 0.3 mm）
             s = s.union(radial_box(ang, (R_IN - 3.1 + R_IN - 1.2) / 2, 2 * 3.6, 1.9, zc, zc + 2))
-
-    if upto == "D":
-        return s
 
     # 感測平台的螺絲柱（貼牆，頂面 = 平台底面，M2 自攻 Ø1.8）
     for a in DECK_SCREW_ANG:
@@ -261,9 +238,6 @@ def bottom_shell(upto="H", base="revolve"):
              .rotate((0, 0, 0), (0, 0, 1), a))
         s = s.union(p)
         s = s.cut(cyl(0.9, SENSE_Z0 - 6, SENSE_Z0 + 1, xy))
-
-    if upto == "E":
-        return s
 
     # 鉸鏈：先挖出上蓋關節的空間，再加底殼兩個關節（兩側）
     # （用方塊而不是圓柱，避免圓柱和牆面相交出 B-spline 曲線）
@@ -283,9 +257,6 @@ def bottom_shell(upto="H", base="revolve"):
         s = s.union(k)
     s = s.cut(ycyl(PIN_D / 2, -HINGE_HALF - 1, HINGE_HALF + 1))
 
-    if upto == "F":
-        return s
-
     # 卡扣凹槽（上蓋卡勾卡進來）＋外側拇指凹口
     s = s.cut(radial_box(LATCH_ANG, R_IN + 0.6, LATCH_W + 2, 2.4, LATCH_Z0 + 0.2, LATCH_Z0 + 2.8))
     # 拇指凹口：平面斜切（不用橢圓柱）
@@ -295,9 +266,6 @@ def bottom_shell(upto="H", base="revolve"):
              .extrude(6.0, both=True)
              .rotate((0, 0, 0), (0, 0, 1), LATCH_ANG))
     s = s.cut(thumb)
-
-    if upto == "G":
-        return s
 
     # 底部止滑腳
     for a in (55, 145, 215, 305):
@@ -524,11 +492,11 @@ if __name__ == "__main__":
     colors = {"bottom_shell": "gray", "sensor_deck": "gray", "top_lid": "gray",
               "display_deck": "gray", "diffuser": "white", "ring_clamp": "black"}
     for name, shape in parts.items():
-        cq.exporters.export(shape, os.path.join(HERE, "step", f"{name}_{VERSION}.step"))
+        cq.exporters.export(shape, os.path.join(HERE, "step", f"{name}.step"))
         out = shape
         if name in PRINT_FLIP:
             out = shape.rotate((0, 0, 0), (1, 0, 0), 180)
-        cq.exporters.export(out, os.path.join(HERE, "stl", f"{name}_{VERSION}.stl"),
+        cq.exporters.export(out, os.path.join(HERE, "stl", f"{name}.stl"),
                             tolerance=0.02, angularTolerance=0.15)
         asm.add(shape, name=name, color=cq.Color(colors[name]))
         bb = shape.val().BoundingBox()
@@ -537,7 +505,7 @@ if __name__ == "__main__":
     # 鉸鏈軸（參考用：實際用 1.75 mm 線材或 M2×35 螺絲，不用印）
     pin = ycyl(0.875, -HINGE_HALF - 1, HINGE_HALF + 1)
     asm.add(pin, name="hinge_pin_ref", color=cq.Color("orange"))
-    asm.save(os.path.join(HERE, "step", f"assembly_{VERSION}.step"))
+    asm.save(os.path.join(HERE, "step", "assembly.step"))
 
     # 翻開 100° 的組合，方便在 Onshape 看翻蓋的樣子
     def opened(sh, ang=100):
@@ -547,4 +515,4 @@ if __name__ == "__main__":
         asm_open.add(opened(shape) if name in LID_PARTS else shape,
                      name=name, color=cq.Color(colors[name]))
     asm_open.add(pin, name="hinge_pin_ref", color=cq.Color("orange"))
-    asm_open.save(os.path.join(HERE, "step", f"assembly_open_{VERSION}.step"))
+    asm_open.save(os.path.join(HERE, "step", "assembly_open.step"))
