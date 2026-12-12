@@ -90,3 +90,7 @@
 /* 特別服裝 */
 .set-card .badge { display: inline-block; margin-left: .3rem; padding: 0 .35rem; border-radius: 999px; font-style: normal; font-size: .6rem; font-weight: 700; color: #fff; background: linear-gradient(90deg, #9d86e6, #7fd3c8); vertical-align: middle; }
 .set-card.special { background: linear-gradient(135deg, rgba(157, 134, 230, .13), rgba(127, 211, 200, .13)); }
+/* 華麗加飾版套裝卡 */
+.set-card .badge.deluxe { background: linear-gradient(90deg, #d7a85c, #c79be0); }
+.set-card.deluxe { background: linear-gradient(135deg, rgba(231, 201, 143, .16), rgba(205, 187, 233, .16)); }
+.set-card small.scene { color: #9a8bb8; font-size: .6rem; }
