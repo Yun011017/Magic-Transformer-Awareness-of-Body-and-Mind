@@ -13,6 +13,8 @@ IMG = os.path.join(HERE, "images")
 COL = {
     "bottom_shell": (0.62, 0.66, 0.72),
     "top_lid": (0.55, 0.60, 0.68),
+    "display_deck": (0.30, 0.32, 0.36),
+    "sensor_deck": (0.40, 0.43, 0.48),
     "diffuser": (0.97, 0.97, 0.93),
     "ring_clamp": (0.20, 0.20, 0.22),
     "pcb": (0.15, 0.50, 0.25),
@@ -93,49 +95,55 @@ if __name__ == "__main__":
     os.makedirs(IMG, exist_ok=True)
     P = E.build_all()
     D = E.dummies()
-    inner = ["pcb", "supermini", "c13", "battery", "boost", "gsr", "ppg", "motor"]
+    inner = ["pcb", "supermini", "c13", "battery", "boost", "gsr", "motor"]
+    lid = ["top_lid", "display_deck", "diffuser", "ring_clamp"]
 
-    # 1. 外觀
-    render([(P["bottom_shell"], COL["bottom_shell"]), (P["top_lid"], COL["top_lid"]),
-            (P["diffuser"], COL["diffuser"]), (D["amoled"], COL["amoled"])],
+    def opened(s, ang=100):
+        return s.rotate((E.HINGE_X, 0, E.HINGE_Z), (E.HINGE_X, 1, E.HINGE_Z), -ang)
+
+    # 1. 外觀（蓋上：素面）
+    render([(P["bottom_shell"], COL["bottom_shell"]), (P["top_lid"], COL["top_lid"])],
            "01_assembled.png", pos=(160, -200, 170), zoom=1.15)
 
     # 2. 爆炸圖
     items = [(P["bottom_shell"], COL["bottom_shell"])]
-    items += [(moved(D[k], 0), COL[k]) for k in inner]
-    items += [(moved(P["ring_clamp"], 45), COL["ring_clamp"]),
-              (moved(D["amoled"], 62), COL["amoled"]),
-              (moved(D["ring"], 62), COL["ring"]),
-              (moved(P["diffuser"], 80), COL["diffuser"]),
+    items += [(D[k], COL[k]) for k in inner]
+    items += [(moved(P["sensor_deck"], 12), COL["sensor_deck"]), (moved(D["ppg"], 4), COL["ppg"])]
+    items += [(moved(P["display_deck"], 40), COL["display_deck"]),
+              (moved(P["diffuser"], 52), COL["diffuser"]),
+              (moved(D["ring"], 64), COL["ring"]), (moved(D["amoled"], 64), COL["amoled"]),
+              (moved(P["ring_clamp"], 80), COL["ring_clamp"]),
               (moved(P["top_lid"], 100), COL["top_lid"], 0.85)]
-    render(items, "02_exploded.png", pos=(220, -260, 160), focal=(0, 0, 60),
-           size=(1200, 1500), zoom=1.1)
+    render(items, "02_exploded.png", pos=(220, -260, 160), focal=(0, 0, 70),
+           size=(1200, 1600), zoom=1.1)
 
-    # 3. 剖面（沿 x 軸切，看 PPG、PCB、螢幕、燈環疊層）
-    sec = [(half(P[k]), COL[k]) for k in ("bottom_shell", "top_lid", "diffuser", "ring_clamp")]
-    sec += [(half(D[k]), COL[k]) for k in inner + ["amoled", "ring"] if k != "supermini"]
+    # 3. 剖面
+    sec = [(half(P[k]), COL[k]) for k in ["bottom_shell", "sensor_deck"] + lid]
+    sec += [(half(D[k]), COL[k]) for k in inner + ["amoled", "ring", "ppg"] if k != "supermini"]
     sec += [(D["supermini"], COL["supermini"])]
-    render(sec, "03_section.png", pos=(30, -300, 60), focal=(0, 0, 23), zoom=1.5)
+    render(sec, "03_section.png", pos=(30, -300, 60), focal=(0, 0, 27), zoom=1.5)
 
-    # 4. 底殼內部（不放 PCB，看電池層與走線夾）
+    # 4. 底殼內部（不放 PCB）
     bay = [(P["bottom_shell"], COL["bottom_shell"])]
-    bay += [(D[k], COL[k]) for k in ("battery", "boost", "gsr", "ppg", "motor")]
+    bay += [(D[k], COL[k]) for k in ("battery", "boost", "gsr", "motor")]
     render(bay, "04_shell_inside.png", pos=(60, -120, 260), focal=(0, 0, 10), zoom=1.25)
 
-    # 5. 底面（感測器面）
+    # 5. 底面
     render([(P["bottom_shell"], COL["bottom_shell"])], "05_bottom.png",
            pos=(60, -110, -230), focal=(0, 0, 10), up=(0, 1, 0), zoom=1.25)
 
-    # 6. 上蓋內側
-    render([(P["top_lid"], COL["top_lid"]), (P["ring_clamp"], COL["ring_clamp"]),
-            (P["diffuser"], COL["diffuser"])],
-           "06_lid_underside.png", pos=(70, -120, -200), focal=(0, 0, 40), up=(0, 1, 0), zoom=1.25)
+    # 6. 上蓋內側（螢幕面板朝下那面）
+    render([(P[k], COL[k]) for k in lid] + [(D["amoled"], COL["amoled"])],
+           "06_lid_inside.png", pos=(70, -120, -200), focal=(0, 0, 45), up=(0, 1, 0), zoom=1.25)
 
-    # 7. 翻開上蓋（100°）
-    def opened(s, ang=100):
-        return s.rotate((E.HINGE_X, 0, E.HINGE_Z), (E.HINGE_X, 1, E.HINGE_Z), -ang)
-    op = [(P["bottom_shell"], COL["bottom_shell"])]
-    op += [(D[k], COL[k]) for k in ("pcb", "supermini", "c13")]
-    op += [(opened(P[k]), COL[k]) for k in ("top_lid", "diffuser", "ring_clamp")]
-    op += [(opened(D[k]), COL[k]) for k in ("amoled", "ring")]
-    render(op, "08_open.png", pos=(200, -230, 160), focal=(-20, 0, 40), zoom=1.15)
+    # 7. 打開（100°）
+    op = [(P["bottom_shell"], COL["bottom_shell"]), (P["sensor_deck"], COL["sensor_deck"]),
+          (D["ppg"], COL["ppg"])]
+    op += [(opened(P[k]), COL[k]) for k in lid]
+    op += [(opened(D["amoled"]), COL["amoled"])]
+    render(op, "08_open.png", pos=(230, -200, 170), focal=(-20, 0, 45), zoom=1.15)
+
+    # 8. 感測平台俯視
+    render([(P["bottom_shell"], COL["bottom_shell"]), (P["sensor_deck"], COL["sensor_deck"]),
+            (D["ppg"], COL["ppg"])], "09_sensor_deck.png", pos=(0, -60, 300), focal=(0, 0, 30),
+           zoom=1.3)
