@@ -7,12 +7,14 @@
 import { PetStage } from './pets/stage.js';
 import { PETS, petById } from './pets/data.js';
 import { BACKGROUNDS } from './backgrounds.js';
+import { mountBgFx } from './bgfx.js';
 
 export class Pet3D {
   constructor(container) {
     this.container = container;
     // 搭配存在 magicPetOutfit，和 pets.html 共用
     this.stage = new PetStage(container, { transparent: true, insets: { top: 0.27, bottom: 0.16 }, storeKey: 'magicPetOutfit' });
+    this.bgFx = mountBgFx(container, { posY: 0.78 }); // 背景動態（和 .pet-canvas 的 background-position 一致）
     this.happyUntil = 0;
     this.onPoke = null;
     window.petAPI = {
@@ -28,11 +30,10 @@ export class Pet3D {
   setCharacter(id) { this.stage.setPet(petById(id).id, { keepScene: true }); }
   setBackground(id) {
     const bg = BACKGROUNDS.find((b) => b.id === id) || BACKGROUNDS[0];
-    this.container.dataset.bg = bg.id;
     this.container.style.backgroundImage = bg.image ? `url(${bg.image})` : '';
-    // 會動的 3D 低多邊形背景（bg.scene）疊在角色後面
-    if (bg.scene) this.stage.setBackdrop(bg.scene, bg.light);
-    else { this.stage.clearBackdrop(); this.stage.setLight(bg.light); }
+    this.container.dataset.bg = bg.id;
+    this.bgFx.set(bg);
+    this.stage.setLight(bg.light);
   }
   beat() { this.stage.triggerHeartbeat(); }
   celebrate() { this.happyUntil = performance.now() + 4000; }

@@ -12,7 +12,6 @@ import { SCENES, buildScene } from './scenes.js';
 import { STATES, damp, starGeometry, lowBall, Surface } from './core.js';
 import { cellsOf, clashes } from './overlap.js';
 import { tickDrape } from './drape.js';
-import { Backdrop } from './backdrop.js';
 
 const sceneById = (id) => SCENES.find((s) => s.id === id);
 const sameSet = (a, b) => SETS.some((s) => s.items.includes(a) && s.items.includes(b));
@@ -308,17 +307,6 @@ export class PetStage {
     this.scene.fog = new THREE.Fog(def.fog, 9, 26);
     this.emit('scene', def);
   }
-  // 會動的 3D 背景（另一個 canvas、固定的廣角鏡頭），角色仍照背景色調打光
-  setBackdrop(id, light) {
-    if (!this.backdrop) this.backdrop = new Backdrop(this.container);
-    if (!this.backdrop.set(id)) return;
-    this.backdropId = id;
-    if (light) this.setLight(light);
-  }
-  clearBackdrop() {
-    this.backdrop?.hide();
-    this.backdropId = null;
-  }
   // 背景用 CSS 圖片時，只調整燈光配合背景色調
   setLight(L) {
     this.hemi.color.set(L.sky); this.hemi.groundColor.set(L.ground); this.hemi.intensity = L.hemi;
@@ -420,7 +408,6 @@ export class PetStage {
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
-    this.backdrop?.resize();
     if (this.pet) this.fit();
   }
 
@@ -434,7 +421,6 @@ export class PetStage {
     if (this.worn.size) this.pet.root.updateMatrixWorld(true);
     for (const w of this.worn.values()) { w.obj.userData.sway?.(t, dt); tickDrape(w.obj, t, dt); }
     this.bg?.tick(t, dt);
-    if (this.backdropId) this.backdrop.tick(t, dt);
     // 光環與陰影跟著角色高度變化
     const h = Math.max(0, this.pet.motion.position.y);
     const sz = (this.box ? Math.max(this.box.max.x - this.box.min.x, this.box.max.z - this.box.min.z) : 1) * 0.75;

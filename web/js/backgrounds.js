@@ -13,10 +13,15 @@ export const BACKGROUNDS = [
   { id: 'morning_forest', pet: 'sprout', name: '晨光森林', image: 'bg/morning_forest.jpg', light: { sky: '#f6fff0', ground: '#b3d48c', hemi: 1.6, key: '#fff8e4', keyI: 1.5 } },
   { id: 'dusk_garden', pet: 'moth', name: '暮色花園', image: 'bg/dusk_garden.jpg', light: { sky: '#ffeaf1', ground: '#c49ac6', hemi: 1.55, key: '#ffeede', keyI: 1.45 } },
   { id: 'star_river', pet: 'ray', name: '漂浮星河', image: 'bg/star_river.jpg', light: { sky: '#e6e0ff', ground: '#8c7fc9', hemi: 1.55, key: '#fff4e6', keyI: 1.4 } },
-  // 海洋魔法系列：即時 3D 低多邊形場景（js/pets/scenes_ocean.js），有動畫；image 是選單縮圖
-  { id: 'moon_loom', name: '月光織夢廳', image: 'bg/moon_loom.jpg', scene: 'moon_loom', light: { sky: '#efe6ff', ground: '#a993d6', hemi: 1.55, key: '#fff6ec', keyI: 1.4 } },
-  { id: 'cloud_harbor', name: '雲海風鈴港', image: 'bg/cloud_harbor.jpg', scene: 'cloud_harbor', light: { sky: '#fff0ec', ground: '#d9aec6', hemi: 1.6, key: '#ffeedd', keyI: 1.45 } },
-  { id: 'tide_hourglass', name: '潮汐沙漏庭', image: 'bg/tide_hourglass.jpg', scene: 'tide_hourglass', light: { sky: '#eafcff', ground: '#c7b6e4', hemi: 1.6, key: '#fff8f0', keyI: 1.45 } },
-  { id: 'dew_lake', name: '露滴鏡湖', image: 'bg/dew_lake.jpg', scene: 'dew_lake', light: { sky: '#eef6ff', ground: '#a6d6d4', hemi: 1.6, key: '#fffaf0', keyI: 1.45 } },
+  // 海洋魔法系列；fx：背景動態（js/bgfx.js）
+  { id: 'moon_loom', name: '月光織夢廳', image: 'bg/moon_loom.jpg', fx: 'moon_loom', light: { sky: '#efe6ff', ground: '#a993d6', hemi: 1.55, key: '#fff6ec', keyI: 1.4 } },
+  { id: 'cloud_harbor', name: '雲海風鈴港', image: 'bg/cloud_harbor.jpg', fx: 'cloud_harbor', light: { sky: '#fff0ec', ground: '#d9aec6', hemi: 1.6, key: '#ffeedd', keyI: 1.45 } },
+  { id: 'tide_hourglass', name: '潮汐沙漏庭', image: 'bg/tide_hourglass.jpg', fx: 'tide_hourglass', light: { sky: '#eafcff', ground: '#c7b6e4', hemi: 1.6, key: '#fff8f0', keyI: 1.45 } },
+  { id: 'dew_lake', name: '露滴鏡湖', image: 'bg/dew_lake.jpg', fx: 'dew_lake', light: { sky: '#eef6ff', ground: '#a6d6d4', hemi: 1.6, key: '#fffaf0', keyI: 1.45 } },
+  // 海洋魔法系列・低多邊形版本
+  { id: 'lp_moon_loom', name: '月光編織廳', image: 'bg/lp_moon_loom.jpg', fx: 'lp_moon_loom', light: { sky: '#efe6ff', ground: '#a993d6', hemi: 1.55, key: '#fff6ec', keyI: 1.4 } },
+  { id: 'lp_cloud_harbor', name: '雲港月牙浮島', image: 'bg/lp_cloud_harbor.jpg', fx: 'lp_cloud_harbor', light: { sky: '#fff0ec', ground: '#d9aec6', hemi: 1.6, key: '#ffeedd', keyI: 1.45 } },
+  { id: 'lp_tide_hourglass', name: '潮汐沙漏庭院', image: 'bg/lp_tide_hourglass.jpg', fx: 'lp_tide_hourglass', light: { sky: '#eafcff', ground: '#c7b6e4', hemi: 1.6, key: '#fff8f0', keyI: 1.45 } },
+  { id: 'lp_dew_lake', name: '露珠鏡湖', image: 'bg/lp_dew_lake.jpg', fx: 'lp_dew_lake', light: { sky: '#eef6ff', ground: '#a6d6d4', hemi: 1.6, key: '#fffaf0', keyI: 1.45 } },
   { id: 'moss_garden', pet: 'snail', name: '露水苔蘚庭園', image: 'bg/moss_garden.jpg', light: { sky: '#effff4', ground: '#9cc9a4', hemi: 1.6, key: '#fffbea', keyI: 1.5 } },
 ];

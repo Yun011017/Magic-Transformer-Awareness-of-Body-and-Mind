@@ -1,0 +1,66 @@
+/* 背景動態層（js/bgfx.js）：在背景圖之上、3D 畫布之下，不擋點擊 */
+.bgfx { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.bgfx-img { position: absolute; }
+.bgfx-img > * { position: absolute; }
+
+/* 從背景圖切出來的吊飾：繞吊掛點輕輕擺動 */
+.fx-swing { background-repeat: no-repeat; animation: fx-swing 4s ease-in-out infinite; will-change: transform; }
+@keyframes fx-swing { 0%, 100% { transform: rotate(calc(var(--amp) * -1)); } 50% { transform: rotate(var(--amp)); } }
+
+/* 月光織夢廳 */
+.fx-veil {
+  top: -2%; height: 30%; border-radius: 0 0 50% 50% / 0 0 40% 40%;
+  background: linear-gradient(180deg, rgba(196, 160, 238, .32), rgba(196, 160, 238, 0));
+  transform-origin: 50% 0; animation: fx-veil 7s ease-in-out infinite; mix-blend-mode: screen;
+}
+@keyframes fx-veil { 0%, 100% { transform: skewX(-3deg) scaleY(1); } 50% { transform: skewX(3deg) scaleY(1.04); } }
+.fx-svg { left: 0; top: 0; width: 100%; height: 100%; overflow: visible; }
+.fx-thread { fill: none; stroke: #b9ffe6; stroke-width: .35; stroke-linecap: round; stroke-dasharray: 3 9; filter: drop-shadow(0 0 .6px #a6ffe0); opacity: .85; animation: fx-thread 3.3s linear infinite; }
+@keyframes fx-thread { to { stroke-dashoffset: -24; } }
+.fx-moonbeam {
+  left: 52%; top: 18%; width: 22%; height: 46%;
+  background: linear-gradient(200deg, rgba(255, 252, 236, .34), rgba(255, 252, 236, 0) 70%);
+  clip-path: polygon(40% 0, 70% 0, 100% 100%, 0 100%); animation: fx-glow 6s ease-in-out infinite; mix-blend-mode: screen;
+}
+@keyframes fx-glow { 0%, 100% { opacity: .35; } 50% { opacity: .9; } }
+
+/* 雲海風鈴港 */
+.fx-cloud {
+  left: -40%; border-radius: 50%;
+  background: radial-gradient(closest-side, rgba(255, 240, 246, .7), rgba(255, 228, 240, 0));
+  animation: fx-drift 50s linear infinite;
+}
+@keyframes fx-drift { from { transform: translateX(0); } to { transform: translateX(560%); } }
+
+/* 潮汐沙漏庭 */
+.fx-sand { overflow: hidden; }
+.fx-grain { position: absolute; top: -10%; width: 34%; aspect-ratio: 1; border-radius: 50%; background: #fff6ff; box-shadow: 0 0 3px #e8d6ff; animation: fx-fall 2.4s linear infinite; }
+@keyframes fx-fall { from { transform: translateY(0); opacity: 0; } 15% { opacity: 1; } 85% { opacity: 1; } to { transform: translateY(1400%); opacity: 0; } }
+.fx-twinkle { width: .7%; aspect-ratio: 1; border-radius: 50%; background: #fff; box-shadow: 0 0 6px 2px rgba(220, 255, 246, .9); animation: fx-twinkle 3.6s ease-in-out infinite; }
+@keyframes fx-twinkle { 0%, 100% { opacity: 0; transform: scale(.4); } 50% { opacity: .95; transform: scale(1); } }
+.fx-caustic {
+  left: 0; top: 50%; width: 100%; height: 50%; mix-blend-mode: soft-light; opacity: .75;
+  background:
+    radial-gradient(18% 6% at 20% 30%, rgba(255, 255, 255, .9), transparent 70%),
+    radial-gradient(14% 5% at 60% 20%, rgba(255, 255, 255, .8), transparent 70%),
+    radial-gradient(20% 7% at 80% 60%, rgba(255, 255, 255, .8), transparent 70%),
+    radial-gradient(16% 5% at 40% 75%, rgba(255, 255, 255, .8), transparent 70%);
+  background-size: 50% 60%; animation: fx-caustic 12s ease-in-out infinite alternate;
+}
+@keyframes fx-caustic { from { background-position: 0 0, 30% 10%, 60% 40%, 10% 70%; } to { background-position: 40% 30%, 0 40%, 20% 0, 50% 30%; } }
+
+/* 露滴鏡湖 */
+.fx-ripple {
+  width: calc(30% * var(--s, 1)); aspect-ratio: 3.2; border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, .55); transform: translate(-50%, -50%) scale(.2); opacity: 0;
+  animation: fx-ripple 4.8s ease-out infinite;
+}
+@keyframes fx-ripple { 0% { transform: translate(-50%, -50%) scale(.15); opacity: 0; } 15% { opacity: .8; } 100% { transform: translate(-50%, -50%) scale(1.25); opacity: 0; } }
+.fx-lakeshine {
+  left: 0; top: 55%; width: 100%; height: 45%; mix-blend-mode: soft-light;
+  background: linear-gradient(100deg, transparent 30%, rgba(255, 255, 255, .55) 45%, transparent 60%);
+  background-size: 220% 100%; animation: fx-shine 9s ease-in-out infinite;
+}
+@keyframes fx-shine { 0% { background-position: 120% 0; } 100% { background-position: -20% 0; } }
+
+@media (prefers-reduced-motion: reduce) { .bgfx { display: none; } }

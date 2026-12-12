@@ -3,7 +3,6 @@
 
 import * as THREE from 'three';
 import { V, mat, lowBall, crystalMat, clearMat } from './core.js';
-import { OCEAN_SCENES } from './scenes_ocean.js';
 
 const rand = (() => { let s = 7; return () => ((s = (s * 16807) % 2147483647) / 2147483647); })();
 const sides = (fn, pairs) => { for (const [x, z, s] of pairs) { fn(x, z, s); fn(-x * 1.05, z + 0.3, s * 0.92); } };
@@ -247,8 +246,6 @@ export const SCENES = [
     },
   },
 ];
-// 海洋魔法系列（月光織夢廳、雲海風鈴港、潮汐沙漏庭、露滴鏡湖）
-SCENES.push(...OCEAN_SCENES);
 
 // 建立場景物件（天空漸層、地面、裝飾、粒子）
 export function buildScene(def) {
