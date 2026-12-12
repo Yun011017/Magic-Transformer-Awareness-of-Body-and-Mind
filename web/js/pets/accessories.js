@@ -7,6 +7,7 @@
 
 import * as THREE from 'three';
 import { V, mat, lowBall, starGeometry, tube } from './core.js';
+import { FANTASY_ITEMS, FANTASY_SETS } from './fantasy.js';
 
 // ---------- 柔和粉彩色票（取自參考圖） ----------
 const GOLD = '#f1d488', LAV = '#cdb7f0', LAV_D = '#b39be3', PURPLE = '#ad94e0', MINT = '#9de6cf', PINK = '#f5b3cc',
@@ -392,17 +393,17 @@ function skirtFit(a) {
 
 // ---------- 單品 ----------
 // cat：介面分類；zones：實際佔用的位置（同位置互斥），可以依角色決定；set：所屬套裝（只用來標示推薦）
+// 介面分成六大類；每一類包含幾個細分類（cat），每件單品只屬於一類
 export const CATEGORIES = [
   { id: 'all', name: '全部' },
-  { id: 'head', name: '頭飾' },
-  { id: 'face', name: '臉部飾品' },
-  { id: 'clothes', name: '衣服' },
-  { id: 'neckwaist', name: '頸部／腰部' },
-  { id: 'backside', name: '背部／側掛' },
-  { id: 'prop', name: '道具' },
-  { id: 'tail', name: '尾部／下方' },
-  { id: 'hanging', name: '掛飾' },
+  { id: 'g_clothes', name: '主服裝', of: ['clothes'] },
+  { id: 'g_head', name: '頭部／耳部／觸角配飾', of: ['head', 'face'] },
+  { id: 'g_body', name: '身體／腰部配飾', of: ['neckwaist', 'backside'] },
+  { id: 'g_wing', name: '翅鰭／尾部配飾', of: ['wingtail', 'tail'] },
+  { id: 'g_charm', name: '掛飾／徽章', of: ['hanging', 'charm'] },
+  { id: 'g_other', name: '座墊／其他', of: ['seat', 'prop'] },
 ];
+export const catGroup = (cat) => CATEGORIES.find((c) => c.of?.includes(cat))?.id || 'g_other';
 
 export const ITEMS = [
   // ====== 第一批：八款角色主題套裝（依參考圖，全角色適配） ======
@@ -1877,6 +1878,8 @@ function mantle(g, a, color, collarColor, claspColor, stars) {
   return g;
 }
 
+ITEMS.push(...FANTASY_ITEMS);
+
 // ---------- 套裝：推薦搭配（任何角色都能套用，套裝只是多款單品的預設組合） ----------
 export const SETS = [
   { id: 'set_beibei_anemone', name: '海葵花語', pet: 'beibei', preview: true, items: ['beibei_anemone_halo', 'beibei_petal_skirt', 'beibei_pearl_lamp'] },
@@ -1897,6 +1900,8 @@ export const SETS = [
   { id: 'set_dream_tailor', name: '夢境裁縫師', pet: 'moth', items: ['tailor_spools', 'tailor_tool_belt', 'tailor_ruler_clips'] },
   { id: 'set_star_cartographer', name: '星圖測繪員', pet: 'ray', items: ['chart_astrolabe', 'chart_star_map', 'chart_tail_compass'] },
   { id: 'set_snail_bakery', name: '移動點心屋', pet: 'snail', items: ['bakery_awning', 'bakery_croissant_case', 'bakery_oven_door'] },
+  // 第三批：華麗加飾版（每套 A 主服裝＋B、C 配飾＋D 新增配飾）
+  ...FANTASY_SETS,
 ];
 for (const s of SETS) for (const id of s.items) { const it = ITEMS.find((x) => x.id === id); it.set = s.id; it.pet = s.pet; }
 
