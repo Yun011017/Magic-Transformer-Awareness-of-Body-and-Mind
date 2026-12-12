@@ -11,6 +11,7 @@ import { anchorFor, neutralAnchor } from './fit.js';
 import { SCENES, buildScene } from './scenes.js';
 import { STATES, damp, starGeometry, lowBall, Surface } from './core.js';
 import { cellsOf, clashes } from './overlap.js';
+import { tickDrape } from './drape.js';
 
 const sceneById = (id) => SCENES.find((s) => s.id === id);
 const sameSet = (a, b) => SETS.some((s) => s.items.includes(a) && s.items.includes(b));
@@ -214,6 +215,8 @@ export class PetStage {
     mount.add(obj);
     // 有些配件的一部分要掛在會動的部位上（角、翅膀、尾巴…），跟著動畫一起動
     for (const [parent, o] of obj.userData.extra || []) { o.traverse((m) => { if (m.isMesh) m.userData.pet = this.def.id; }); parent.add(o); }
+    this.pet.root.updateMatrixWorld(true);
+    tickDrape(obj, this.clock.elapsedTime, 0); // 剛穿上：直接擺到靜止姿勢
     const w = { def, obj, zones: this.zonesOf(def) };
     this.worn.set(def.id, w);
     return w;
@@ -414,7 +417,9 @@ export class PetStage {
     const t = this.clock.elapsedTime;
     if (t >= this.nextBeat) { this.triggerHeartbeat(); this.nextBeat = this.bpm > 0 ? t + 60 / this.bpm : Infinity; }
     this.pet.update(dt, t);
-    for (const w of this.worn.values()) w.obj.userData.sway?.(t); // 會輕晃的配件（觸鬚、花瓣裙、鰭紗）
+    // 會輕晃的配件（觸鬚、花瓣裙、鰭紗）與垂墜動態（吊飾、珠鏈、飄帶、薄紗）：先更新世界座標，動態才知道掛點在哪
+    if (this.worn.size) this.pet.root.updateMatrixWorld(true);
+    for (const w of this.worn.values()) { w.obj.userData.sway?.(t, dt); tickDrape(w.obj, t, dt); }
     this.bg?.tick(t, dt);
     // 光環與陰影跟著角色高度變化
     const h = Math.max(0, this.pet.motion.position.y);
@@ -530,6 +535,8 @@ export class PetStage {
         for (const [parent, o] of obj.userData.extra || []) { parent.add(o); parts.push(o); }
       } else scene.add(obj);
       for (const p of parts) p.traverse((o) => o.layers.set(0));
+      scene.updateMatrixWorld(true);
+      tickDrape(obj, 0.5, 0);
       frame(cam, parts, 0.5, 0.5, pet ? 0.2 : 0); // 從斜上方拍，項鍊、腰帶這類一圈的配件才看得出是環
       if (pet) {
         // 先畫一層淡淡的角色剪影當參考（看得出配件掛在哪裡），再畫配件本身
@@ -565,6 +572,8 @@ export class PetStage {
       }
       pet.update(0.016, 0.5);
       scene.add(pet.root);
+      scene.updateMatrixWorld(true);
+      for (const c of pet.mounts.body.children) tickDrape(c, 0.5, 0);
       frame(cam, pet.root, 0.45);
       r.render(scene, cam);
       out[set.id] = r.domElement.toDataURL('image/png');

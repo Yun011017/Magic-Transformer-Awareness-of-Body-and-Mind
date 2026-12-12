@@ -4,9 +4,11 @@
 //     closeOthers()：打開面板前關掉其他下拉；onChange(status, names)：搭配改變時通知頁面
 import { PetStage } from './stage.js';
 import { PETS } from './data.js';
-import { SETS, CATEGORIES, itemById } from './accessories.js';
+import { SETS, CATEGORIES, itemById, catGroup } from './accessories.js';
+import { SCENES } from './scenes.js';
 
 const petName = (id) => PETS.find((p) => p.id === id)?.name || '';
+const sceneName = (id) => SCENES.find((s) => s.id === id)?.name || '';
 const setOf = (id) => SETS.find((s) => s.items.includes(id));
 const nameList = (defs) => defs.map((d) => d.name).join('、');
 
@@ -41,7 +43,7 @@ export function mountOutfitPanel(stage, { dock, row, toastHost, closeOthers = ()
         <div class="item-grid" id="itemGrid"></div>
       </section>
     </div>
-    <div class="bag-foot"><span id="outfitStatus">未穿戴配件</span><button id="bagClear">清空配件</button></div>`;
+    <div class="bag-foot"><span id="outfitStatus">未穿戴配件</span><button id="bagClear">移除全部配件</button></div>`;
   dock.appendChild(bag);
   const toastEl = document.createElement('div');
   toastEl.className = 'toast';
@@ -86,7 +88,11 @@ export function mountOutfitPanel(stage, { dock, row, toastHost, closeOthers = ()
       b.dataset.set = set.id;
       b.title = `套用「${set.name}」：${set.items.map((id) => itemById(id).name).join('、')}`;
       b.classList.toggle('special', !!set.special);
-      b.innerHTML = `<span class="sthumb"></span><span class="txt"><b>${set.name}${set.special ? '<i class="badge">特別服裝</i>' : ''}</b><small>${set.items.length} 件 · 推薦：${petName(set.pet)}${set.pet === cur ? ' ★' : ''}</small><em class="full">✓ 完整穿戴</em></span>`;
+      b.classList.toggle('deluxe', !!set.deluxe);
+      const badge = set.special ? '<i class="badge">特別服裝</i>' : set.deluxe ? '<i class="badge deluxe">華麗加飾</i>' : '';
+      const count = set.deluxe ? `${set.items.length} 組單品` : `${set.items.length} 件`;
+      const scene = set.scene ? `<small class="scene">推薦背景：${sceneName(set.scene)}（可自行切換）</small>` : '';
+      b.innerHTML = `<span class="sthumb"></span><span class="txt"><b>${set.name}${badge}</b><small>${count} · 推薦：${petName(set.pet)}${set.pet === cur ? ' ★' : ''}</small>${scene}<em class="full">✓ 完整穿戴</em></span>`;
       b.onclick = () => { const removed = stage.applySet(set.id); toast(removed.length ? `已套用「${set.name}」，位置重疊換下：${nameList(removed)}` : `已套用「${set.name}」`); };
       setGrid.appendChild(b);
     }
@@ -95,7 +101,7 @@ export function mountOutfitPanel(stage, { dock, row, toastHost, closeOthers = ()
   }
   // 分類（每件單品只屬於一個主要分類，「全部」不會重複）
   for (const c of CATEGORIES) {
-    const n = c.id === 'all' ? ITEMS_.length : ITEMS_.filter((it) => it.cat === c.id).length;
+    const n = c.id === 'all' ? ITEMS_.length : ITEMS_.filter((it) => catGroup(it.cat) === c.id).length;
     if (!n) continue;
     const b = document.createElement('button');
     b.className = 'cat' + (c.id === 'all' ? ' on' : '');
@@ -108,7 +114,7 @@ export function mountOutfitPanel(stage, { dock, row, toastHost, closeOthers = ()
     const b = document.createElement('button');
     b.className = 'item-card';
     b.dataset.item = it.id;
-    b.dataset.cat = it.cat;
+    b.dataset.cat = catGroup(it.cat);
     const set = setOf(it.id);
     b.title = `${it.name}${set ? `（${set.name}）` : ''}：點一下穿上，再點一下拿下`;
     b.innerHTML = `<span class="ithumb"></span><span class="nm">${it.name}</span><span class="ck" aria-hidden="true">✓</span>`;

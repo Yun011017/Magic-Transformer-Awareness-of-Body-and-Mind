@@ -66,17 +66,20 @@ for gi,(title,parts) in enumerate(GROUPS):
     if gi<5:
         gx=x0+gi*col_w; gy=y0
     else:
-        gx=x0; gy=y0+150
+        gx=x0; gy=y0+150+{5:0,6:110,7:170}[gi]
     text(title,gx-5.08,gy-12.7)
-    for k,(ref,lib,val,fp,nm,note) in enumerate(parts):
+    js=[r[0] for r in parts if r[0].startswith('J')]
+    ks=[r[0] for r in parts if not r[0].startswith('J')]
+    for (ref,lib,val,fp,nm,note) in parts:
         if gi<5:
+            k=[r[0] for r in parts].index(ref)
             x=G(gx+ (k%2)*25.4); y=G(gy+(k//2)*30.48)
         else:
             if ref.startswith('J'):
-                jx={'J2':0,'J3':1,'J4':2,'J5':3,'J6':4}[ref]
-                x=G(gx+160+jx*40.64-120); y=G(gy+60)
+                jx=js.index(ref)
+                x=G(gx+40+jx*40.64); y=G(gy+(60 if gi==5 else 30))
             else:
-                x=G(gx+(k%8)*30.48); y=G(gy+(k//8)*22.86)
+                k=ks.index(ref); x=G(gx+(k%8)*30.48); y=G(gy+(k//8)*22.86)
         place(ref,lib,val,fp,nm,x,y,note=note,dnp=ref in DNP)
 # ICs: separate column
 ix=x0+5*col_w+10.16
@@ -93,7 +96,7 @@ libsyms=''.join('    '+'\n    '.join(s.to_sexpr().strip().splitlines())+'\n' for
 out=f'''(kicad_sch (version 20230121) (generator eeschema)
   (uuid {ROOT})
   (paper "A2")
-  (title_block (title "Magic Transformer 類比訊號板") (comment 1 "依 docs/report/接線核對.html STEP 19 最終接線"))
+  (title_block (title "Magic Transformer 類比訊號板") (comment 1 "依 docs/report/接線核對.html STEP 19 最終接線＋STEP 11、12 回饋電路"))
   (lib_symbols
 {libsyms}  )
 {''.join(items)}  (sheet_instances (path "/" (page "1")))

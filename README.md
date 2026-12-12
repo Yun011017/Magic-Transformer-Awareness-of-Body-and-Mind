@@ -34,7 +34,7 @@ ESP32-S3 ──Wi-Fi／WebSocket──→ 網頁延伸互動（3D 虛擬寵物�
 | 控制 | ESP32-S3 Super Mini |
 | 顯示 | 現階段：1.44" ST7735S TFT（128×128, SPI，STEP 18 測試）；最終：Waveshare ESP32-S3-Touch-AMOLED-1.43C 圓形觸控螢幕板（466×466，顯示＋聲音，STEP 20） |
 | 燈光 | WS2812B RGB LED 燈環／單顆 |
-| 音效 | 現階段：PAM8403 功放 + 8Ω 0.5W 喇叭（之後改由 AMOLED 螢幕板負責） |
+| 音效 | 由 AMOLED 螢幕板內建音訊負責（STEP 20）；STEP 13 的 PAM8403 功放 + 喇叭已拆除 |
 | 觸覺 | 1027 扁平震動馬達 + 1N4007 保護二極體（5 V、PWM ≤ 60%） |
 | 電源 | 3.7V 鋰電池、充電／5V 升壓模組、滑動開關；類比 5 V 經 10 Ω＋100 µF RC 濾波 |
 
@@ -108,6 +108,16 @@ python3 -m http.server 8000
 - 沒有角、尾巴、翅膀、殼的角色會改用替代掛法：角套與線軸改戴在細頭箍上的成對小柱、尾部配件改掛在身體後下方的小支架、雨靴改成掛在身體下方、遮棚與星盤改架在頭頂後方、月牙維修夾改成側邊小支架。
 - 搭配、角色與背景都存在瀏覽器 localStorage，重新整理會還原；已經移除的舊配件 id 會自動略過。
 
+**單品縮圖：情境式物品圖示（剪影穿戴預覽）**
+
+單品區的每張卡片都用「情境式物品圖示」（contextual item icon，也叫剪影穿戴預覽／ghost silhouette）：配件畫在目前角色的淡色剪影上，一眼就看得出它戴在哪個部位。
+
+![情境式物品圖示的組成](docs/design/icon_anatomy.png)
+
+- 卡片由四層疊起來：① 淡紫色卡片底 → ② 幽靈剪影（目前角色、半透明單色，只用來指出部位）→ ③ 配件本體（全彩，是視覺焦點）→ ④ 名稱與穿戴狀態（穿上時出現 ✓、外框變紫色）。
+- 設計原則：剪影只負責「定位」，所以顏色淡、不畫五官細節；配件負責「辨識」，所以保持全彩。兩者對比清楚，剪影不會搶走配件的焦點。
+- 做法（`PetStage.renderItemThumbs`，`web/js/pets/stage.js`）：離屏建立目前角色並把配件掛上去，角色放在另一個圖層；先用 `overrideMaterial`（`#cbbfe8`、不透明度 0.5 的單色材質）只畫角色那一層當剪影，不清除畫面再正常畫配件那一層，最後輸出成 PNG 縮圖。相機從斜上方拍，項鍊、腰帶這類一圈的配件才看得出是環。換角色時縮圖會依新角色重畫。
+
 | 推薦角色 | 專屬背景 | 第一批套裝 | 第二批套裝（職人主題） |
 | --- | --- | --- | --- |
 | 貝貝 | 魔法星空 | — | — |
@@ -154,8 +164,8 @@ python3 -m http.server 8000
 - [x] STEP 16：實體 PPG 感測器，S 直接接 PPG_RAW 不分壓（PPG_RAW 約 60.9 mVpp）
 - [x] STEP 17：實體 Grove GSR 感測器；GSR 分級改為與基準的電壓差（0.04 V 有變化、0.10 V 變化明顯）
 - [x] STEP 18：1.44" TFT 測試，主程式加入螢幕顯示（`config.h` 的 `ENABLE_TFT`）；目前這顆螢幕 GND 焊盤脫落
-- [x] STEP 19：電源 RC 濾波（10 Ω＋100 µF）、PPG 感測器改接 3.3 V、LM393 加 1 MΩ 遲滯，穩定心跳偵測
-- [x] STEP 20：圓形 AMOLED 螢幕整合（Waveshare 1.43C，`firmware/amoled_beibei`），經 Wi-Fi 接收感測器資料，負責顯示與聲音
+- [ ] STEP 19（尚未接線）：電源 RC 濾波（10 Ω＋100 µF）、PPG 感測器改接 3.3 V、LM393 加 1 MΩ 遲滯，穩定心跳偵測
+- [x] STEP 20：圓形 AMOLED 螢幕整合（Waveshare 1.43C，`firmware/amoled_beibei`），經 Wi-Fi 接收感測器資料，負責顯示與聲音，拆除 STEP 13 的 PAM8403 與喇叭、STEP 8 的 LED 小燈支路
 - [x] 網頁 Demo：3D 虛擬寵物、即時波形、Baseline／Perception／Exploration／Reflection 四階段
 - [x] ESP32 韌體：ADC 讀取、中斷計算 BPM、GSR 基準分級、Wi-Fi + WebSocket、LittleFS 網頁（已實機燒錄）
 - [ ] 3D 列印貝殼外殼
@@ -190,9 +200,10 @@ tools/
 signals/
   generate_signals.py     產生擬真 PPG／GSR 階梯波形 CSV（Scopy Buffer 模式）
 hardware/                 腳位表、BOM
+  pcb/                    圓形類比訊號板（KiCad）
+  enclosure/              3D 列印外殼：上蓋＋底殼（CadQuery，STL／STEP）
 docs/                     實驗紀錄摘要、階段 Demo 流程、報告與接線核對網頁（docs/report/）
 simulation/               （待補）LTspice .asc 檔與模擬結果
-enclosure/                （待補）3D 外殼模型
 ```
 
 ## 參考資料

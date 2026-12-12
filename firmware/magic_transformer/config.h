@@ -31,7 +31,7 @@
 #if FULL_FEEDBACK
 #define ENABLE_WS2812 1  // 需要安裝 Adafruit NeoPixel 函式庫
 #define ENABLE_MOTOR 1
-#define ENABLE_SPEAKER 1
+#define ENABLE_SPEAKER 0  // STEP 20：聲音改由 AMOLED 螢幕板負責，PAM8403 已拆除
 #else
 #define ENABLE_WS2812 0
 #define ENABLE_MOTOR 0
