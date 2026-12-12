@@ -13,6 +13,12 @@ const pair = (L, R, fn) => [fn(-1, L), fn(1, R)];
 
 export const FIT = {
   beibei: {
+    // 第三批幻想服飾
+    garb: { top: -0.1, bottom: -0.3 },
+    foam: { x: 0.74, y: 0.5 },
+    trail: { part: 'shell_bottom', pos: [0.63, 0.14, 0.56], rot: [0, 0.85, 0] },
+    rings: pair('ear_L', 'ear_R', (sx, part) => ({ part, pos: [0, 0.03, 0], r: 0.078 })),
+    wrap: { part: 'ear_R', child: 0, pos: [0, -0.05, 0], rx: 0.082, rz: 0.082, h: 0.05 },
     helmet: { back: true, rho: 0.6, dy: 0.06 }, // 耳朵短，整個包在泡泡裡
     crown: { y: 0.2, tilt: -0.05 },
     neck: { y: -0.15 },
@@ -30,6 +36,12 @@ export const FIT = {
     trim: { part: 'shell_bottom', pos: [0, 0.17, 0.965], rot: [0, 0, 0], scale: 1 },
   },
   rabbit: {
+    // 第三批幻想服飾
+    garb: { top: -0.13, bottom: -0.31 },
+    wrap: { part: 'ear_R', child: 0, pos: [0, -0.13, 0], rx: 0.125, rz: 0.068, h: 0.09 },
+    rings: pair('ear_L', 'ear_R', (sx, part) => ({ part, child: 0, pos: [0, 0.2, 0], rx: 0.1, rz: 0.055 })),
+    seat: { part: 'moon' },
+    cuffs: pair('paw_L', 'paw_R', (sx, part) => ({ part, pos: [0, 0.01, 0], r: 0.085 })),
     helmet: { rho: 0.6, dy: 0.04, open: 0.5, ports: [{ part: 'ear_L', r: 0.08 }, { part: 'ear_R', r: 0.08 }] },
     crown: { y: 0.27, tilt: -0.04 },
     brow: { y: 0.3 },
@@ -45,6 +57,13 @@ export const FIT = {
     above: { y: 0.24, z: -0.2 },
   },
   axolotl: {
+    // 第三批幻想服飾
+    garb: { top: -0.04, bottom: -0.39, vdip: 0.22 },
+    sash: { y: -0.17, tilt: -0.07 },
+    bows: { x: 0.8, y: 0.3 },
+    wrap: { part: 'gill_R2', child: 0, pos: [-0.07, 0, 0], rot: [0, 0, Math.PI / 2], rx: 0.062, rz: 0.08, h: 0.05 },
+    rings: pair('gill_L1', 'gill_R1', (sx, part) => ({ part, child: 0, pos: [-0.075 * sx, 0, 0], rot: [0, 0, Math.PI / 2], rx: 0.058, rz: 0.078 })),
+    cuffs: pair('leg_FL', 'leg_FR', (sx, part) => ({ part, pos: [0, 0.02, 0], r: 0.09, comp: true })),
     helmet: { rho: 0.62, dy: 0.03, open: 0.48, ports: [{ part: 'gill_L1', r: 0.075 }, { part: 'gill_L2', r: 0.075 }, { part: 'gill_L3', r: 0.075 }, { part: 'gill_R1', r: 0.075 }, { part: 'gill_R2', r: 0.075 }, { part: 'gill_R3', r: 0.075 }] },
     crown: { y: 0.3 },
     neck: { y: -0.33, tilt: 0.02 },
@@ -59,6 +78,13 @@ export const FIT = {
     above: { y: 0.24, z: -0.25 },
   },
   dragon: {
+    // 第三批幻想服飾
+    garb: { top: -0.03, bottom: -0.38 },
+    rings: pair('horn_L', 'horn_R', (sx, part) => ({ part, pos: [0, -0.085, 0], r: 0.068 })),
+    wrap: { part: 'horn_R', pos: [0, -0.03, 0], rx: 0.055, rz: 0.055, h: 0.05 },
+    cuffs: pair('foot_L', 'foot_R', (sx, part) => ({ part, pos: [0, 0.02, 0], r: 0.088 })),
+    charms: pair('wing_L', 'wing_R', (sx, part) => ({ part, pos: [0.3 * sx, -0.1, 0.02], scale: 0.7 })),
+    sleeves: pair('wing_L', 'wing_R', (sx, part) => ({ part, pos: [0.07 * sx, 0.015, 0], axis: 'x', rx: 0.095, rz: 0.045, len: 0.08 })),
     helmet: { ports: [{ part: 'horn_L', r: 0.07 }, { part: 'horn_R', r: 0.07 }, { part: 'wing_L', r: 0.1, oval: 1.6 }, { part: 'wing_R', r: 0.1, oval: 1.6 }] },
     crown: { y: 0.41 },
     neck: { y: -0.1, tilt: -0.07, lift: 0.03 },
@@ -74,6 +100,12 @@ export const FIT = {
     above: { y: 0.05, z: -0.34, back: true },
   },
   jelly: {
+    // 第三批幻想服飾：衣服圍在傘體下半、蓋過傘緣
+    garb: { top: 0.2, bottom: -0.05, swell: 0.11, vdip: 0 },
+    sash: { y: -0.02 },
+    hood: { veil: true, top: 0.5, arch: 0.38, hem: -0.14, hemLift: 0.13, open: 1.3 },
+    cuffs: pair('tentacle_1', 'tentacle_5', (sx, part) => ({ part, pos: [0, -0.3, 0], r: 0.07 })),
+    wrap: { part: 'tentacle_5', pos: [0, -0.2, 0], rx: 0.07, rz: 0.07, h: 0.06 },
     helmet: { rho: 0.7, dy: 0.05, open: 0.35 },
     crown: { y: 0.46 },
     // 頸部飾品戴在傘緣，腰部飾品戴在傘緣下的荷葉邊外圈，兩圈分開才不會擠在一起
@@ -88,6 +120,12 @@ export const FIT = {
     above: { y: 0.3, z: -0.25 },
   },
   sprout: {
+    // 第三批幻想服飾
+    garb: { top: -0.2, bottom: -0.43 },
+    sash: { y: -0.29, tilt: 0.03 },
+    rings: pair('leaf_L', 'leaf_R', (sx, part) => ({ part, child: 0, pos: [0, -0.17, 0], rx: 0.15, rz: 0.055 })),
+    wrap: { part: 'leaf_R', child: 0, pos: [0, -0.08, 0], rx: 0.175, rz: 0.058, h: 0.07 },
+    cuffs: pair('root_L', 'root_R', (sx, part) => ({ part, pos: [0, -0.04, 0], r: 0.052 })),
     helmet: { rho: 0.82, dy: 0.12, open: 0.45, ports: [{ part: 'leaf_L', r: 0.09 }, { part: 'leaf_R', r: 0.09 }] },
     crown: { y: 0.4 },
     neck: { y: -0.045, lift: 0.022, pend: 0.62 },
@@ -100,6 +138,12 @@ export const FIT = {
     above: { y: 0.3, z: -0.28 },
   },
   moth: {
+    // 第三批幻想服飾（衣服背面留開口給四片翅膀）
+    garb: { top: -0.1, bottom: -0.38 },
+    rings: pair('antenna_L', 'antenna_R', (sx, part) => ({ part, pos: [0.012 * sx, 0.1, 0], rot: [0, 0, -0.12 * sx], r: 0.032 })),
+    wrap: { part: 'antenna_R', pos: [0.012, 0.1, 0], rot: [0, 0, -0.12], rx: 0.034, rz: 0.034, h: 0.05 },
+    charms: pair('wing_LL', 'wing_LR', (sx, part) => ({ part, child: 0, pos: [0.4, -0.1, 0.02], rot: [0, 0, 0.62], scale: 0.9 })),
+    sleeves: pair('wing_UL', 'wing_UR', (sx, part) => ({ part, child: 0, pos: [0.1, 0, 0], axis: 'x', rx: 0.165, rz: 0.06, len: 0.1 })),
     helmet: { ports: [{ part: 'antenna_L', r: 0.06 }, { part: 'antenna_R', r: 0.06 }, { part: 'wing_UL', r: 0.1, oval: 1.6 }, { part: 'wing_UR', r: 0.1, oval: 1.6 }, { part: 'wing_LL', r: 0.1, oval: 1.6 }, { part: 'wing_LR', r: 0.1, oval: 1.6 }] },
     crown: { y: 0.3 },
     neck: { y: -0.19, tilt: 0.03 },
@@ -132,6 +176,12 @@ export const FIT = {
     wrap: { part: 'fin_R', pos: [0.3, 0.035, 0], axis: 'x', rx: 0.14, rz: 0.055, h: 0.07 },
   },
   snail: {
+    // 第三批幻想服飾（頭部座標）
+    garb: { top: -0.14, bottom: -0.33, swell: 0.04 },
+    collar: { top: -0.17, bottom: -0.34, flare: 0.09 },
+    rings: pair('antenna_L', 'antenna_R', (sx, part) => ({ part, pos: [0.026 * sx, 0.12, 0], rot: [0, 0, -0.2 * sx], r: 0.04 })),
+    wrap: { part: 'antenna_R', pos: [0.026, 0.12, 0], rot: [0, 0, -0.2], rx: 0.042, rz: 0.042, h: 0.05 },
+    shellwrap: { part: 'shell', r: 0.5, half: 0.33 },
     helmet: { back: true, ports: [{ part: 'antenna_L', r: 0.06 }, { part: 'antenna_R', r: 0.06 }] },
     crown: { y: 0.2 },
     neck: { y: -0.16 },

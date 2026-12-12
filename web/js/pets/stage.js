@@ -251,14 +251,16 @@ export class PetStage {
   }
   toggle(id) { if (this.isWorn(id) || this.isHidden(id)) { this.remove(id); return []; } return this.wear(id); }
   clearAccessories() { for (const id of this.wornIds()) this.detach(id); this.outfit = []; this.hidden = []; this.changed([]); }
-  // 套用套裝：整套穿上，只換下和套裝單品位置重疊的配件，其他相容的配件保留；之後可以再到單品區自己加減
+  // 套用套裝：選了新的就整套換成新的（先脫下目前所有配件，不和其他配件疊穿）；之後可以再到單品區自己加減，變成「自訂搭配」
   applySet(setId) {
     const set = setById(setId);
     if (!this.allowed(set)) return [];
-    const removed = [];
-    for (const id of set.items) for (const r of this.wear(id, { silent: true })) if (!set.items.includes(r.id) && !removed.includes(r)) removed.push(r);
-    this.changed(removed);
-    return removed;
+    for (const id of this.wornIds()) this.detach(id);
+    this.outfit = [];
+    this.hidden = [];
+    for (const id of set.items) this.wear(id, { silent: true });
+    this.changed([]);
+    return [];
   }
   // 完整穿戴的套裝；搭配剛好等於某一套時回傳那一套，否則是自訂搭配
   completeSets() { return this.sets().filter((s) => s.items.every((id) => this.isWorn(id))); }

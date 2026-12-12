@@ -33,7 +33,7 @@ export function mountOutfitPanel(stage, { dock, row, toastHost, closeOthers = ()
     </div>
     <div class="bag-body">
       <section class="pane on" data-pane="sets">
-        <p class="pane-note">套裝是推薦搭配，每隻角色都能穿；套用時只換下位置重疊的配件，其他配件會保留，之後也能到單品區再加減。</p>
+        <p class="pane-note">套裝是推薦搭配，每隻角色都能穿；選新的套裝會整套換新，之後也能到單品區再加減（變成自訂搭配）。</p>
         <div class="set-grid" id="setGrid"></div>
       </section>
       <section class="pane" data-pane="items">
@@ -75,7 +75,7 @@ export function mountOutfitPanel(stage, { dock, row, toastHost, closeOthers = ()
     for (const p of bag.querySelectorAll('.pane')) p.classList.toggle('on', p.dataset.pane === tab);
   }
 
-  // 套裝卡片：目前角色推薦的排前面；每隻角色都能套用任何一套（只換下位置重疊的配件）
+  // 套裝卡片：目前角色推薦的排前面；每隻角色都能套用任何一套（套用時整套換新）
   function renderSets() {
     const cur = stage.def.id;
     const list = [...SETS_].sort((a, b) => (b.pet === cur) - (a.pet === cur));

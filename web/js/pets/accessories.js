@@ -390,6 +390,161 @@ function skirtFit(a) {
   return { ...a.fit.waist, flare: 0.55, ...(a.fit.skirt || {}) };
 }
 
+// ---------- 第三批：九款「生物延伸的幻想服飾」用的版型工具 ----------
+// 橢球表面上高度 y、方位 θ 的點（θ=0 正前方），沿表面法線往外 lift；回傳點與法線
+function ePoint(a, y, th, lift = 0) {
+  const yy = Math.max(-a.R.y * 0.995, Math.min(a.R.y * 0.995, y));
+  const k = Math.sqrt(Math.max(0, 1 - (yy / a.R.y) ** 2));
+  const p = V(a.R.x * k * Math.sin(th), yy, a.R.z * k * Math.cos(th));
+  const n = V(p.x / a.R.x ** 2, p.y / a.R.y ** 2, p.z / a.R.z ** 2).normalize();
+  return { p: p.add(a.C).addScaledVector(n, lift), n };
+}
+// 物件的 +Z 對準法線、+Y 盡量朝上（沿表面往上）
+function orientTo(obj, n, up = V(0, 1, 0)) {
+  const z = n.clone().normalize();
+  let x = new THREE.Vector3().crossVectors(up, z);
+  if (x.lengthSq() < 1e-6) x.set(1, 0, 0);
+  x.normalize();
+  const y = new THREE.Vector3().crossVectors(z, x);
+  obj.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(x, y, z));
+  return obj;
+}
+// 服裝的上下緣（相對表面球心）；fit.garb 可以逐角色覆寫
+function garbFit(a) {
+  return { top: a.fit.neck.y - 0.02, bottom: -0.84 * a.R.y, swell: 0, vdip: 0.06, ...(a.fit.garb || {}) };
+}
+const asFn = (v) => (typeof v === 'function' ? v : () => v);
+// 一片貼著身體的衣料：θ 從 th0 到 th1，每個 θ 由 top(θ) 往下到 bot(θ)
+// lift(θ,v)：離表面距離；flare(θ,v)：水平往外張；color(θ,v)：每一面的顏色（低多邊形分面著色）
+// 回傳的網格附 at(θ,v)：取衣料上的點，給滾邊、扣子對齊用
+function garment(a, { th0 = 0, th1 = Math.PI * 2, top, bot, lift = 0.02, flare = 0, color = '#ffffff', nTh = 30, nV = 6, material }) {
+  const T = asFn(top), B = asFn(bot), L = asFn(lift), CF = asFn(color);
+  const F = typeof flare === 'function' ? flare : (th, v) => flare * v * v;
+  const zr = a.R.z / a.R.x;
+  const at = (th, v, out = 0) => {
+    const y = T(th) + (B(th) - T(th)) * v;
+    const q = ePoint(a, y, th, L(th, v, y) + out);
+    const f = F(th, v);
+    q.p.x += Math.sin(th) * f;
+    q.p.z += Math.cos(th) * f * zr;
+    return q;
+  };
+  const grid = [];
+  for (let j = 0; j <= nV; j++) {
+    const row = [];
+    for (let i = 0; i <= nTh; i++) row.push(at(th0 + ((th1 - th0) * i) / nTh, j / nV).p);
+    grid.push(row);
+  }
+  const pos = [], col = [], c = new THREE.Color();
+  for (let j = 0; j < nV; j++) for (let i = 0; i < nTh; i++) {
+    const a0 = grid[j][i], a1 = grid[j][i + 1], b0 = grid[j + 1][i], b1 = grid[j + 1][i + 1];
+    c.set(CF(th0 + ((th1 - th0) * (i + 0.5)) / nTh, (j + 0.5) / nV));
+    for (const p of [a0, b0, a1, a1, b0, b1]) { pos.push(p.x, p.y, p.z); col.push(c.r, c.g, c.b); }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  geo.computeVertexNormals();
+  const m = new THREE.Mesh(geo, material || mat('#ffffff', { vertexColors: true, side: THREE.DoubleSide }));
+  m.userData.at = at;
+  return m;
+}
+// 沿衣料邊緣的滾邊：samples = [[θ, v], …]
+function edgeTrim(cloth, samples, w, t, material, out = 0.007) {
+  const q = samples.map(([th, v]) => cloth.userData.at(th, v, out));
+  return ribbon(q.map((x) => x.p), q.map((x) => x.n), w, t, material, false);
+}
+const sweep = (th0, th1, v, n = 24) => Array.from({ length: n + 1 }, (_, i) => [th0 + ((th1 - th0) * i) / n, v]);
+const down = (th, n = 8) => Array.from({ length: n + 1 }, (_, i) => [th, i / n]);
+// 鱗片、葉片、花瓣：上緣掛在 (y, θ)，往下垂，下緣往外翻 tilt
+function shingle(a, y, th, { w, h, d = 0.022, color, lift = 0.03, tilt = 0.25, detail = 1, material, flare = 0 }) {
+  const q = ePoint(a, y - h * 0.45, th, lift);
+  const m = lowBall(color, 1, detail, [w / 2, h / 2, d], material ? { material } : undefined);
+  m.position.copy(q.p).add(V(Math.sin(th) * flare, 0, Math.cos(th) * flare));
+  orientTo(m, q.n);
+  m.rotateX(-tilt);
+  return m;
+}
+// 掛在會動部位上的「框架」：可以沿用部位裡某個子物件（耳朵、鰓瓣、翅膀）的位置與方向，
+// 讓套環、袖帶貼著那個形狀；spec = { part, child?, pos, rot?, scale?, comp? }
+function frameOn(g, a, spec, obj) {
+  const p = spec && a.parts?.[spec.part];
+  if (!p) return false;
+  const host = G('frame');
+  if (spec.child != null) {
+    const c = p.children[spec.child];
+    if (!c) return false;
+    host.position.copy(c.position);
+    host.quaternion.copy(c.quaternion);
+    host.scale.set(Math.sign(c.scale.x) || 1, 1, 1); // 左右鏡像的翅膀、鰭
+  }
+  if (spec.comp) host.scale.set(host.scale.x / p.scale.x, 1 / p.scale.y, 1 / p.scale.z);
+  obj.position.set(...(spec.pos || [0, 0, 0]));
+  if (spec.rot) obj.rotation.set(...spec.rot);
+  if (spec.scale) obj.scale.multiplyScalar(spec.scale);
+  host.add(obj);
+  (g.userData.extra ||= []).push([p, host]);
+  return true;
+}
+function pairOn(g, a, specs, make) {
+  let ok = false;
+  if (specs && a.parts) for (const [i, sx] of [[0, -1], [1, 1]]) ok = frameOn(g, a, specs[i], make(sx, specs[i])) || ok;
+  return ok;
+}
+// 橢圓套環（沿 Y 軸）：rx、rz 是兩個方向的半徑，h 是寬度
+function band(rx, rz, h, color, opts = {}) {
+  const geo = new THREE.CylinderGeometry(1, 1, h, opts.seg || 12, 1, true);
+  const m = new THREE.Mesh(geo, mat(color, { side: THREE.DoubleSide }));
+  m.scale.set(rx, 1, rz);
+  const o = G('band');
+  o.add(m);
+  if (opts.rim) for (const y of [-h / 2, h / 2]) {
+    const r = new THREE.Mesh(new THREE.TorusGeometry(1, 0.11, 4, opts.seg || 12), mat(opts.rim));
+    r.rotation.x = Math.PI / 2;
+    r.scale.set(rx, rz, (rx + rz) * 0.5);
+    r.position.y = y;
+    o.add(r);
+  }
+  return o;
+}
+// 小方扣（方框）
+function buckle(s, color) {
+  const m = new THREE.Mesh(new THREE.TorusGeometry(s, s * 0.22, 3, 4), mat(color, { roughness: 0.35, metalness: 0.45 }));
+  m.rotation.z = Math.PI / 4;
+  return m;
+}
+// 頭側的固定點（髮夾類）：表面座標 x、y 以身體半徑為單位
+function headSpot(a, side = 1, fx = 0.62, fy = 0.62, lift = 0.04) {
+  const x = fx * a.R.x * side, y = fy * a.R.y;
+  const o = G('spot');
+  o.position.copy(a.surf.point(x, y, lift));
+  a.surf.orient(o, x, y);
+  return o;
+}
+// 半透明薄片（浮紗、鰭葉）：寫入深度關掉、雙面，畫在其他東西之後
+const gauzeMat = () => shared('gauze', () => new THREE.MeshStandardMaterial({ color: '#ffffff', vertexColors: true, transparent: true, opacity: 0.55, roughness: 0.15, metalness: 0.05, flatShading: true, depthWrite: false, side: THREE.DoubleSide }));
+// 垂墜的流蘇（掛點在原點、往 -y）
+function tassel(len, r, color, capColor) {
+  const o = G('tassel');
+  add(o, new THREE.Mesh(new THREE.CylinderGeometry(0.004, 0.004, len * 0.35, 4), mat(capColor)), 0, -len * 0.17, 0);
+  add(o, lowBall(capColor, r * 0.8, 0), 0, -len * 0.36, 0);
+  const body = new THREE.Mesh(new THREE.ConeGeometry(r, len * 0.62, 6), mat(color));
+  body.position.y = -len * 0.36 - len * 0.31;
+  o.add(body);
+  return o;
+}
+// 波浪飄帶（從原點往 dir 方向飄，末端呈波浪）
+function waveRibbon(len, w, color, dir = 1, phase = 0) {
+  const pts = [], nrms = [];
+  for (let i = 0; i <= 14; i++) {
+    const s = i / 14;
+    pts.push(V(dir * s * len, -s * len * 0.55 + Math.sin(s * Math.PI * 2 + phase) * 0.018, Math.sin(s * Math.PI * 1.5) * 0.02));
+    nrms.push(V(0, 0.2, 1));
+  }
+  const m = ribbon(pts, nrms, w * 1, 0.008, mat(color, { side: THREE.DoubleSide }), false);
+  return m;
+}
+
 // ---------- 單品 ----------
 // cat：介面分類；zones：實際佔用的位置（同位置互斥），可以依角色決定；set：所屬套裝（只用來標示推薦）
 export const CATEGORIES = [
@@ -1849,6 +2004,831 @@ export const ITEMS = [
       return g;
     },
   },
+
+  // ====== 第三批：九款「生物延伸的幻想服飾」（每套一件主服裝＋兩件配件，全角色適配） ======
+  // ---- 汐光貝襟（推薦：貝貝） ----
+  {
+    id: 'tide_shell_jacket', name: '貝襟短外衣', cat: 'clothes', tags: ['海洋', '珍珠'], zones: ['torso', 'skirt'], preview: true,
+    build(a) {
+      const g = G(this.id), f = garbFit(a);
+      const top = f.top, bot = f.bottom, swell = f.swell;
+      const lift = (th, v) => 0.018 + swell * v * v;
+      // 側面與背面：湖水藍短衣身，前面留開口
+      const body = garment(a, { th0: 0.55, th1: Math.PI * 2 - 0.55, top: top - 0.02, bot, lift, flare: 0.025, color: (th, v) => (v > 0.82 ? '#93c4dd' : '#a9d4ea') });
+      g.add(body);
+      g.add(edgeTrim(body, sweep(0.55, Math.PI * 2 - 0.55, 1, 30), 0.014, 0.012, mat('#cbb8ec')));
+      g.add(edgeTrim(body, sweep(0.55, Math.PI * 2 - 0.55, 0, 30), 0.014, 0.012, mat('#cbb8ec')));
+      // 前面兩片霧白扇貝衣襟：外緣高、往中間下方收，表面有放射折面
+      for (const sx of [-1, 1]) {
+        const c0 = 0.04 * sx, c1 = 1.25 * sx;
+        const lo = Math.min(c0, c1), hi = Math.max(c0, c1);
+        const lap = garment(a, {
+          th0: lo, th1: hi, nTh: 16, nV: 5,
+          top: (th) => { const s = (th - lo) / (hi - lo); const u = sx > 0 ? s : 1 - s; return top + 0.01 + 0.05 * Math.sin(u * Math.PI * 0.85); },
+          bot: (th) => bot + 0.01,
+          lift: (th, v) => 0.034 + swell * v * v + 0.016 * Math.abs(Math.sin(((th - lo) / (hi - lo)) * Math.PI * 4)),
+          flare: 0.035,
+          color: (th, v) => (Math.floor(((th - lo) / (hi - lo)) * 8) % 2 ? '#fbfcff' : v > 0.6 ? '#dfe6f2' : '#eef2f9'),
+        });
+        g.add(lap);
+        g.add(edgeTrim(lap, sweep(lo, hi, 0, 16), 0.016, 0.012, mat('#cbb8ec'), 0.008));
+        g.add(edgeTrim(lap, down(sx > 0 ? lo : hi, 6), 0.016, 0.012, mat('#cbb8ec'), 0.008));
+        // 兩側小珍珠扣
+        const q = lap.userData.at(0.2 * sx, 0.55, 0.02);
+        const pearl = add(g, lowBall(CREAM, 0.02, 1, [1, 1, 1], { material: pearlMat() }), q.p.x, q.p.y, q.p.z);
+        pearl.userData.noClash = true;
+      }
+      return g;
+    },
+  },
+  {
+    id: 'tide_foam_clip', name: '泡沫耳夾', cat: 'head', tags: ['海洋', '珍珠'], zones: ['head_r'], preview: true,
+    build(a) {
+      const g = G(this.id);
+      const o = G('foam_clip');
+      // 三顆大小不同的奶油白珍珠
+      for (const [x, y, r] of [[0, 0, 0.03], [0.035, -0.022, 0.022], [-0.006, -0.04, 0.018]]) add(o, lowBall(CREAM, r, 1, [1, 1, 1], { material: pearlMat() }), x, y, 0.02);
+      // 兩片半透明薄荷鰭葉
+      const fins = [];
+      for (const [ang, s] of [[0.5, 1], [1.05, 0.82]]) {
+        const fin = G('fin');
+        const leaf = lowBall('#b5ead8', 1, 1, [0.05 * s, 0.02 * s, 0.008], { material: softGlass('#b5ead8', 0.72) });
+        leaf.position.x = 0.05 * s;
+        fin.add(leaf);
+        fin.rotation.z = ang;
+        fin.position.set(0.02, 0.012, 0.01);
+        o.add(fin);
+        fins.push(fin);
+      }
+      // 背面的簡單夾具
+      add(o, new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.018, 0.012), mat('#cbb8ec')), 0, -0.01, -0.004);
+      const spot = headSpot(a, 1, a.fit.foam?.x ?? 0.7, a.fit.foam?.y ?? 0.52, 0.035);
+      o.scale.setScalar(sc(a) * 1.35);
+      spot.add(o);
+      g.add(spot);
+      g.userData.sway = (t) => { for (const [i, f] of fins.entries()) f.rotation.y = Math.sin(t * 1.6 + i) * 0.18; };
+      return g;
+    },
+  },
+  {
+    id: 'tide_ribbon_tails', name: '浪尾飄帶', cat: 'hanging', tags: ['海洋'], zones: ['trail'], preview: true,
+    build(a) {
+      const g = G(this.id);
+      const o = G('ribbon_tails');
+      // 可拆卸固定座：淡紫圓角座＋兩顆珍珠
+      add(o, lowBall('#cbb8ec', 1, 1, [0.055, 0.032, 0.024]), 0, 0, 0);
+      for (const sx of [-1, 1]) add(o, lowBall(CREAM, 0.011, 0, [1, 1, 1], { material: pearlMat() }), 0.022 * sx, 0.004, 0.018);
+      // 兩條短飄帶（薄荷綠、淡紫），往外下方飄，末端波浪
+      const rbs = [];
+      for (const [col, ph, dy] of [['#b5ead8', 0, 0], ['#d4c2f0', 1.4, -0.016]]) {
+        const sw = G('swing');
+        sw.position.set(0.03, dy, 0.004);
+        sw.add(waveRibbon(0.27, 0.04, col, 1, ph));
+        o.add(sw);
+        rbs.push(sw);
+      }
+      if (!frameOn(g, a, a.fit.trail, o)) {
+        const s = sideSpot(a, 1, 0.03, -0.06);
+        o.position.copy(s.p);
+        orientTo(o, s.n);
+        g.add(o);
+      }
+      g.userData.sway = (t) => { for (const [i, r] of rbs.entries()) { r.rotation.z = Math.sin(t * 1.5 + i * 1.1) * 0.12; r.rotation.y = Math.sin(t * 1.1 + i) * 0.1; } };
+      return g;
+    },
+  },
+  // ---- 月蝕游俠（推薦：月眠兔） ----
+  {
+    id: 'eclipse_vest', name: '弧月短背心', cat: 'clothes', tags: ['月亮', '旅行'], zones: ['torso', 'skirt'], preview: true,
+    build(a) {
+      const g = G(this.id), f = garbFit(a);
+      const CH = '#5d5670', MV = '#9d8fbf', SV = mat('#dcdbe6', { roughness: 0.35, metalness: 0.4 });
+      const lift = (th, v) => 0.02 + f.swell * v * v;
+      // 霧灰紫底：整圈短背心
+      const base = garment(a, { top: f.top, bot: f.bottom, lift, flare: 0.02, color: (th, v) => (v > 0.85 ? '#8f80b3' : MV) });
+      g.add(base);
+      g.add(edgeTrim(base, sweep(0, Math.PI * 2, 0, 36), 0.014, 0.012, SV));
+      g.add(edgeTrim(base, sweep(0, Math.PI * 2, 1, 36), 0.014, 0.012, SV));
+      // 炭灰弧形衣片：從左肩斜斜包到右前方（兩片弧形交疊）
+      const diag = (th) => { const s = (th + 2.4) / 3.1; return f.top + (f.bottom - f.top) * (0.25 + 0.75 * s); };
+      const over = garment(a, { th0: -2.4, th1: 0.7, nTh: 24, top: f.top - 0.002, bot: diag, lift: (th, v) => lift(th, v) + 0.012, flare: 0.022, color: (th, v) => (Math.floor(v * 4) === 2 ? '#665e7b' : CH) });
+      g.add(over);
+      g.add(edgeTrim(over, sweep(-2.4, 0.7, 1, 24), 0.016, 0.012, SV, 0.008));
+      // 月牙扣（柔銀）
+      const q = over.userData.at(0.62, 0.7, 0.02);
+      const moon = new THREE.Mesh(new THREE.TorusGeometry(0.026, 0.008, 4, 10, Math.PI * 1.4), SV);
+      moon.position.copy(q.p);
+      orientTo(moon, q.n);
+      moon.rotateZ(0.6);
+      g.add(moon);
+      return g;
+    },
+  },
+  {
+    id: 'eclipse_ear_wrap', name: '單耳纏帶', cat: 'head', tags: ['月亮', '旅行'], zones: ['wrap_r'], preview: true,
+    build(a) {
+      const g = G(this.id);
+      const w = a.fit.wrap;
+      const make = (rx, rz, h) => {
+        const o = G('ear_wrap');
+        const strip = band(rx * 1.06, rz * 1.12, h, '#7d6fa3', { rim: '#5d5670', seg: 12 });
+        o.add(strip);
+        const bk = buckle(Math.min(0.022, h * 0.42), '#dcdbe6');
+        bk.position.set(0, 0, rz * 1.2 + 0.006);
+        o.add(bk);
+        return o;
+      };
+      if (w && a.parts) {
+        const o = make(w.rx, w.rz, w.h ?? 0.06);
+        if (w.axis === 'x') o.rotation.z = Math.PI / 2;
+        const holder = G('wrap_axis');
+        holder.add(o);
+        if (frameOn(g, a, { ...w, rot: w.rot }, holder)) return g;
+      }
+      // 沒有長耳的角色：頭部右側一小段纏帶＋扣
+      const strap = garment(a, { th0: 1.05, th1: 1.75, nTh: 8, nV: 2, top: 0.62 * a.R.y, bot: 0.46 * a.R.y, lift: 0.02, color: '#7d6fa3' });
+      g.add(strap);
+      const q = strap.userData.at(1.4, 0.5, 0.012);
+      const bk = buckle(0.018, '#dcdbe6');
+      bk.position.copy(q.p);
+      orientTo(bk, q.n);
+      bk.rotateZ(Math.PI / 4);
+      g.add(bk);
+      return g;
+    },
+  },
+  {
+    id: 'eclipse_moon_cushion', name: '月牙座護墊', cat: 'tail', tags: ['月亮', '旅行'], zones: ['seat'], preview: true,
+    build(a) {
+      const g = G(this.id);
+      const PAD = '#9d8fbf', STRAP = '#4e475f';
+      // 沿弧線的軟墊（tube）＋兩條固定帶
+      const make = (pts, r) => {
+        const o = G('cushion');
+        const curve = new THREE.CatmullRomCurve3(pts);
+        o.add(new THREE.Mesh(new THREE.TubeGeometry(curve, 20, r, 7, false), mat(PAD)));
+        for (const u of [0, 1]) add(o, lowBall(PAD, r, 1), ...curve.getPoint(u).toArray());
+        // 縫線（淡色細環）
+        for (const u of [0.2, 0.4, 0.6, 0.8]) {
+          const p = curve.getPoint(u), t = curve.getTangent(u);
+          const s = new THREE.Mesh(new THREE.TorusGeometry(r * 1.01, 0.003, 3, 10), mat('#b3a6d1'));
+          s.position.copy(p);
+          s.quaternion.setFromUnitVectors(V(0, 0, 1), t);
+          o.add(s);
+        }
+        for (const u of [0.3, 0.7]) {
+          const p = curve.getPoint(u), t = curve.getTangent(u);
+          const s = new THREE.Mesh(new THREE.TorusGeometry(r * 1.08, 0.012, 4, 10), mat(STRAP));
+          s.position.copy(p);
+          s.quaternion.setFromUnitVectors(V(0, 0, 1), t);
+          s.scale.z = 2.2;
+          o.add(s);
+        }
+        return o;
+      };
+      // 月眠兔：沿月牙內緣、在身體前方
+      if (a.fit.seat && a.parts?.[a.fit.seat.part]) {
+        const pts = [];
+        for (let i = 0; i <= 12; i++) {
+          const ang = Math.PI * (1.2 + (0.6 * i) / 12);
+          const s = (ang - Math.PI * 0.97) / (Math.PI * 1.06);
+          const r = 0.52 - 0.2 * Math.sin(Math.PI * s) - 0.045;
+          pts.push(V(Math.cos(ang) * r, Math.sin(ang) * r + 0.035, 0));
+        }
+        const o = make(pts, 0.056);
+        o.scale.z = 1.5;
+        frameOn(g, a, { part: a.fit.seat.part, pos: [0, 0, 0.125] }, o);
+        return g;
+      }
+      // 其他角色：身體正下方前緣的一條弧形軟墊
+      const y = Math.max(a.fit.below.y * 0.9, -0.86 * a.R.y);
+      const pts = [];
+      for (let i = 0; i <= 10; i++) pts.push(ePoint(a, y, -1.1 + (2.2 * i) / 10, 0.05).p);
+      g.add(make(pts, 0.045));
+      return g;
+    },
+  },
+  // ---- 溪石水紋（推薦：泡泡螈） ----
+  {
+    id: 'ripple_tunic', name: '水紋交襟衣', cat: 'clothes', tags: ['溪流', '水紋'], zones: ['torso', 'skirt'], preview: true,
+    build(a) {
+      const g = G(this.id), f = garbFit(a);
+      const WATER = '#b9d8ee', GT = '#7fa9a8', CR = '#f3ead6';
+      // 交襟：前面 V 字領口（露出胸前水晶），兩到三條寬水紋
+      const vd = Math.max(0.06, f.vdip);
+      const top = (th) => { const d = Math.max(0, 1 - Math.abs(Math.atan2(Math.sin(th), Math.cos(th))) / 0.95); return f.top - vd * d; };
+      const cloth = garment(a, {
+        top, bot: (th) => f.bottom + 0.012 * Math.sin(th * 6), lift: (th, v) => 0.02 + f.swell * v * v, flare: 0.035, nV: 12, nTh: 44,
+        color: (th, v) => { const s = v + 0.07 * Math.sin(th * 5); return (s > 0.42 && s < 0.54) || (s > 0.74 && s < 0.86) ? GT : WATER; },
+      });
+      g.add(cloth);
+      // 奶油白領口滾邊（較寬）＋下擺
+      g.add(edgeTrim(cloth, sweep(-Math.PI, Math.PI, 0, 40), 0.03, 0.014, mat(CR), 0.006));
+      g.add(edgeTrim(cloth, sweep(-Math.PI, Math.PI, 1, 40), 0.016, 0.012, mat(CR), 0.006));
+      // 灰青交疊前襟：從右肩斜到左下
+      const pts = [];
+      for (let i = 0; i <= 12; i++) { const s = i / 12; pts.push([0.95 - 1.75 * s, 0.05 + 0.75 * s]); }
+      g.add(edgeTrim(cloth, pts, 0.045, 0.014, mat(GT), 0.012));
+      return g;
+    },
+  },
+  {
+    id: 'ripple_gill_ribbons', name: '外鰓飄帶', cat: 'head', tags: ['溪流', '緞帶'], zones: ['side_bows'], preview: true,
+    build(a) {
+      const g = G(this.id);
+      const b = a.fit.bows || { x: 0.82, y: 0.3 };
+      const tails = [];
+      for (const sx of [-1, 1]) {
+        const x = b.x * a.R.x * sx, y = b.y * a.R.y;
+        const o = G('gill_bow');
+        o.position.copy(a.surf.point(x, y, 0.025));
+        a.surf.orient(o, x, y);
+        const bw = bow(0.05, '#b9d8ee');
+        o.add(bw);
+        // 兩條長一點的飄帶
+        for (const k of [-1, 1]) {
+          const t = G('tail');
+          t.position.set(0.01 * k, -0.01, 0.004);
+          const r = new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.1, 0.006), mat('#a8cde6'));
+          r.position.y = -0.05;
+          t.add(r);
+          t.rotation.z = 0.18 * k;
+          o.add(t);
+          tails.push(t);
+        }
+        o.scale.setScalar(sc(a));
+        g.add(o);
+      }
+      g.userData.sway = (t) => { for (const [i, s] of tails.entries()) s.rotation.x = Math.sin(t * 1.7 + i * 0.9) * 0.15; };
+      return g;
+    },
+  },
+  {
+    id: 'ripple_river_stones', name: '溪石腰飾', cat: 'neckwaist', tags: ['溪流'], zones: ['waist'], preview: true,
+    build(a) {
+      const g = G(this.id);
+      const s = { ...a.fit.waist, ...(a.fit.sash || {}) };
+      g.add(loopBand(a, s.y, 0.028, 0.016, mat('#6f9c9b'), { lift: (s.lift ?? 0.025) + 0.028, tilt: s.tilt || 0 }));
+      // 右側：三顆扁圓溪石＋小蝴蝶結
+      const th = 0.95;
+      const p = loopPoint(a, s.y - (s.tilt || 0) * Math.cos(th), th, (s.lift ?? 0.025) + 0.05);
+      const o = G('stones');
+      o.position.copy(p);
+      orientTo(o, outward(th));
+      for (const [x, y, r, c] of [[0, 0, 0.042, '#b9d8ee'], [0.045, -0.018, 0.03, '#e6e6e0'], [0.03, 0.03, 0.024, '#8fb3b2']]) add(o, lowBall(c, 1, 0, [r, r * 0.9, r * 0.55]), x, y, 0.004);
+      const bw = bow(0.04, '#5f8f8f');
+      bw.position.set(-0.05, 0.008, 0);
+      o.add(bw);
+      o.scale.setScalar(sc(a));
+      g.add(o);
+      return g;
+    },
+  },
+  // ---- 琥珀鱗衛（推薦：晶角龍） ----
+  {
+    id: 'amber_scale_vest', name: '圓鱗護衣', cat: 'clothes', tags: ['守護', '鱗片'], zones: ['torso', 'skirt'], preview: true,
+    build(a) {
+      const g = G(this.id), f = garbFit(a);
+      const COLS = ['#f0a33c', '#f6bd57', '#e48d35'];
+      const open = 0.58;
+      const lift = (th, v) => 0.016 + f.swell * v * v;
+      // 底布（填滿鱗片之間的空隙）
+      const under = garment(a, { th0: open, th1: Math.PI * 2 - open, top: f.top, bot: f.bottom, lift, flare: 0.02, color: '#d9832f' });
+      g.add(under);
+      // 三排寬大圓角鱗片，上排壓在下排上面
+      const H = f.top - f.bottom, rows = 3, dy = H / rows;
+      const k = Math.sqrt(Math.max(0.2, 1 - ((f.top + f.bottom) / 2 / a.R.y) ** 2));
+      const girth = (a.R.x + a.R.z) * 0.5 * k;
+      for (let r = 0; r < rows; r++) {
+        const y = f.top - r * dy + 0.01;
+        const n = Math.max(6, Math.round(((Math.PI * 2 - 2 * open) * girth) / 0.1));
+        for (let i = 0; i < n; i++) {
+          const th = open + 0.05 + ((Math.PI * 2 - 2 * open - 0.1) * (i + (r % 2) * 0.5)) / n;
+          if (th > Math.PI * 2 - open - 0.02) continue;
+          const v = (r + 0.5) / rows;
+          g.add(shingle(a, y, th, { w: 0.1, h: dy * 1.45, d: 0.02, color: COLS[(i + r) % 3], lift: lift(th, v) + 0.012 + (rows - r) * 0.007, tilt: 0.2, flare: 0.02 * v }));
+        }
+      }
+      // 奶油色滾邊：前襟兩側＋領口
+      const cream = mat('#f2dcb4');
+      g.add(edgeTrim(under, down(open, 8), 0.03, 0.016, cream, 0.03));
+      g.add(edgeTrim(under, down(Math.PI * 2 - open, 8), 0.03, 0.016, cream, 0.03));
+      g.add(edgeTrim(under, sweep(open, Math.PI * 2 - open, 0, 30), 0.026, 0.016, cream, 0.03));
+      return g;
+    },
+  },
+  {
+    id: 'amber_horn_bands', name: '雙角束環', cat: 'head', tags: ['守護'],
+    zones: (a) => (a.fit.rings ? ['pair_top'] : ['crown']), preview: true,
+    build(a) {
+      const g = G(this.id);
+      const ring = (sx, r = 0.07, rz = r) => {
+        const o = G('horn_band');
+        const t = new THREE.Mesh(new THREE.CylinderGeometry(1, 1.06, 0.034, 10, 1, true), mat('#c27a4e', { side: THREE.DoubleSide, roughness: 0.4, metalness: 0.35 }));
+        t.scale.set(r + 0.012, 1, rz + 0.012);
+        o.add(t);
+        for (const y of [-0.017, 0.017]) { const e = new THREE.Mesh(new THREE.TorusGeometry(1, 0.15, 3, 10), mat('#a8643f')); e.rotation.x = Math.PI / 2; e.scale.set(r + 0.014, rz + 0.014, 0.06); e.position.y = y; o.add(e); }
+        // 外側的奶油棕短帶＋結
+        const knot = add(o, lowBall('#f2dcb4', 0.018, 0), (r + 0.02) * sx, 0, 0.012);
+        for (const k of [-1, 1]) {
+          const tail = new THREE.Mesh(new THREE.ConeGeometry(0.016, 0.07, 4), mat('#f2dcb4'));
+          tail.rotation.z = Math.PI + 0.35 * k * sx;
+          tail.scale.z = 0.35;
+          tail.position.set(knot.position.x + 0.012 * k * sx, -0.035, 0.012);
+          o.add(tail);
+        }
+        return o;
+      };
+      if (pairOn(g, a, a.fit.rings, (sx, s) => ring(sx, s.rx ?? s.r, s.rz ?? s.r))) return g;
+      pairHeadband(g, a, (sx) => { const o = ring(sx, 0.03); o.scale.setScalar(0.9); return o; });
+      return g;
+    },
+  },
+  {
+    id: 'amber_tail_sleeve', name: '尾部鱗套', cat: 'tail', tags: ['守護', '鱗片'], zones: ['tail'], preview: true,
+    build(a) {
+      const g = G(this.id);
+      const o = G('tail_sleeve');
+      // 兩到三節輕量鱗片護套（沿 Y 軸）
+      for (let i = 0; i < 3; i++) {
+        const r = 0.085 - i * 0.008;
+        const seg = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.86, r, 0.075, 8, 1, true), mat(i % 2 ? '#f6bd57' : '#f0a33c', { side: THREE.DoubleSide }));
+        seg.position.y = 0.06 - i * 0.06;
+        o.add(seg);
+        // 上側一片圓鱗
+        add(o, lowBall(i % 2 ? '#f0a33c' : '#f6bd57', 1, 1, [0.04, 0.035, 0.014]), 0, seg.position.y, r * 0.95);
+      }
+      const rim = new THREE.Mesh(new THREE.TorusGeometry(0.087, 0.012, 4, 10), mat('#f2dcb4'));
+      rim.rotation.x = Math.PI / 2;
+      rim.position.y = 0.098;
+      o.add(rim);
+      add(o, new THREE.Mesh(new THREE.BoxGeometry(0.034, 0.03, 0.012), mat('#f2dcb4')), 0, 0.01, 0.092);
+      placeTail(g, a, o);
+      return g;
+    },
+  },
+  // ---- 極光浮紗（推薦：星鈴水母） ----
+  {
+    id: 'aurora_gauze', name: '漸層浮紗罩衣', cat: 'clothes', tags: ['極光', '薄紗'], preview: true,
+    zones: (a) => (a.fit.hood?.veil ? ['torso', 'skirt'] : ['back']),
+    build(a) {
+      const g = G(this.id);
+      const cTop = new THREE.Color('#bfe3f5'), cMid = new THREE.Color('#a8e6d8'), cBot = new THREE.Color('#e5bfe9'), c = new THREE.Color();
+      const grad = (th, v) => (v < 0.5 ? c.copy(cTop).lerp(cMid, v * 2) : c.copy(cMid).lerp(cBot, (v - 0.5) * 2)).getHex();
+      const h = a.fit.hood;
+      let cloth;
+      if (h?.veil) {
+        // 星鈴水母：從傘頂披下，前面拱形開口露出臉，下擺蓋過傘緣、呈波浪
+        const open = h.open;
+        const bot = (th) => {
+          const w = Math.atan2(Math.sin(th), Math.cos(th));
+          // 圓拱形開口：中間最高、往兩側圓順地降到下擺
+          const s = Math.abs(w) < open ? Math.pow(Math.cos((w / open) * (Math.PI / 2)), 0.45) : 0;
+          return h.hem + 0.022 * Math.sin(th * 7) * (1 - s) + (h.arch - h.hem) * s;
+        };
+        cloth = garment(a, { top: h.top, bot, nV: 9, nTh: 40, lift: (th, v, y) => 0.03 + h.hemLift * THREE.MathUtils.smoothstep(-y, -0.12, h.hem * -1), color: grad, material: gauzeMat() });
+      } else {
+        // 其他角色：披在肩背的薄紗短罩衣，前面開放
+        const f = garbFit(a);
+        cloth = garment(a, { th0: 0.8, th1: Math.PI * 2 - 0.8, top: a.fit.neck.y + 0.02, bot: (th) => f.bottom + 0.02 * Math.sin(th * 7), nV: 7, lift: (th, v) => 0.035 + f.swell * v * v, flare: 0.07, color: grad, material: gauzeMat() });
+      }
+      g.add(thin(cloth));
+      // 青綠細滾邊
+      const edge = thin(edgeTrim(cloth, sweep(h?.veil ? -Math.PI : 0.8, h?.veil ? Math.PI : Math.PI * 2 - 0.8, 1, 48), 0.01, 0.006, softGlass('#a8e6d8', 0.9), 0.004));
+      g.add(edge);
+      g.userData.sway = (t) => { cloth.scale.y = 1 + Math.sin(t * 1.1) * 0.012; edge.scale.y = cloth.scale.y; };
+      return g;
+    },
+  },
+  {
+    id: 'aurora_side_knot', name: '極光側結', cat: 'head', tags: ['極光', '薄紗'], zones: ['head_r'], preview: true,
+    build(a) {
+      const g = G(this.id);
+      const o = G('side_knot');
+      const m = softGlass('#c9b6f2', 0.8);
+      for (const [sx, s] of [[-1, 0.75], [1, 1]]) {
+        const wing = new THREE.Mesh(new THREE.ConeGeometry(0.045 * s, 0.11 * s, 4), m);
+        wing.rotation.z = (Math.PI / 2) * sx + 0.25;
+        wing.scale.z = 0.45;
+        wing.position.set(0.055 * s * sx, 0.012, 0);
+        o.add(wing);
+      }
+      const tail = new THREE.Mesh(new THREE.ConeGeometry(0.03, 0.1, 4), softGlass('#d7c6ff', 0.8));
+      tail.rotation.z = Math.PI - 0.5;
+      tail.scale.z = 0.4;
+      tail.position.set(0.035, -0.05, -0.004);
+      o.add(tail);
+      o.add(lowBall('#b9c6f4', 0.026, 0, [1, 1, 1], { material: softGlass('#b9c6f4', 0.9) }));
+      const spot = headSpot(a, 1, 0.66, 0.6, a.fit.hood?.veil ? 0.07 : 0.04);
+      o.scale.setScalar(sc(a) * 1.3);
+      spot.add(o);
+      g.add(spot);
+      return g;
+    },
+  },
+  {
+    id: 'aurora_ice_cuffs', name: '冰滴觸手環', cat: 'hanging', tags: ['極光', '露水'], zones: ['cuffs'], preview: true,
+    build(a) {
+      const g = G(this.id);
+      const drops = [];
+      const cuff = (sx, r = 0.075) => {
+        const o = G('ice_cuff');
+        const b = band(r + 0.012, r + 0.012, 0.04, '#a8e6d8', { rim: '#c9b6f2' });
+        o.add(b);
+        const gm = gem('#c9b6f2', 0.022);
+        gm.position.set(0, 0, r + 0.02);
+        o.add(gm);
+        const d = hangingDrop(0.028, 0.016);
+        d.position.set(0, -0.025, r + 0.02);
+        o.add(d);
+        drops.push(d);
+        return o;
+      };
+      if (!pairOn(g, a, a.fit.cuffs, (sx, s) => cuff(sx, s.r))) {
+        // 沒有觸手或腳的角色：掛在身體兩側腰際
+        for (const sx of [-1, 1]) {
+          const s = sideSpot(a, sx, 0.04, -0.02);
+          const o = cuff(sx, 0.03);
+          o.position.copy(s.p);
+          o.rotation.z = Math.PI / 2;
+          g.add(o);
+        }
+      }
+      g.userData.sway = (t) => { for (const [i, d] of drops.entries()) d.rotation.z = Math.sin(t * 1.8 + i * 1.6) * 0.16; };
+      return g;
+    },
+  },
+  // ---- 秋實苔衣（推薦：芽芽靈） ----
+  {
+    id: 'moss_leaf_coat', name: '層葉短外衣', cat: 'clothes', tags: ['森林', '秋天'], zones: ['torso', 'skirt'], preview: true,
+    build(a) {
+      const g = G(this.id), f = garbFit(a);
+      const open = 0.42;
+      const lift = (th, v) => 0.016 + f.swell * v * v;
+      g.add(garment(a, { th0: open, th1: Math.PI * 2 - open, top: f.top, bot: f.bottom, lift, flare: 0.02, color: '#6f8a47' }));
+      // 兩排寬葉：外層苔綠、內側陶橘（往下露一點）
+      const H = f.top - f.bottom;
+      const k = Math.sqrt(Math.max(0.2, 1 - ((f.top + f.bottom) / 2 / a.R.y) ** 2));
+      const girth = (a.R.x + a.R.z) * 0.5 * k;
+      for (let r = 0; r < 2; r++) {
+        const y = f.top - r * H * 0.42 + 0.015;
+        const n = Math.max(5, Math.round(((Math.PI * 2 - 2 * open) * girth) / 0.17));
+        for (let i = 0; i < n; i++) {
+          const th = open + 0.08 + ((Math.PI * 2 - 2 * open - 0.16) * (i + 0.5 * r)) / (n - 0.5 + 0.5 * r);
+          if (th > Math.PI * 2 - open) continue;
+          const v = r * 0.5 + 0.25;
+          const lf = lift(th, v) + 0.02 + (1 - r) * 0.014;
+          const hh = H * 0.6;
+          // 陶橘內層（略大、往下露出一圈）＋苔綠外層
+          g.add(shingle(a, y - 0.016, th, { w: 0.19, h: hh * 1.04, d: 0.018, color: '#d98a52', lift: lf - 0.008, tilt: 0.32, flare: 0.03 * v }));
+          g.add(shingle(a, y, th, { w: 0.18, h: hh * 0.92, d: 0.022, color: (i + r) % 2 ? '#7f9a52' : '#8ea85c', lift: lf, tilt: 0.3, flare: 0.03 * v }));
+        }
+      }
+      return g;
+    },
+  },
+  {
+    id: 'moss_berry_sash', name: '漿果束帶', cat: 'neckwaist', tags: ['森林', '秋天'], zones: ['waist'], preview: true,
+    build(a) {
+      const g = G(this.id);
+      const s = { ...a.fit.waist, ...(a.fit.sash || {}) };
+      const lift = (s.lift ?? 0.025) + 0.04;
+      g.add(loopBand(a, s.y, 0.034, 0.016, mat('#efe4cc'), { lift, tilt: (s.tilt || 0) + 0.05 }));
+      // 右側漿果：兩顆霧紅、一顆奶油色、兩片小葉
+      const th = 0.85;
+      const p = loopPoint(a, s.y - ((s.tilt || 0) + 0.05) * Math.cos(th), th, lift + 0.03);
+      const o = G('berries');
+      o.position.copy(p);
+      orientTo(o, outward(th));
+      for (const [x, y, r, c] of [[0, 0, 0.032, '#b9584e'], [0.038, -0.012, 0.027, '#b9584e'], [0.02, 0.03, 0.025, '#f2d9a8']]) add(o, lowBall(c, r, 1), x, y, 0.01);
+      for (const [x, y, rz] of [[0.06, 0.03, -0.5], [-0.035, 0.03, 0.5]]) { const lf = lowBall('#7f9a52', 1, 0, [0.04, 0.016, 0.006]); lf.position.set(x, y, -0.004); lf.rotation.z = rz; o.add(lf); }
+      o.scale.setScalar(sc(a));
+      g.add(o);
+      return g;
+    },
+  },
+  {
+    id: 'moss_seed_booties', name: '種子腳套', cat: 'tail', tags: ['森林', '秋天'], zones: ['feet'], preview: true,
+    build(a) {
+      const g = G(this.id);
+      const bootie = () => {
+        const o = G('seed_bootie');
+        // 半開的種殼：圓杯＋前後兩片尖瓣
+        const cup = new THREE.Mesh(new THREE.SphereGeometry(0.068, 8, 4, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2), mat('#e7d6b0', { side: THREE.DoubleSide }));
+        cup.position.y = 0.01;
+        o.add(cup);
+        for (const sz of [-1, 1]) {
+          const lobe = new THREE.Mesh(new THREE.ConeGeometry(0.05, 0.07, 4), mat(sz > 0 ? '#d9bf8c' : '#c4a06c'));
+          lobe.scale.z = 0.35;
+          lobe.position.set(0, 0.035, 0.05 * sz);
+          lobe.rotation.x = -0.25 * sz;
+          o.add(lobe);
+        }
+        const rim = new THREE.Mesh(new THREE.TorusGeometry(0.066, 0.01, 4, 10), mat('#d9bf8c'));
+        rim.rotation.x = Math.PI / 2;
+        rim.position.y = 0.012;
+        o.add(rim);
+        return o;
+      };
+      placePair(g, a, a.fit.feet, () => bootie(), () => {
+        // 沒有腳的角色：用細繩掛在身體下方
+        for (const sx of [-1, 1]) {
+          const top = a.surf.point(0.12 * sx, Math.max(a.fit.below.y, -a.R.y) * 0.92, 0);
+          const thread = new THREE.Mesh(new THREE.CylinderGeometry(0.005, 0.005, 0.1, 4), mat('#c4a06c'));
+          thread.position.copy(top).add(V(0, -0.05, 0));
+          g.add(thread);
+          const b = bootie();
+          b.scale.setScalar(0.8);
+          b.position.copy(top).add(V(0, -0.13, 0));
+          g.add(b);
+        }
+      });
+      return g;
+    },
+  },
+  // ---- 晨露花舞（推薦：夢織蛾） ----
+  {
+    id: 'bloom_bodice', name: '花苞束衣', cat: 'clothes', tags: ['花', '露水'], zones: ['torso', 'skirt'], preview: true,
+    build(a) {
+      const g = G(this.id), f = garbFit(a);
+      // 背面留開口給翅膀根部（夢織蛾四片翅膀在身體後側）
+      const span = a.fit.wings ? 1.75 : 2.4;
+      // 四片寬大花瓣衣片：前面兩片交疊、兩側兩片，上緣圓潤
+      const petals = [[-1.2, 0.62, '#fdf3e4', 0], [1.2, 0.62, '#fad6c4', 0], [-0.38, 0.6, '#fad6c4', 1], [0.42, 0.58, '#fdf3e4', 2]];
+      if (span > 2) petals.unshift([Math.PI, 0.9, '#fbf0df', 0]);
+      let front;
+      for (const [c, hw, col, layer] of petals) {
+        const lo = Math.max(-span, c - hw), hi = Math.min(span, c + hw);
+        const shade = new THREE.Color(col).lerp(new THREE.Color('#f2b9a3'), 0.25).getHex();
+        const p = garment(a, {
+          th0: lo, th1: hi, nTh: 14, nV: 6,
+          top: (th) => f.top - 0.02 + 0.06 * Math.cos(((th - c) / hw) * (Math.PI / 2)),
+          bot: f.bottom,
+          lift: (th, v) => 0.02 + layer * 0.01 + f.swell * v * v + 0.012 * Math.sin(Math.PI * v),
+          flare: 0.045,
+          color: (th, v) => (v > 0.7 ? shade : col),
+        });
+        g.add(p);
+        if (layer === 2) front = p;
+      }
+      // 下緣灰綠花萼
+      const n = 9;
+      for (let i = 0; i < n; i++) {
+        const th = -span + 0.1 + ((2 * span - 0.2) * i) / (n - 1);
+        g.add(shingle(a, f.bottom + 0.05, th, { w: 0.09, h: 0.11, d: 0.016, color: i % 2 ? '#a9bb98' : '#97ac86', lift: 0.05 + f.swell, tilt: 0.55, detail: 0 }));
+      }
+      // 透明露珠
+      for (const [th, v, r] of [[0.32, 0.35, 0.016], [0.42, 0.5, 0.011]]) {
+        const q = front.userData.at(th, v, 0.014);
+        add(g, lowBall(AQUA, r, 1, [1, 1, 1], { material: dewMat() }), q.p.x, q.p.y, q.p.z).userData.noClash = true;
+      }
+      return g;
+    },
+  },
+  {
+    id: 'bloom_calyx_cuffs', name: '觸角花萼環', cat: 'head', tags: ['花'],
+    zones: (a) => (a.fit.rings ? ['pair_top'] : ['crown']), preview: true,
+    build(a) {
+      const g = G(this.id);
+      const calyx = (sx, r = 0.034, rz = r) => {
+        const o = G('calyx_cuff');
+        o.add(band(r + 0.01, rz + 0.01, 0.036, '#a9bb98', { rim: '#97ac86' }));
+        // 三片奶油白小花瓣（托住觸角）＋一顆淡杏粉側珠
+        for (let i = 0; i < 3; i++) {
+          const ang = (i / 3) * Math.PI * 2 + 0.4;
+          const p = lowBall('#fbf0df', 1, 1, [0.026, 0.04, 0.012]);
+          p.position.set(Math.sin(ang) * (r + 0.018), 0.03, Math.cos(ang) * (rz + 0.018));
+          p.rotation.set(0, ang, 0);
+          p.rotateX(-0.45);
+          o.add(p);
+        }
+        add(o, lowBall('#f6c6ae', 0.014, 1), (r + 0.022) * sx, 0, 0.005);
+        return o;
+      };
+      if (pairOn(g, a, a.fit.rings, (sx, s) => calyx(sx, s.rx ?? s.r, s.rz ?? s.r))) return g;
+      pairHeadband(g, a, (sx) => calyx(sx, 0.024));
+      return g;
+    },
+  },
+  {
+    id: 'bloom_dew_charms', name: '蝶翼露珠鏈', cat: 'hanging', tags: ['花', '露水'], zones: ['wingcharm'], preview: true,
+    build(a) {
+      const g = G(this.id);
+      const drops = [];
+      const charm = () => {
+        const o = G('dew_charm');
+        // 淡杏粉小夾具
+        add(o, new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.026, 0.02), mat('#f2a99a')), 0, 0, 0);
+        // 短弧形奶油白珠鏈
+        for (let i = 0; i <= 5; i++) {
+          const s = i / 5, x = -0.05 + 0.1 * s, y = -0.025 - Math.sin(Math.PI * s) * 0.028;
+          add(o, lowBall(CREAM, 0.009, 0, [1, 1, 1], { material: pearlMat() }), x, y, 0);
+        }
+        // 兩顆透明水滴
+        for (const [x, len] of [[-0.022, 0.02], [0.02, 0.032]]) {
+          const d = hangingDrop(len, 0.015);
+          d.position.set(x, -0.05, 0);
+          o.add(d);
+          drops.push(d);
+        }
+        return o;
+      };
+      if (!pairOn(g, a, a.fit.charms, () => charm())) {
+        // 沒有翅膀的角色：掛在身體兩側
+        for (const sx of [-1, 1]) {
+          const s = sideSpot(a, sx, 0.035, 0.02);
+          const o = charm();
+          o.position.copy(s.p);
+          orientTo(o, s.n);
+          g.add(o);
+        }
+      }
+      g.userData.sway = (t) => { for (const [i, d] of drops.entries()) d.rotation.z = Math.sin(t * 2 + i * 1.3) * 0.18; };
+      return g;
+    },
+  },
+  // ---- 洋流織帶（推薦：浮光魟） ----
+  {
+    id: 'current_back_tunic', name: '流線背罩衣', cat: 'clothes', tags: ['海洋', '洋流'], preview: true,
+    zones: (a) => (a.fit.hood?.tunic ? ['torso', 'skirt'] : ['back']),
+    build(a) {
+      const g = G(this.id);
+      const NAVY = '#4b4f8f', RICE = mat('#f1e6d2');
+      const h = a.fit.hood?.tunic ? a.fit.hood : null;
+      let cloth, edges;
+      if (h) {
+        // 浮光魟：從頭頂往後包住身體後半，前面弧形開口露出臉與額頭水晶
+        const bot = (th) => {
+          const w = Math.atan2(Math.sin(th), Math.cos(th));
+          const d = Math.max(0, 1 - Math.abs(w) / h.open);
+          const s = d * d * (3 - 2 * d);
+          return h.hem + (h.arch - h.hem) * s;
+        };
+        cloth = garment(a, { top: h.top, bot, nV: 8, nTh: 40, lift: (th, v) => 0.025 + h.hemLift * v, color: (th, v) => (v > 0.88 ? '#40447c' : NAVY) });
+        edges = [sweep(-Math.PI, Math.PI, 1, 48)];
+      } else {
+        // 其他角色：貼合背部的短罩衣（前面開放）
+        const f = garbFit(a);
+        cloth = garment(a, { th0: 1.05, th1: Math.PI * 2 - 1.05, top: Math.min(0.55 * a.R.y, a.fit.crown.y - 0.04), bot: f.bottom + 0.06, lift: (th, v) => 0.03 + f.swell * v * v, flare: 0.02, color: NAVY });
+        edges = [sweep(1.05, Math.PI * 2 - 1.05, 1, 30), down(1.05, 8), down(Math.PI * 2 - 1.05, 8), sweep(1.05, Math.PI * 2 - 1.05, 0, 30)];
+      }
+      g.add(cloth);
+      for (const e of edges) g.add(edgeTrim(cloth, e, 0.02, 0.012, RICE, 0.006));
+      // 兩側米白方框紋
+      for (const sx of [-1, 1]) {
+        const q = cloth.userData.at(h ? 1.45 * sx : Math.PI - 0.9 * sx, h ? 0.62 : 0.45, 0.012);
+        const sq = new THREE.Mesh(new THREE.TorusGeometry(0.028, 0.006, 3, 4), RICE);
+        sq.position.copy(q.p);
+        orientTo(sq, q.n);
+        sq.rotateZ(Math.PI / 4);
+        g.add(sq);
+      }
+      return g;
+    },
+  },
+  {
+    id: 'current_fin_sleeves', name: '雙鰭袖帶', cat: 'clothes', tags: ['海洋', '洋流'], zones: ['sleeves'], preview: true,
+    build(a) {
+      const g = G(this.id);
+      const sleeve = (s) => {
+        const o = G('fin_sleeve');
+        const b = band(s.rx, s.rz, s.len, '#9fd0c8', { rim: '#f1e6d2', seg: 10 });
+        if (s.axis === 'x') b.rotation.z = Math.PI / 2;
+        o.add(b);
+        return o;
+      };
+      if (pairOn(g, a, a.fit.sleeves, (sx, s) => sleeve(s))) return g;
+      // 沒有鰭或翅膀的角色：身體兩側的短袖帶
+      for (const sx of [-1, 1]) {
+        const y = a.fit.side.y;
+        const lo = sx > 0 ? 1.15 : -1.95, hi = sx > 0 ? 1.95 : -1.15;
+        const c = garment(a, { th0: lo, th1: hi, nTh: 8, nV: 2, top: y + 0.07, bot: y - 0.05, lift: 0.03, color: '#9fd0c8' });
+        g.add(c);
+        g.add(edgeTrim(c, sweep(lo, hi, 0, 8), 0.016, 0.012, mat('#f1e6d2'), 0.005));
+        g.add(edgeTrim(c, sweep(lo, hi, 1, 8), 0.016, 0.012, mat('#f1e6d2'), 0.005));
+      }
+      return g;
+    },
+  },
+  {
+    id: 'current_tail_tassel', name: '尾端流蘇環', cat: 'tail', tags: ['海洋', '洋流'], zones: ['tail'], preview: true,
+    build(a) {
+      const g = G(this.id);
+      const o = G('tail_tassel');
+      o.add(band(0.06, 0.06, 0.04, '#9fd0c8', { rim: '#f1e6d2' }));
+      add(o, new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.026, 0.01), mat('#f1e6d2')), 0, 0, 0.066);
+      const ts = [];
+      for (const [x, c] of [[-0.016, '#4b4f8f'], [0.016, '#f1e6d2']]) {
+        const t = tassel(0.11, 0.022, c, '#9fd0c8');
+        t.position.set(x, -0.02, 0.068);
+        o.add(t);
+        ts.push(t);
+      }
+      placeTail(g, a, o);
+      g.userData.sway = (t) => { for (const [i, s] of ts.entries()) s.rotation.x = Math.sin(t * 1.8 + i) * 0.14; };
+      return g;
+    },
+  },
+  // ---- 雨林蕨影（推薦：晶殼蝸） ----
+  {
+    id: 'fern_shell_mantle', name: '半殼蕨葉披衣', cat: 'clothes', tags: ['森林', '雨林'], preview: true,
+    zones: (a) => (a.fit.shellwrap ? ['shellwrap'] : ['back']),
+    build(a) {
+      const g = G(this.id);
+      const D = '#3f7a45', L = '#a6cf5a';
+      const leaf = (w, h, col = D) => {
+        const o = G('fern_leaf');
+        add(o, lowBall(L, 1, 1, [w * 0.56, h * 0.56, 0.02]), 0, 0, -0.006);
+        add(o, lowBall(col, 1, 1, [w * 0.5, h * 0.5, 0.024]), 0, 0.006, 0.004);
+        add(o, new THREE.Mesh(new THREE.BoxGeometry(0.008, h * 0.8, 0.008), mat(L)), 0, 0, 0.026);
+        return o;
+      };
+      // 晶殼蝸：只包螺殼的上側與後側，兩側螺紋與水晶露出來
+      const sw = a.fit.shellwrap;
+      if (sw && a.parts?.[sw.part]) {
+        const o = G('fern_mantle');
+        for (let i = 0; i <= 8; i++) {
+          const phi = -0.62 + (3.0 * i) / 8;
+          const n = V(0, Math.cos(phi), -Math.sin(phi));
+          for (const x of [-0.16, 0, 0.16]) {
+            const lf = leaf(0.34, 0.3, (i + (x > 0 ? 1 : 0)) % 2 ? D : '#4c8a4f');
+            const r = sw.r * Math.sqrt(Math.max(0, 1 - (x / sw.half) ** 2)) + (x ? 0.03 : 0.045);
+            lf.position.copy(n).multiplyScalar(r).add(V(x, 0, 0));
+            // 葉面貼著殼緣：Z 朝外、兩側的葉片往外下方垂
+            const out = n.clone().add(V(x * 4, 0, 0)).normalize();
+            orientTo(lf, out, V(1, 0, 0));
+            o.add(lf);
+          }
+        }
+        frameOn(g, a, { part: sw.part, pos: [0, 0, 0] }, o);
+        return g;
+      }
+      // 其他角色：披在背後上方的蕨葉披肩
+      for (let r = 0; r < 2; r++) {
+        const y = (0.42 - r * 0.32) * a.R.y;
+        const n = 6 - r;
+        for (let i = 0; i < n; i++) {
+          const th = Math.PI - 1.25 + (2.5 * (i + 0.5 * r)) / (n - 1 + 0.5 * r);
+          const q = ePoint(a, y - 0.06, th, 0.035 + (1 - r) * 0.012);
+          const lf = leaf(0.17, 0.2, (i + r) % 2 ? D : '#4c8a4f');
+          lf.position.copy(q.p);
+          orientTo(lf, q.n);
+          lf.rotateX(-0.25);
+          g.add(lf);
+        }
+      }
+      return g;
+    },
+  },
+  {
+    id: 'fern_rain_collar', name: '短領雨披', cat: 'clothes', tags: ['森林', '雨林'], zones: ['neck'], preview: true,
+    build(a) {
+      const g = G(this.id);
+      const c = a.fit.collar || {};
+      const top = c.top ?? a.fit.neck.y, bot = c.bottom ?? top - 0.17;
+      const cloth = garment(a, {
+        th0: 0.2, th1: Math.PI * 2 - 0.2, nTh: 36, nV: 4, top,
+        bot: (th) => bot + 0.025 * Math.abs(Math.sin(th * 4)),
+        lift: (th, v) => (c.lift ?? 0.02) + 0.01 * v, flare: c.flare ?? 0.08,
+        color: (th, v) => (v > 0.8 ? '#467f48' : '#3f7a45'),
+      });
+      g.add(cloth);
+      g.add(edgeTrim(cloth, sweep(0.2, Math.PI * 2 - 0.2, 1, 48), 0.024, 0.012, mat('#a6cf5a'), 0.004));
+      g.add(edgeTrim(cloth, sweep(0.2, Math.PI * 2 - 0.2, 0, 36), 0.018, 0.012, mat('#467f48'), 0.004));
+      // 前面的奶油色葉形扣
+      for (const sx of [-1, 1]) {
+        const q = cloth.userData.at(0.24 * sx, 0.12, 0.02);
+        const lf = lowBall('#efe4c4', 1, 0, [0.026, 0.016, 0.01]);
+        lf.position.copy(q.p);
+        orientTo(lf, q.n);
+        lf.rotateZ(0.4 * sx);
+        g.add(lf);
+      }
+      return g;
+    },
+  },
+  {
+    id: 'fern_dew_cuffs', name: '觸角露珠環', cat: 'head', tags: ['森林', '露水'],
+    zones: (a) => (a.fit.rings ? ['pair_top'] : ['crown']), preview: true,
+    build(a) {
+      const g = G(this.id);
+      const drops = [];
+      const cuff = (sx, r = 0.04, rz = r) => {
+        const o = G('dew_cuff');
+        o.add(band(r + 0.008, rz + 0.008, 0.03, '#a6cf5a', { rim: '#8fbf4a' }));
+        // 側邊一顆透明小露珠
+        const d = hangingDrop(0.022, 0.017);
+        d.position.set((r + 0.016) * sx, -0.01, 0);
+        o.add(d);
+        drops.push(d);
+        add(o, lowBall('#efe4c4', 0.008, 0), (r + 0.016) * sx, -0.006, 0);
+        return o;
+      };
+      if (!pairOn(g, a, a.fit.rings, (sx, s) => cuff(sx, s.rx ?? s.r, s.rz ?? s.r))) pairHeadband(g, a, (sx) => cuff(sx, 0.024));
+      g.userData.sway = (t) => { for (const [i, d] of drops.entries()) d.rotation.z = Math.sin(t * 1.9 + i * 1.5) * 0.16; };
+      return g;
+    },
+  },
 ];
 
 // 有翅膀（或大鰭）的角色：披風改成披在肩上、背後留開口
@@ -1897,6 +2877,16 @@ export const SETS = [
   { id: 'set_dream_tailor', name: '夢境裁縫師', pet: 'moth', items: ['tailor_spools', 'tailor_tool_belt', 'tailor_ruler_clips'] },
   { id: 'set_star_cartographer', name: '星圖測繪員', pet: 'ray', items: ['chart_astrolabe', 'chart_star_map', 'chart_tail_compass'] },
   { id: 'set_snail_bakery', name: '移動點心屋', pet: 'snail', items: ['bakery_awning', 'bakery_croissant_case', 'bakery_oven_door'] },
+  // ---- 第三批：生物延伸的幻想服飾 ----
+  { id: 'set_tide_shell', name: '汐光貝襟', pet: 'beibei', preview: true, items: ['tide_shell_jacket', 'tide_foam_clip', 'tide_ribbon_tails'] },
+  { id: 'set_eclipse_ranger', name: '月蝕游俠', pet: 'rabbit', preview: true, items: ['eclipse_vest', 'eclipse_ear_wrap', 'eclipse_moon_cushion'] },
+  { id: 'set_river_ripple', name: '溪石水紋', pet: 'axolotl', preview: true, items: ['ripple_tunic', 'ripple_gill_ribbons', 'ripple_river_stones'] },
+  { id: 'set_amber_guard', name: '琥珀鱗衛', pet: 'dragon', preview: true, items: ['amber_scale_vest', 'amber_horn_bands', 'amber_tail_sleeve'] },
+  { id: 'set_aurora_gauze', name: '極光浮紗', pet: 'jelly', preview: true, items: ['aurora_gauze', 'aurora_side_knot', 'aurora_ice_cuffs'] },
+  { id: 'set_autumn_moss', name: '秋實苔衣', pet: 'sprout', preview: true, items: ['moss_leaf_coat', 'moss_berry_sash', 'moss_seed_booties'] },
+  { id: 'set_dew_blossom', name: '晨露花舞', pet: 'moth', preview: true, items: ['bloom_bodice', 'bloom_calyx_cuffs', 'bloom_dew_charms'] },
+  { id: 'set_current_weave', name: '洋流織帶', pet: 'ray', preview: true, items: ['current_back_tunic', 'current_fin_sleeves', 'current_tail_tassel'] },
+  { id: 'set_fern_shade', name: '雨林蕨影', pet: 'snail', preview: true, items: ['fern_shell_mantle', 'fern_rain_collar', 'fern_dew_cuffs'] },
 ];
 for (const s of SETS) for (const id of s.items) { const it = ITEMS.find((x) => x.id === id); it.set = s.id; it.pet = s.pet; }
 
