@@ -1,2 +1,4 @@
 __pycache__/
 signals/output/
+# Arduino 編譯輸出
+firmware/**/build/
