@@ -17,6 +17,7 @@ import os
 import cadquery as cq
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+VERSION = "v5"          # 輸出檔名會帶這個版本號，方便確認匯入的是哪一版
 
 # ---------------------------------------------------------------- 參數
 # ── 待量測（改這裡再重跑） ─────────────────────────────
@@ -154,13 +155,10 @@ def radial_box(ang, r_mid, tang_w, rad_w, z0, z1):
 
 
 def wall_opening(ang, w, h, zc, r_in=R_IN - 2, r_out=R_OUT + 2):
-    """穿牆圓角矩形開口"""
+    """穿牆矩形開口"""
+    # 直角矩形開口：平面和圓柱牆相交只會產生直線和圓弧，任何 CAD 都能乾淨匯入
     depth = r_out - r_in
-    if w >= h:   # 兩端全圓的長槽（不用 fillet，避免留下 0.02 mm 的細長面）
-        s = cq.Workplane("YZ").slot2D(w, h, 0).extrude(depth)
-    else:
-        s = cq.Workplane("YZ").slot2D(h, w, 90).extrude(depth)
-    s = s.translate((r_in, 0, zc))
+    s = cq.Workplane("YZ").rect(w, h).extrude(depth).translate((r_in, 0, zc))
     return s.rotate((0, 0, 0), (0, 0, 1), ang)
 
 
@@ -225,15 +223,20 @@ def bottom_shell():
     # 感測平台的螺絲柱（貼牆，頂面 = 平台底面，M2 自攻 Ø1.8）
     for a in DECK_SCREW_ANG:
         xy = polar(DECK_SCREW_R, a)
-        post = cyl(3.0, SENSE_Z0 - 6, SENSE_Z0, xy)
-        gus = (cq.Workplane("XY").workplane(offset=SENSE_Z0 - 12).center(*xy)
-               .circle(0.5).workplane(offset=6).circle(3.0).loft())
-        p = post.union(gus).union(radial_box(a, DECK_SCREW_R + 2, 6, 4, SENSE_Z0 - 6, SENSE_Z0))
-        p = p.intersect(cyl(R_IN + 0.5, 0, 60))
+        # 方塊螺絲柱＋下方 45° 斜撐，全部是平面（不用 loft 圓錐，避免圓錐和牆面相交出 B-spline 曲線）
+        r0 = DECK_SCREW_R - 3.0
+        p = (cq.Workplane("XZ")
+             .polyline([(r0, SENSE_Z0), (R_IN + 1.0, SENSE_Z0), (R_IN + 1.0, SENSE_Z0 - 6 - (R_IN + 1.0 - r0)),
+                        (r0, SENSE_Z0 - 6)]).close()
+             .extrude(3.0, both=True)
+             .rotate((0, 0, 0), (0, 0, 1), a))
         s = s.union(p)
         s = s.cut(cyl(0.9, SENSE_Z0 - 6, SENSE_Z0 + 1, xy))
 
-    # 鉸鏈：底殼兩個關節（兩側），中間讓給上蓋關節
+    # 鉸鏈：先挖出上蓋關節的空間，再加底殼兩個關節（兩側）
+    # （用方塊而不是圓柱，避免圓柱和牆面相交出 B-spline 曲線）
+    clr = KNUCKLE_R + 0.4
+    s = s.cut(box(HINGE_X, 0, HINGE_Z, 2 * clr, 2 * (LID_KNUCKLE_HALF + KNUCKLE_GAP), 2 * clr))
     for sgn in (-1, 1):
         y0, y1 = sorted((sgn * (LID_KNUCKLE_HALF + KNUCKLE_GAP), sgn * HINGE_HALF))
         zb = HINGE_Z - 7.0
@@ -246,13 +249,17 @@ def bottom_shell():
         k = ycyl(KNUCKLE_R, y0, y1).union(blk).union(gus)
         k = k.cut(cyl(R_IN, FLOOR, 60))
         s = s.union(k)
-    s = s.cut(ycyl(KNUCKLE_R + 0.4, -LID_KNUCKLE_HALF - KNUCKLE_GAP, LID_KNUCKLE_HALF + KNUCKLE_GAP))
     s = s.cut(ycyl(PIN_D / 2, -HINGE_HALF - 1, HINGE_HALF + 1))
 
     # 卡扣凹槽（上蓋卡勾卡進來）＋外側拇指凹口
     s = s.cut(radial_box(LATCH_ANG, R_IN + 0.6, LATCH_W + 2, 2.4, LATCH_Z0 + 0.2, LATCH_Z0 + 2.8))
-    thumb = (cq.Workplane("YZ").ellipse(9, 3.5).extrude(6).translate((R_OUT - 2.0, 0, Z_SPLIT)))
-    s = s.cut(thumb.rotate((0, 0, 0), (0, 0, 1), LATCH_ANG))
+    # 拇指凹口：平面斜切（不用橢圓柱）
+    thumb = (cq.Workplane("XZ")
+             .polyline([(R_OUT - 2.0, Z_SPLIT + 1), (R_OUT + 1, Z_SPLIT + 1),
+                        (R_OUT + 1, Z_SPLIT - 4.0)]).close()
+             .extrude(6.0, both=True)
+             .rotate((0, 0, 0), (0, 0, 1), LATCH_ANG))
+    s = s.cut(thumb)
 
     # 底部止滑腳
     for a in (55, 145, 215, 305):
@@ -479,11 +486,11 @@ if __name__ == "__main__":
     colors = {"bottom_shell": "gray", "sensor_deck": "gray", "top_lid": "gray",
               "display_deck": "gray", "diffuser": "white", "ring_clamp": "black"}
     for name, shape in parts.items():
-        cq.exporters.export(shape, os.path.join(HERE, "step", f"{name}.step"))
+        cq.exporters.export(shape, os.path.join(HERE, "step", f"{name}_{VERSION}.step"))
         out = shape
         if name in PRINT_FLIP:
             out = shape.rotate((0, 0, 0), (1, 0, 0), 180)
-        cq.exporters.export(out, os.path.join(HERE, "stl", f"{name}.stl"),
+        cq.exporters.export(out, os.path.join(HERE, "stl", f"{name}_{VERSION}.stl"),
                             tolerance=0.02, angularTolerance=0.15)
         asm.add(shape, name=name, color=cq.Color(colors[name]))
         bb = shape.val().BoundingBox()
@@ -492,7 +499,7 @@ if __name__ == "__main__":
     # 鉸鏈軸（參考用：實際用 1.75 mm 線材或 M2×35 螺絲，不用印）
     pin = ycyl(0.875, -HINGE_HALF - 1, HINGE_HALF + 1)
     asm.add(pin, name="hinge_pin_ref", color=cq.Color("orange"))
-    asm.save(os.path.join(HERE, "step", "assembly.step"))
+    asm.save(os.path.join(HERE, "step", f"assembly_{VERSION}.step"))
 
     # 翻開 100° 的組合，方便在 Onshape 看翻蓋的樣子
     def opened(sh, ang=100):
@@ -502,4 +509,4 @@ if __name__ == "__main__":
         asm_open.add(opened(shape) if name in LID_PARTS else shape,
                      name=name, color=cq.Color(colors[name]))
     asm_open.add(pin, name="hinge_pin_ref", color=cq.Color("orange"))
-    asm_open.save(os.path.join(HERE, "step", "assembly_open.step"))
+    asm_open.save(os.path.join(HERE, "step", f"assembly_open_{VERSION}.step"))

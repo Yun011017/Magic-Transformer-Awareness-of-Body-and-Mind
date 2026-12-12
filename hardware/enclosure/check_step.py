@@ -23,6 +23,8 @@ for f in sorted(glob.glob(os.path.join(HERE, "step", "*.step"))):
         if face.Area() < 0.5 or dims[1] < 0.2:
             c = face.Center()
             bad.append((round(face.Area(), 3), round(c.x, 1), round(c.y, 1), round(c.z, 1)))
+    bspl = sum(1 for e in v.Edges() if e.geomType() == "BSPLINE")
     ok_all &= valid and not bad
-    print(f"{os.path.basename(f):22s} valid={valid} solids={len(v.Solids())} suspicious_faces={len(bad)} {bad[:4]}")
+    print(f"{os.path.basename(f):22s} valid={valid} solids={len(v.Solids())} "
+          f"suspicious_faces={len(bad)} bspline_edges={bspl} {bad[:4]}")
 print("ALL OK" if ok_all else "HAS PROBLEMS")
