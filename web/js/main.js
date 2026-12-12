@@ -3,7 +3,8 @@ import { SignalState, CONFIG, LEVEL_TEXT } from './signal.js';
 import { drawPpg, drawGsr, drawHistory } from './charts.js';
 import { Pet3D } from './pet3d.js';
 import { PETS, petById } from './pets/data.js';
-import { BACKGROUNDS } from './backgrounds.js';
+import { BACKGROUNDS as ALL_BACKGROUNDS } from './backgrounds.js';
+const BACKGROUNDS = ALL_BACKGROUNDS.filter((b) => !b.preview); // 預覽中的背景先只在 pets.html 顯示
 import {
   CHARACTERS as SCREEN_CHARACTERS, PALETTES, BACKGROUNDS as SCREEN_BACKGROUNDS, BREATHS, DEFAULTS, normalize, validate, toMessage,
   loadSettings, saveSettings, loadLastSync, saveLastSync,

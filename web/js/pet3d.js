@@ -6,7 +6,8 @@
 
 import { PetStage } from './pets/stage.js';
 import { PETS, petById } from './pets/data.js';
-import { BACKGROUNDS } from './backgrounds.js';
+import { BACKGROUNDS as ALL_BACKGROUNDS } from './backgrounds.js';
+const BACKGROUNDS = ALL_BACKGROUNDS.filter((b) => !b.preview); // 預覽中的背景先只在 pets.html 顯示
 
 export class Pet3D {
   constructor(container) {
