@@ -43,8 +43,11 @@ for netn in find(next(find(routes,'network_out')),'net'):
         d,dr=vias.get(v[1],(0.8,0.4))
         vv=pcbnew.PCB_VIA(b); vv.SetPosition(pcbnew.VECTOR2I_MM(toMM(v[2]),-toMM(v[3]))); vv.SetWidth(pcbnew.FromMM(d)); vv.SetDrill(pcbnew.FromMM(dr)); vv.SetNet(ni); b.Add(vv); nv+=1
 MM=pcbnew.FromMM
-X0,Y0,W,Hh=100,100,90,65
+import os; sys.path.insert(0,os.path.dirname(os.path.abspath(__file__))); from design import BOARD_D
+X0,Y0,W,Hh=100,100,BOARD_D,BOARD_D  # 鋪銅範圍用外接正方形，KiCad 會沿圓形板邊裁切
 pts=[(X0,Y0),(X0+W,Y0),(X0+W,Y0+Hh),(X0,Y0+Hh)]
+for z in list(b.Zones()):
+    if z.GetIsRuleArea() and z.GetZoneName()=='EDGE_KEEPOUT': b.Remove(z)
 # GND zone on both layers
 for layer in (pcbnew.B_Cu,pcbnew.F_Cu):
     z=pcbnew.ZONE(b); z.SetLayer(layer); z.SetNetCode(b.FindNet('GND').GetNetCode())
@@ -55,5 +58,15 @@ for layer in (pcbnew.B_Cu,pcbnew.F_Cu):
 f=pcbnew.ZONE_FILLER(b); f.Fill(b.Zones())
 b.BuildConnectivity()
 print('tracks',nt,'vias',nv,'unrouted',b.GetConnectivity().GetUnconnectedCount(True))
+# 熱焊盤被走線擋到只剩 1 根連接（starved_thermal）時，該 GND 焊盤改成實心連接
+pcbnew.WriteDRCReport(b,sys.argv[3],pcbnew.EDA_UNITS_MILLIMETRES,True)
+rep=open(sys.argv[3]).read()
+starved=set(re.findall(r'starved_thermal.*?\n.*?\n.*?\n.*?PTH pad (\S+) \[GND\] of (\S+)',rep))
+for num,ref in starved:
+    for p in b.FindFootprintByReference(ref).Pads():
+        if p.GetNumber()==num: p.SetZoneConnection(pcbnew.ZONE_CONNECTION_FULL)
+if starved:
+    print('solid GND pads',sorted(f'{r}.{n}' for n,r in starved))
+    f=pcbnew.ZONE_FILLER(b); f.Fill(b.Zones())
 pcbnew.SaveBoard(pcbf,b)
 pcbnew.WriteDRCReport(b,sys.argv[3],pcbnew.EDA_UNITS_MILLIMETRES,True)
