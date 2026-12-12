@@ -142,14 +142,14 @@ const STEPS = {
  10:{t:'ESP32-S3 訊號讀取',d:'照片：A 板的 4.7 kΩ 拔掉，PULSE_OUT 綠線從 A 左 13 拉到 B 左 51，4.7 kΩ 插在 B 左 51–55。B 板加兩組 100 kΩ／100 kΩ 分壓：PPG（左 20–26，有 100 nF）、GSR（左 36–42，照片沒有 100 nF，要補）。照片中 B 板第 56–64 排是舊 ESP32；改成換一顆新的放 C 板第 2–10 排：上拉電阻的綠線改接 C 板 ESP32 3V3，PPG_ADC、GSR_ADC、PULSE_OUT 拉到 GPIO4／5／6，B、C 板共地。依報告，接 GPIO6 前先拔掉 STEP 8 的 LED 驅動支路。',ph:['p10'],dg:['d10'],chk:'接 GPIO 前先量 PPG_ADC、GSR_ADC、PULSE_OUT 最大最小值'},
  11:{t:'WS2812B 燈光回饋',d:'C 板：GPIO9 → 330 Ω → DIN；外部 5 V 供燈環；1000 µF 跨電源入口。',ph:['p11'],dg:['d11'],chk:'心跳控制亮度、GSR 控制顏色'},
  12:{t:'震動馬達驅動',d:'C 板：GPIO7 → 330 Ω → H9013 B（10 kΩ 下拉）；C 接馬達負端；馬達正端接 5 V（沒有 3 V 穩壓器，GPIO7 用 PWM 約 60% 工作週期，平均約 3 V）；1N4007 反向並聯馬達續流。',ph:[],dg:['d12'],chk:'先核對 H9013 腳序與 1N4007 色環端'},
- 13:{t:'PAM8403 音效',d:'C 板：GPIO8 → 1 kΩ／100 nF 低通 → 33 kΩ／1 kΩ 衰減 → 1 µF 耦合 → PAM8403 L；G、Power − 接地，Power + 接外部 5 V；Lout +／Lout − 接喇叭正負極，R、Rout +、Rout − 不接。',ph:[],dg:['d13'],chk:'GPIO8 觸發音效，喇叭出聲'},
+ 13:{t:'PAM8403 音效',d:'C 板：GPIO8 → 1 kΩ／100 nF 低通 → 33 kΩ／1 kΩ 衰減 → 1 µF 耦合 → PAM8403 L；G、Power − 接地，Power + 接外部 5 V；Lout +／Lout − 接喇叭正負極，R、Rout +、Rout − 不接。（STEP 20 改由圓形 AMOLED 螢幕板出聲，這一步的音效電路、PAM8403 與喇叭全部拆除。）',ph:[],dg:['d13'],chk:'GPIO8 觸發音效，喇叭出聲'},
  14:{t:'電池供電與系統整合',d:'503040 鋰電池直接焊／接在充電升壓模組的 B+、B−（懸空，不插麵包板）；模組本身也懸空，只把 OUT+、OUT− 插到 C 板 H48、H51。OUT+ 經 I48 → I56 紅線到滑動開關 COM（G56），開關導通端 G55 → J55 送出系統 5 V；OUT− 所在的第 51 排由 J51 接到 C 板右地軌。取代實驗電源與 USB，分配到 A 板類比 5 V、C 板回饋 5 V、ESP32 5 V。',ph:[],dg:['d14'],chk:'模組輸出約 5 V、馬達兩端平均約 3 V（PWM）、開關能切斷'},
  15:{t:'實體裝置與網頁整合展示',d:'沿用 STEP 14 的接線，不新增元件；燒錄實體＋網頁版韌體（FULL_FEEDBACK = 1），連 Wi-Fi MagicTransformer 開 http://192.168.4.1。',ph:[],dg:[],chk:'網頁顯示波形與 BPM，燈環、喇叭、馬達隨心跳回饋'},
  16:{t:'接上實體 PPG 感測器',d:'拔掉 ADALM2000 W1，改由 Pulse Sensor 提供 PPG。S 直接接 PPG_RAW（A 左 C40），不加分壓；手指放上時實測 PPG_RAW 約 60.9 mVpp、平均 2.585 V，直流由 HPF 電容隔開。＋接 A 板左正軌、−接 A 板左地軌。W2 的 GSR 模擬訊號照舊。',ph:[],dg:[],chk:'PPG_ADC 有脈搏起伏（實測 156 mVpp）；VTH 調到約 0.9 V 讓 PULSE_OUT 穩定觸發'},
  17:{t:'接上實體 GSR 感測器',d:'拔掉 ADALM2000 W2，改由 Grove GSR 感測器提供 GSR。SIG 直接接 GSR_RAW（A 右 49），VCC 接 A 板右正軌 5 V、GND 接右地軌；NC（白線）不接。輸出 0～5 V 範圍內，後面 100 kΩ／10 µF 低通與緩衝器照舊。',ph:[],dg:[],chk:'不碰電極時 SIG 約 2.5 V（用模組上的可變電阻調），手指戴上後電壓下降，網頁 GSR 曲線會變化'},
  18:{t:'接上 1.44 吋 TFT 螢幕（測試用）',d:'1.44 吋 128×128 SPI TFT（ST7735S）以杜邦線接 ESP32，模組 8 腳由左到右為 GND、VCC、SCL、SDA、RES、DC、CS、BLK：GND→GND、VCC→3V3、SCL→GPIO12、SDA→GPIO11、RES→GPIO3、DC→GPIO13、CS→GPIO10、BLK（背光）→GPIO1。最終成品改用 GC9A01 圓形螢幕，這組 SPI 腳位可沿用。',ph:[],dg:[],chk:'燒 STEP 18 測試程式後螢幕亮起並顯示 BPM 與 GSR'},
  19:{t:'電源 RC 濾波與 PPG 穩定',d:'(1) 電源：升壓 5 V 先進 C 板右正軌（ESP32 與回饋模組），再經 10 Ω 送到 B 板左正軌（A、B 板類比電路），B 板正軌與地軌間加 100 µF；類比電路總電流約十幾 mA，10 Ω 只掉約 0.15 V，VREF、VTH 為分壓，比例不變。(2) PPG 感測器 ＋ 從 A 板 5 V 改接 ESP32 3V3（C 板第 1 排），旁邊加 100 nF 與 10 µF 去耦，避免升壓模組的漣波混進 PPG_RAW 再被放大 11 倍。(3) LM393 Pin 1（PULSE_OUT）與 Pin 3（PPG_OUT）間加 1 MΩ，約 0.1 V 遲滯，PPG_OUT 在門檻附近抖動時不會連續觸發。(4) 用 Scopy 看 PPG_OUT 的最低與最高點，把 VTH 調到兩者中間偏上（例如 0.7～1.0 V 就調到約 0.9 V）。',ph:[],dg:[],chk:'B 板正軌對地約 4.8～5 V；感測器 ＋ 對地約 3.3 V；手指放好時 PULSE_OUT 一拍一個方波，馬達震動、燈環亮起時也不會多跳'},
- 20:{t:'圓形 AMOLED 螢幕整合（Waveshare 1.43C）',d:'顯示與聲音改由 Waveshare ESP32-S3-Touch-AMOLED-1.43C 圓形觸控螢幕板負責（firmware/amoled_beibei），麵包板不用加線。螢幕板用 Wi-Fi 連感測器板的熱點 MagicTransformer，經 WebSocket ws://192.168.4.1/ws 接收和網頁相同的 PPG／GSR／心跳資料；感測器板（ESP32-S3 SuperMini）的回饋保留燈環與震動。',ph:[],dg:[],chk:'兩塊板都開機後，螢幕上的貝貝隨心跳閃光；手指放上 3 秒自動建立基準；網頁「螢幕設定」按同步後螢幕顯示「收到新的設定囉！」'},
+ 20:{t:'圓形 AMOLED 螢幕整合（Waveshare 1.43C）',d:'顯示與聲音改由 Waveshare ESP32-S3-Touch-AMOLED-1.43C 圓形觸控螢幕板負責（firmware/amoled_beibei），麵包板不用加線。螢幕板用 Wi-Fi 連感測器板的熱點 MagicTransformer，經 WebSocket ws://192.168.4.1/ws 接收和網頁相同的 PPG／GSR／心跳資料；感測器板（ESP32-S3 SuperMini）的回饋保留燈環與震動。螢幕板本身內建喇叭，所以拆掉 STEP 13 的整組音效電路：GPIO8 引線、1 kΩ／100 nF 低通、33 kΩ／1 kΩ 衰減、1 µF 耦合電容、PAM8403 及其電源／地線、喇叭線，GPIO8 改為不使用。',ph:[],dg:[],chk:'C 板左半 STEP 13 的元件與線都已拔除；兩塊板都開機後，螢幕上的貝貝隨心跳閃光、聲音由螢幕板發出；手指放上 3 秒自動建立基準；網頁「螢幕設定」按同步後螢幕顯示「收到新的設定囉！」'},
 };
 const PHOTO_NAMES={p04:'STEP04 實體接線',p05:'STEP05 實體接線',p06:'STEP06 實體接線',p07:'STEP07 實體接線',p08:'STEP08 實體接線',p09:'STEP09 實體接線與節點便條',p10:'STEP10 整合接線與 ADC 便條',p11:'STEP11 WS2812B 實體接線',d04:'STEP04 電路圖',d05:'STEP05 電路圖',d06:'STEP06 電路圖',d07:'STEP07 電路圖',d08:'STEP08 電路圖',d09a:'STEP09 GSR 低通電路圖',d09b:'STEP09 緩衝器電路圖',d10:'STEP10 ADC 分壓電路圖',d11:'STEP11 電路圖',d12:'STEP12 電路圖',d13:'STEP13 電路圖',d14:'STEP14 電源規劃圖'};
 
@@ -303,18 +303,18 @@ const ITEMS = [
  W('qeg',12,'C:J26','C:R-@26','GND','#222','射極地線',{ph:'plan'}),
  W('rpdg',12,'C:J28','C:R-@28','GND','#222','下拉電阻地線',{ph:'plan'}),
  // STEP 13（C 板左半：PAM8403）
- W('g8',13,'C:I10','C:B21','GPIO8','#c0392b','GPIO8 引線',{ph:'plan'}),
- C2('ra1',13,'res','C:C21','GPIO8','C:C24','AUDIO_LPF','RC 串聯','1 kΩ',{ph:'plan'}),
- C2('ca1',13,'cap','C:A24','AUDIO_LPF','C:-@24','GND','RC 電容','100 nF',{ph:'plan'}),
- C2('ra2',13,'res','C:D24','AUDIO_LPF','C:D27','AUDIO_ATT','衰減上臂','33 kΩ',{ph:'plan'}),
- C2('ra3',13,'res','C:A27','AUDIO_ATT','C:-@27','GND','衰減下臂','1 kΩ',{ph:'plan'}),
- C2('ca2',13,'cap','C:C27','AUDIO_ATT','C:C29','AUDIO_IN','交流耦合（無極性）','1 µF',{ph:'plan'}),
- W('ain',13,'C:A29','C:A44','AUDIO_IN','#c0392b','音訊輸入線 → PAM8403 L（第 3 焊點）',{ph:'plan'}),
- W('pamg',13,'C:A45','C:-@45','GND','#222','PAM8403 訊號地 G（第 2 焊點）',{ph:'plan'}),
- W('pamv',13,'C:A42','C:+@42','+5V_FB','#d0342c','PAM8403 Power +（第 4 焊點，接外部 5 V）',{ph:'plan'}),
- W('pamn',13,'C:A41','C:-@41','GND','#222','PAM8403 Power −（第 5 焊點）',{ph:'plan'}),
- W('spk2',13,'C:A39','C:A34','SPK−','#7f8c8d','喇叭線：Lout −（第 6 焊點）→ 喇叭負極',{ph:'plan'}),
- W('spk1',13,'C:B38','C:B33','SPK+','#7f8c8d','喇叭線：Lout +（第 7 焊點）→ 喇叭正極',{ph:'plan'}),
+ W('g8',13,'C:I10','C:B21','GPIO8','#c0392b','GPIO8 引線',{until:20,ph:'plan'}),
+ C2('ra1',13,'res','C:C21','GPIO8','C:C24','AUDIO_LPF','RC 串聯','1 kΩ',{until:20,ph:'plan'}),
+ C2('ca1',13,'cap','C:A24','AUDIO_LPF','C:-@24','GND','RC 電容','100 nF',{until:20,ph:'plan'}),
+ C2('ra2',13,'res','C:D24','AUDIO_LPF','C:D27','AUDIO_ATT','衰減上臂','33 kΩ',{until:20,ph:'plan'}),
+ C2('ra3',13,'res','C:A27','AUDIO_ATT','C:-@27','GND','衰減下臂','1 kΩ',{until:20,ph:'plan'}),
+ C2('ca2',13,'cap','C:C27','AUDIO_ATT','C:C29','AUDIO_IN','交流耦合（無極性）','1 µF',{until:20,ph:'plan'}),
+ W('ain',13,'C:A29','C:A44','AUDIO_IN','#c0392b','音訊輸入線 → PAM8403 L（第 3 焊點）',{until:20,ph:'plan'}),
+ W('pamg',13,'C:A45','C:-@45','GND','#222','PAM8403 訊號地 G（第 2 焊點）',{until:20,ph:'plan'}),
+ W('pamv',13,'C:A42','C:+@42','+5V_FB','#d0342c','PAM8403 Power +（第 4 焊點，接外部 5 V）',{until:20,ph:'plan'}),
+ W('pamn',13,'C:A41','C:-@41','GND','#222','PAM8403 Power −（第 5 焊點）',{until:20,ph:'plan'}),
+ W('spk2',13,'C:A39','C:A34','SPK−','#7f8c8d','喇叭線：Lout −（第 6 焊點）→ 喇叭負極',{until:20,ph:'plan'}),
+ W('spk1',13,'C:B38','C:B33','SPK+','#7f8c8d','喇叭線：Lout +（第 7 焊點）→ 喇叭正極',{until:20,ph:'plan'}),
  // STEP 14（C 板右半：電池、升壓、開關，靠近 B 板）
  W('bstp',14,'X:BST.OUT+','C:H48',{14:'+5V_A',19:'+5V_FB'},'#d0342c','升壓模組 OUT+（模組懸空，排針插 H48）',{ph:'ok'}),
  W('bstn',14,'X:BST.OUT−','C:H51','GND','#222','升壓模組 OUT−（模組懸空，排針插 H51）',{ph:'ok'}),
@@ -345,8 +345,8 @@ const ITEMS = [
 
  ,{id:'m_esp',step:10,kind:'module',board:'C',label:'ESP32-S3 SuperMini',where:'換新的一顆放 C 板第 2–10 排跨中央溝，USB 朝第 1 排那端（板外）；TX～GPIO7 那排插 C 列、5V～GPIO8 那排插 H 列（正面朝上、USB 朝上時 5V 在右邊）。B 板第 56–64 排的舊 ESP32 拔掉',pins:[]}
  ,{id:'m_ws',step:11,kind:'module',board:'C',label:'燈環接線端子',short:'燈環端子',where:'C 板右 H13–H15（DIN／VCC／GND），三條杜邦線接到 WS2812B 燈環',pins:[['C:H13','DIN'],['C:H14','VCC'],['C:H15','GND']]}
- ,{id:'m_pam',step:13,kind:'module',board:'C',label:'PAM8403',where:'C 板左 C36–C46，9 個焊點分三組、組間各空一排。由上而下：Rout −（不接）、Rout +（不接）、Lout +、Lout −｜空｜Power −、Power +｜空｜L、G、R（不接）',pins:[['C:C36','Rout−'],['C:C37','Rout+'],['C:C38','Lout+'],['C:C39','Lout−'],['C:C41','P−'],['C:C42','P+'],['C:C44','L'],['C:C45','G'],['C:C46','R']]}
- ,{id:'m_spk',step:13,kind:'module',board:'C',label:'喇叭線',short:'喇叭',where:'C 板左 C33–C34，喇叭兩條線（正極 C33、負極 C34）',pins:[['C:C33','喇叭+'],['C:C34','喇叭−']]}
+ ,{id:'m_pam',step:13,until:20,kind:'module',board:'C',label:'PAM8403',where:'C 板左 C36–C46，9 個焊點分三組、組間各空一排。由上而下：Rout −（不接）、Rout +（不接）、Lout +、Lout −｜空｜Power −、Power +｜空｜L、G、R（不接）',pins:[['C:C36','Rout−'],['C:C37','Rout+'],['C:C38','Lout+'],['C:C39','Lout−'],['C:C41','P−'],['C:C42','P+'],['C:C44','L'],['C:C45','G'],['C:C46','R']]}
+ ,{id:'m_spk',step:13,until:20,kind:'module',board:'C',label:'喇叭線',short:'喇叭',where:'C 板左 C33–C34，喇叭兩條線（正極 C33、負極 C34）',pins:[['C:C33','喇叭+'],['C:C34','喇叭−']]}
    ,{id:'m_sw',step:14,kind:'module',board:'C',label:'滑動開關',short:'開關',where:'C 板右 G55–G57（導通端／COM／空腳），滑桿推向第 55 排那端導通',pins:[['C:G55','ON'],['C:G56','COM'],['C:G57','—']]}
 ];
 const NET_ALIAS = s => (s>=14&&s<19) ? {'+5V_FB':'+5V_A'} : {};
