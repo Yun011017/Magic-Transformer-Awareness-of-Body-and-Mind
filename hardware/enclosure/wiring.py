@@ -77,11 +77,16 @@ for a in E.WIRE_GUIDES:
     ax.plot(*zip(P(E.R_IN - 2.4, a), P(E.R_IN, a)), color="#6a1b9a", lw=5)
     tx, ty = P(E.R_IN - 5.5, a)
 
-# 上蓋接頭座
-dx, dy = P(40, E.DOCK_ANG)
-ax.add_patch(Rectangle((dx - 2.5, dy - 4.5), 5, 9, fc="#ff7043", ec="#bf360c", angle=0))
-ax.text(dx - 13, dy + 5, "上蓋接頭座\n（分模面快拆）", fontsize=8, color="#bf360c")
-
+# 鉸鏈與卡扣
+hx = E.HINGE_X
+ax.add_patch(Rectangle((hx - 3, -E.HINGE_HALF), 6, 2 * E.HINGE_HALF, fc="#90a4ae", ec="#37474f"))
+ax.text(hx - 4, E.HINGE_HALF + 3, "鉸鏈", fontsize=9, ha="center")
+ax.add_patch(Rectangle((E.R_IN - 1.6, -E.LATCH_W / 2), 3.2, E.LATCH_W, fc="#ffb300", ec="#e65100"))
+ax.text(E.R_OUT + 5, -E.LATCH_W / 2 - 4, "卡扣＋\n拇指凹口", fontsize=8, ha="center")
+for a in E.TIE_ANG:
+    tx, ty = P(41, a)
+    ax.add_patch(Rectangle((tx - 2, ty - 3.5), 4, 7, fc="#ff7043", ec="#bf360c"))
+ax.text(-47, 22, "上蓋束線座", fontsize=8, color="#bf360c", ha="center")
 
 def route(pts, color, label, lw=2.2, ls="-"):
     xs, ys = zip(*pts)
@@ -94,16 +99,16 @@ def arc(r, a0, a1, n=20):
 
 
 h = []
-h.append(route([P(30, 178), P(33, 172), (dx, dy), P(44, 172), P(44.5, 180), J["J8"]],
-               "#2e7d32", "燈環 DI/5V/GND → 上蓋接頭座 → 走線溝 180° → J8"))
-h.append(route([P(24, -117), P(31, -117), J["J6"]], "#000",
-               "AMOLED USB-C（90° 彎頭）→ J6，在上蓋內部"))
-h.append(route([E.PPG_XY, P(40, 5), P(44.5, 5), J["J2"]], "#c2185b",
-               "PPG 感測器 → 走線溝 5° → J2"))
+h.append(route([P(30, 170), P(41, 170), P(44.5, 176), P(44.5, 180), J["J8"]],
+               "#2e7d32", "燈環 DI/5V/GND → 束線座 170° → 鉸鏈旁 → 走線夾 180° → J8"))
+h.append(route([P(24, 205), P(34, 200), P(41, 195), P(43, 200), (-36, -24), J["J6"]], "#000",
+               "AMOLED USB-C（90° 彎頭）→ 束線座 195° → 鉸鏈旁 → J6"))
+h.append(route([E.PPG_XY, P(40, 13), P(44.5, 13), J["J2"]], "#c2185b",
+               "PPG 感測器 → 走線夾 13° → J2"))
 h.append(route([E.GSR_E[0], (16, 20), E.GSR_C], "#0277bd", "GSR 電極 → Grove GSR 板", lw=1.6))
 route([E.GSR_E[1], (17, -8), (17, 1)], "#0277bd", "_nolegend_", lw=1.6)
-h.append(route([E.GSR_C, (20, 4), P(44.5, 3), P(44.5, -6), J["J3"]], "#01579b",
-               "Grove GSR 輸出 → 走線溝 5° → J3"))
+h.append(route([E.GSR_C, (20, 4), P(44.5, 13), P(44.5, -6), J["J3"]], "#01579b",
+               "Grove GSR 輸出 → 走線夾 13° → J3"))
 h.append(route([E.MOTOR_XY, P(44.5, -60)] + arc(41, -60, -164) + [J["J7"]], "#7b1fa2",
                "馬達 → 走線溝 -60° 上到 PCB 上方 → 沿板邊 → J7", ls="--"))
 h.append(route([(-13, -22.5), (-13, -26)], "#e65100", "電池 → 升壓模組", lw=1.6))

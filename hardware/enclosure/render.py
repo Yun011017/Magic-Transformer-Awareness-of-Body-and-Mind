@@ -130,3 +130,12 @@ if __name__ == "__main__":
     render([(P["top_lid"], COL["top_lid"]), (P["ring_clamp"], COL["ring_clamp"]),
             (P["diffuser"], COL["diffuser"])],
            "06_lid_underside.png", pos=(70, -120, -200), focal=(0, 0, 40), up=(0, 1, 0), zoom=1.25)
+
+    # 7. 翻開上蓋（100°）
+    def opened(s, ang=100):
+        return s.rotate((E.HINGE_X, 0, E.HINGE_Z), (E.HINGE_X, 1, E.HINGE_Z), -ang)
+    op = [(P["bottom_shell"], COL["bottom_shell"])]
+    op += [(D[k], COL[k]) for k in ("pcb", "supermini", "c13")]
+    op += [(opened(P[k]), COL[k]) for k in ("top_lid", "diffuser", "ring_clamp")]
+    op += [(opened(D[k]), COL[k]) for k in ("amoled", "ring")]
+    render(op, "08_open.png", pos=(200, -230, 160), focal=(-20, 0, 40), zoom=1.15)

@@ -54,16 +54,26 @@ WIN_R0, WIN_R1 = 27.5, 33.5              # 頂板上的燈光窗
 TUBE_R0, TUBE_R1 = AMOLED_D / 2 + 0.2, AMOLED_D / 2 + 1.8   # 螢幕定位筒
 TUBE_Z0 = 38.5
 
-# 旋轉卡扣（bayonet）
-PLUG_R0, PLUG_R1 = 44.2, R_IN - 0.2      # 上蓋插入環
+# 上蓋插入環（定位用，蓋上時卡進底殼口內）
+PLUG_R0, PLUG_R1 = 44.2, R_IN - 0.2
 PLUG_Z0 = 31.0
-LUG_ANG = [0, 120, 240]
-LUG_W = 10.0
-LUG_DEPTH = 1.2
-LUG_Z = (32.0, 34.0)
-GROOVE_Z = (31.7, 34.3)
-GROOVE_DEPTH = 1.5
-TWIST = 18.0            # 鎖定時順時針轉 18°（俯視）
+
+# 鉸鏈（在 180°，左側）：軸平行 y，在殼外 2.5 mm、分模面高度
+HINGE_ANG = 180
+HINGE_X = -(R_OUT + 2.5)       # -51.5
+HINGE_Z = Z_SPLIT
+KNUCKLE_R = 3.0
+PIN_D = 2.1                    # 1.75 mm 線材或 M2 螺絲當軸
+HINGE_HALF = 17.0              # 鉸鏈總寬 34 mm
+LID_KNUCKLE_HALF = 6.0
+KNUCKLE_GAP = 0.3
+
+# 卡扣（在 0°，右側，鉸鏈對面）
+LATCH_ANG = 0
+LATCH_W = 10.0
+LATCH_T = 1.2
+LATCH_HOOK = 0.8               # 卡勾突出量（和牆的干涉）
+LATCH_Z0 = 29.0
 
 # 位置（CAD 座標）
 H_HOLES = [(sx * 27.6, sy * 27.6) for sx in (-1, 1) for sy in (-1, 1)]
@@ -76,13 +86,13 @@ GSR_C = (9.0, 20.0)
 USB_SUPERMINI = dict(ang=90, w=13.0, h=8.0, zc=PCB_Z1 + 10.5)
 USB_BOOST = dict(ang=-90, w=12.5, h=7.0, zc=7.2)
 SWITCH = dict(ang=110, w=7.5, h=3.2, zc=7.5)
-WIRE_GUIDES = [5, -60, 180, 75]  # 牆上走線夾角度
-CLAMP_SCREW_ANG = [-30, 90, 225]
+WIRE_GUIDES = [13, -60, 180, 75]  # 牆上走線夾角度
+CLAMP_SCREW_ANG = [-30, 90, 245]
 CLAMP_SCREW_R = 40.0
-LEG_ANG = [40, 150, -80]         # 螢幕背面壓片
-USB_NOTCH = (-135, -100)         # AMOLED USB-C 彎頭線出口（朝 J6）
-WIRE_NOTCH = (168, 190)          # 燈環三條線穿線槽
-DOCK_ANG = 165                   # 上蓋燈環接頭座
+LEG_ANG = [40, 130, -80]         # 螢幕背面壓片
+USB_NOTCH = (190, 222)           # AMOLED USB-C 彎頭線出口（朝鉸鏈）
+WIRE_NOTCH = (160, 180)          # 燈環三條線穿線槽
+TIE_ANG = [170, 195]             # 上蓋束線座（靠鉸鏈），燈環線、AMOLED 線
 
 
 def polar(r, ang):
@@ -93,6 +103,14 @@ def polar(r, ang):
 def cyl(r, z0, z1, xy=(0, 0)):
     return (cq.Workplane("XY").workplane(offset=z0).center(*xy)
             .circle(r).extrude(z1 - z0))
+
+
+def ycyl(r, y0, y1, x=None, z=None):
+    """沿 y 軸的圓柱（鉸鏈用）"""
+    x = HINGE_X if x is None else x
+    z = HINGE_Z if z is None else z
+    return (cq.Workplane("XZ").workplane(offset=-y0).center(x, z)
+            .circle(r).extrude(-(y1 - y0)))
 
 
 def ring(r0, r1, z0, z1):
@@ -199,16 +217,25 @@ def bottom_shell():
             for zc in (8, 19, 27):
                 s = s.union(radial_box(ang + off * 0.69, R_IN - 2.0, 1.2, 0.8, zc, zc + 3))
 
-    # 旋轉卡扣：直入槽＋水平鎖槽
-    for a in LUG_ANG:
-        half = math.degrees((LUG_W / 2 + 0.5) / R_IN)
-        s = s.cut(sector(R_IN - 0.5, R_IN + GROOVE_DEPTH, a - half, a + half,
-                         GROOVE_Z[0], Z_SPLIT + 1))
-        s = s.cut(sector(R_IN - 0.5, R_IN + GROOVE_DEPTH, a - half - TWIST, a + half,
-                         GROOVE_Z[0], GROOVE_Z[1]))
-        # 鎖定位置的小凸點（防鬆）
-        bump_a = a - TWIST * 0.55
-        s = s.union(cyl(0.6, GROOVE_Z[0], GROOVE_Z[1], polar(R_IN + GROOVE_DEPTH, bump_a)))
+    # 鉸鏈：底殼兩個關節（兩側），中間讓給上蓋關節
+    for sgn in (-1, 1):
+        y0, y1 = sorted((sgn * (LID_KNUCKLE_HALF + KNUCKLE_GAP), sgn * HINGE_HALF))
+        blk = box((HINGE_X - 44.0) / 2, (y0 + y1) / 2, (31.0 + HINGE_Z) / 2,
+                  abs(HINGE_X + 44.0), y1 - y0, HINGE_Z - 31.0)
+        # 下方斜撐
+        gus = (cq.Workplane("XZ").workplane(offset=-y0)
+               .polyline([(HINGE_X, 31.0), (-46.0, 31.0), (-46.0, 25.0)]).close()
+               .extrude(-(y1 - y0)))
+        k = ycyl(KNUCKLE_R, y0, y1).union(blk).union(gus)
+        k = k.cut(cyl(R_IN, FLOOR, 60))
+        s = s.union(k)
+    s = s.cut(ycyl(KNUCKLE_R + 0.4, -LID_KNUCKLE_HALF - KNUCKLE_GAP, LID_KNUCKLE_HALF + KNUCKLE_GAP))
+    s = s.cut(ycyl(PIN_D / 2, -HINGE_HALF - 1, HINGE_HALF + 1))
+
+    # 卡扣凹槽（上蓋卡勾卡進來）＋外側拇指凹口
+    s = s.cut(radial_box(LATCH_ANG, R_IN + 0.6, LATCH_W + 2, 2.4, LATCH_Z0 + 0.2, LATCH_Z0 + 2.8))
+    thumb = (cq.Workplane("YZ").ellipse(9, 3.5).extrude(6).translate((R_OUT - 2.0, 0, Z_SPLIT)))
+    s = s.cut(thumb.rotate((0, 0, 0), (0, 0, 1), LATCH_ANG))
 
     # 底部止滑腳
     for a in (55, 145, 215, 305):
@@ -228,12 +255,29 @@ def top_lid():
     s = s.faces(">Z").edges().fillet(2.0)
     # 插入環
     s = s.union(ring(PLUG_R0, PLUG_R1, PLUG_Z0, Z_SPLIT + 0.1))
-    for a in LUG_ANG:
-        half = math.degrees((LUG_W / 2) / R_IN)
-        s = s.union(sector(PLUG_R1 - 0.2, PLUG_R1 + LUG_DEPTH, a - half, a + half, *LUG_Z))
-    # 對位記號（外側小凹線，對準底殼直入槽）
-    for a in LUG_ANG:
-        s = s.cut(radial_box(a, R_OUT, 1.0, 1.2, Z_SPLIT + 1, Z_TOP - 2.5))
+    # 鉸鏈：上蓋中間關節
+    blk = box((HINGE_X - 44.0) / 2, 0, (HINGE_Z + AMOLED_Z1) / 2,
+              abs(HINGE_X + 44.0), 2 * LID_KNUCKLE_HALF, AMOLED_Z1 - HINGE_Z)
+    k = ycyl(KNUCKLE_R, -LID_KNUCKLE_HALF, LID_KNUCKLE_HALF).union(blk)
+    k = k.cut(cyl(PLUG_R0, HINGE_Z - 1, AMOLED_Z1))
+    s = s.union(k)
+    for sgn in (-1, 1):   # 讓開底殼關節
+        y0, y1 = sorted((sgn * LID_KNUCKLE_HALF, sgn * (HINGE_HALF + 1)))
+        s = s.cut(ycyl(KNUCKLE_R + 0.4, y0, y1))
+    s = s.cut(ycyl(PIN_D / 2, -HINGE_HALF - 1, HINGE_HALF + 1))
+
+    # 卡扣：從頂板垂下來的彈性臂，底端有斜面卡勾
+    half_w = LATCH_W / 2
+    s = s.cut(radial_box(LATCH_ANG, (PLUG_R0 - 0.2 + 46.6) / 2, LATCH_W + 1.6,
+                         46.6 - PLUG_R0 + 0.2, PLUG_Z0 - 1, AMOLED_Z1 - 0.6))
+    arm = radial_box(LATCH_ANG, PLUG_R0 + LATCH_T / 2, LATCH_W, LATCH_T, LATCH_Z0, AMOLED_Z1 + 0.1)
+    r_a = PLUG_R0 + LATCH_T
+    hook = (cq.Workplane("XZ")
+            .polyline([(r_a - 0.1, LATCH_Z0), (R_IN + LATCH_HOOK, LATCH_Z0 + 1.2),
+                       (R_IN + LATCH_HOOK, LATCH_Z0 + 1.8), (r_a - 0.1, LATCH_Z0 + 3.0)]).close()
+            .extrude(half_w, both=True)
+            .rotate((0, 0, 0), (0, 0, 1), LATCH_ANG))
+    s = s.union(arm).union(hook)
 
     # 螢幕開孔與定位筒
     s = s.cut(cyl(AMOLED_WIN / 2, AMOLED_Z1 - 1, Z_TOP + 1))
@@ -252,12 +296,12 @@ def top_lid():
         s = s.union(cyl(3.0, RING_Z0, AMOLED_Z1 + 0.1, xy))
         s = s.cut(cyl(0.9, RING_Z0 - 1, RING_Z0 + 6, xy))
 
-    # 燈環接頭座：杜邦 1×3 母頭由下往上塞入（膠固定），線從內側槽出去接燈環
-    dock_in = (8.4, 3.0)
-    outer = radial_box(DOCK_ANG, 40.0, dock_in[0] + 2.4, dock_in[1] + 2.4, 30.0, AMOLED_Z1 + 0.1)
-    inner = radial_box(DOCK_ANG, 40.0, dock_in[0], dock_in[1], 29.0, AMOLED_Z1 - 0.8)
-    slot = radial_box(DOCK_ANG, 40.0 - 2.0, 6.0, 3.0, 38.0, AMOLED_Z1 - 0.8)
-    s = s.union(outer).cut(inner).cut(slot)
+    # 束線座（靠鉸鏈）：小方塊中間一個橫向束線帶孔，燈環線、AMOLED 線在這裡綁住，
+    # 開蓋時線只在鉸鏈附近彎，不會被拉扯
+    for a in TIE_ANG:
+        blk = radial_box(a, 41.0, 7.0, 4.0, 38.5, AMOLED_Z1 + 0.1)
+        hole = radial_box(a, 41.0, 9.0, 1.8, 39.6, 42.4)
+        s = s.union(blk).cut(hole)
     return s
 
 
