@@ -6,10 +6,13 @@
 - STEP 11、12 的震動馬達驅動、WS2812B 燈環資料電阻和電源電容
 - ESP32-S3 SuperMini 插座、感測器、電源、馬達、燈環、AMOLED 供電接頭、測試點
 
-**沒有放上板子的東西**：
-- 喇叭和 PAM8403（STEP 13）：圓形 AMOLED 整合板自帶聲音。
-- 類比 LED 脈搏燈 R12、Q1、D1、R13（STEP 20 拿掉）。
-- 圓形 AMOLED 本身：它是整合板，只有一個 USB-C，所以板上只留 J6 給它供電，資料走無線（BLE／Wi-Fi）。
+## AMOLED 螢幕怎麼接
+
+圓形 AMOLED 是整合板，只有一個 USB-C，沒有排針，所以 PCB 不拉螢幕的訊號線：
+
+- **供電**：J6 是 5V／GND 的 JST-XH 2P 接頭，專門給 AMOLED 供電（位置見下面的尺寸圖，左下）。
+- **資料**：螢幕和 SuperMini 之間走無線（BLE 或 Wi-Fi），不用接線。
+- **要準備的線**：一條一端 JST-XH 2P 母頭、一端 USB-C 公頭的線。JST-XH 腳 1 接 USB-C 的 VBUS（5V），腳 2 接 GND。
 
 ![外殼用尺寸圖](images/dimensions.png)
 
