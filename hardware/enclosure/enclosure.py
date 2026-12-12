@@ -17,7 +17,7 @@ import os
 import cadquery as cq
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-VERSION = "v5"          # 輸出檔名會帶這個版本號，方便確認匯入的是哪一版
+VERSION = "v6"          # 輸出檔名會帶這個版本號，方便確認匯入的是哪一版
 
 # ---------------------------------------------------------------- 參數
 # ── 待量測（改這裡再重跑） ─────────────────────────────
@@ -96,11 +96,11 @@ PASS_R = (40.5, 45.2)
 MOTOR_XY = (37.0, -16.0)
 BATT_C = (-18.5, 0.25)          # 電池口袋中心
 BOOST_C = (0.0, -33.4)          # 升壓模組中心（USB-C 朝 −y 外牆）
-GSR_C = (9.0, 20.0)
+GSR_C = (9.0, 17.0)             # v6：往下移 3 mm，角落不要貼到牆（原本只差 0.11 mm）
 USB_SUPERMINI = dict(ang=90, w=13.0, h=8.0, zc=PCB_Z1 + 10.5)
 USB_BOOST = dict(ang=-90, w=12.5, h=7.0, zc=7.2)
 SWITCH = dict(ang=110, w=7.5, h=3.2, zc=7.5)
-WIRE_GUIDES = [13, -60, 180, 75]  # 牆上走線夾角度
+WIRE_GUIDES = [20, -60, 180, 75]  # v6：13°→20°，離卡扣槽遠一點  # 牆上走線夾角度
 CLAMP_SCREW_ANG = [-30, 90, 245]
 CLAMP_SCREW_R = 40.0
 LEG_ANG = [40, 130, -80]         # 螢幕背面壓片
@@ -163,9 +163,12 @@ def wall_opening(ang, w, h, zc, r_in=R_IN - 2, r_out=R_OUT + 2):
 
 
 # ---------------------------------------------------------------- 底殼
-def bottom_shell():
+def bottom_shell(upto="H"):
+    """upto：只做到某一組特徵（A…H），給 Onshape 匯入測試用；預設 H = 完整底殼"""
     s = cyl(R_OUT, 0, Z_SPLIT).cut(cyl(R_IN, FLOOR, Z_SPLIT + 1))
     s = s.faces("<Z").edges().fillet(2.0)
+    if upto == "A":
+        return s
 
     # PCB 銅柱（M3 熱熔螺母 Ø4.0×6）
     for xy in H_HOLES:
@@ -203,12 +206,18 @@ def bottom_shell():
         s = s.union(box(BOOST_C[0] + dx * (BOOST[0] / 2 - 2), BOOST_C[1] + 1, FLOOR + 0.75,
                         4.0, BOOST[1] - 6, 1.5))
 
+    if upto == "B":
+        return s
+
     # 側牆開口
     for o in (USB_SUPERMINI, USB_BOOST):
         s = s.cut(wall_opening(o["ang"], o["w"], o["h"], o["zc"]))
     s = s.cut(wall_opening(SWITCH["ang"], SWITCH["w"], SWITCH["h"], SWITCH["zc"]))
     # 開關本體內側凹座（8.8×4.2，深 1）
     s = s.cut(radial_box(SWITCH["ang"], R_IN - 0.3, 9.0, 1.6, SWITCH["zc"] - 2.2, SWITCH["zc"] + 2.2))
+
+    if upto == "C":
+        return s
 
     # 牆上走線夾：兩條直肋，頂端有勾，線塞在中間（PCB 外緣與牆之間 3.5 mm 溝）
     for ang in WIRE_GUIDES:
@@ -217,8 +226,11 @@ def bottom_shell():
             s = s.union(radial_box(ang + off, R_IN - 1.1, 1.2, 2.4, FLOOR, 30.0))
         # 兩條肋之間的橫樑（線從中間穿過去），兩端完整埋進肋裡
         for zc in (9, 22):
-            off_deg = math.degrees(3.6 / R_IN)
-            s = s.union(sector(R_IN - 2.0, R_IN - 1.2, ang - off_deg, ang + off_deg, zc, zc + 2))
+            # v6：平面方塊（內面比兩條肋再往內 0.8 mm，避免兩個面只差 0.3 mm）
+            s = s.union(radial_box(ang, (R_IN - 3.1 + R_IN - 1.2) / 2, 2 * 3.6, 1.9, zc, zc + 2))
+
+    if upto == "D":
+        return s
 
     # 感測平台的螺絲柱（貼牆，頂面 = 平台底面，M2 自攻 Ø1.8）
     for a in DECK_SCREW_ANG:
@@ -232,6 +244,9 @@ def bottom_shell():
              .rotate((0, 0, 0), (0, 0, 1), a))
         s = s.union(p)
         s = s.cut(cyl(0.9, SENSE_Z0 - 6, SENSE_Z0 + 1, xy))
+
+    if upto == "E":
+        return s
 
     # 鉸鏈：先挖出上蓋關節的空間，再加底殼兩個關節（兩側）
     # （用方塊而不是圓柱，避免圓柱和牆面相交出 B-spline 曲線）
@@ -251,6 +266,9 @@ def bottom_shell():
         s = s.union(k)
     s = s.cut(ycyl(PIN_D / 2, -HINGE_HALF - 1, HINGE_HALF + 1))
 
+    if upto == "F":
+        return s
+
     # 卡扣凹槽（上蓋卡勾卡進來）＋外側拇指凹口
     s = s.cut(radial_box(LATCH_ANG, R_IN + 0.6, LATCH_W + 2, 2.4, LATCH_Z0 + 0.2, LATCH_Z0 + 2.8))
     # 拇指凹口：平面斜切（不用橢圓柱）
@@ -260,6 +278,9 @@ def bottom_shell():
              .extrude(6.0, both=True)
              .rotate((0, 0, 0), (0, 0, 1), LATCH_ANG))
     s = s.cut(thumb)
+
+    if upto == "G":
+        return s
 
     # 底部止滑腳
     for a in (55, 145, 215, 305):
