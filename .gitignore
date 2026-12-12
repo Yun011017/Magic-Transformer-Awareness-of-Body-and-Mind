@@ -2,3 +2,10 @@ __pycache__/
 signals/output/
 # Arduino 編譯輸出
 firmware/**/build/
+# KiCad 暫存與本機設定
+*.kicad_prl
+*.lck
+fp-info-cache
+*-backups/
+# VS Code Local History
+.history/
