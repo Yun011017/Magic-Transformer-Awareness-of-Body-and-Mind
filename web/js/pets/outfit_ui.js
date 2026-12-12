@@ -33,7 +33,7 @@ export function mountOutfitPanel(stage, { dock, row, toastHost, closeOthers = ()
     </div>
     <div class="bag-body">
       <section class="pane on" data-pane="sets">
-        <p class="pane-note">套裝是推薦搭配，每隻角色都能穿；點新的套裝會整套換掉，之後也能到單品區再加減。</p>
+        <p class="pane-note">套裝是推薦搭配，每隻角色都能穿；套用時只換下位置重疊的配件，其他配件會保留，之後也能到單品區再加減。</p>
         <div class="set-grid" id="setGrid"></div>
       </section>
       <section class="pane" data-pane="items">
@@ -75,7 +75,7 @@ export function mountOutfitPanel(stage, { dock, row, toastHost, closeOthers = ()
     for (const p of bag.querySelectorAll('.pane')) p.classList.toggle('on', p.dataset.pane === tab);
   }
 
-  // 套裝卡片：目前角色推薦的排前面；每隻角色都能套用任何一套（點了就整套換掉）
+  // 套裝卡片：目前角色推薦的排前面；每隻角色都能套用任何一套（只換下位置重疊的配件）
   function renderSets() {
     const cur = stage.def.id;
     const list = [...SETS_].sort((a, b) => (b.pet === cur) - (a.pet === cur));
@@ -87,7 +87,7 @@ export function mountOutfitPanel(stage, { dock, row, toastHost, closeOthers = ()
       b.title = `套用「${set.name}」：${set.items.map((id) => itemById(id).name).join('、')}`;
       b.classList.toggle('special', !!set.special);
       b.innerHTML = `<span class="sthumb"></span><span class="txt"><b>${set.name}${set.special ? '<i class="badge">特別服裝</i>' : ''}</b><small>${set.items.length} 件 · 推薦：${petName(set.pet)}${set.pet === cur ? ' ★' : ''}</small><em class="full">✓ 完整穿戴</em></span>`;
-      b.onclick = () => { const removed = stage.applySet(set.id); if (removed.length) toast(`已換成「${set.name}」`); };
+      b.onclick = () => { const removed = stage.applySet(set.id); toast(removed.length ? `已套用「${set.name}」，位置重疊換下：${nameList(removed)}` : `已套用「${set.name}」`); };
       setGrid.appendChild(b);
     }
     paintThumbs();
@@ -155,7 +155,7 @@ export function mountOutfitPanel(stage, { dock, row, toastHost, closeOthers = ()
     for (const b of setGrid.children) b.classList.toggle('worn', complete.has(b.dataset.set));
     const names = st.ids.map((id) => itemById(id).name);
     const stowed = stage.hidden.length ? ` · ${stage.hidden.length} 件收起` : '';
-    q('#outfitStatus').textContent = (st.kind === 'none' ? '未穿戴配件' : st.kind === 'set' ? `${st.name}（完整穿戴）` : `自訂搭配 · ${names.length} 件`) + stowed;
+    q('#outfitStatus').textContent = (st.kind === 'none' ? '未穿戴配件' : st.kind === 'set' ? `${st.name}（完整穿戴）` : st.base ? `自訂搭配 · ${st.base.name}＋${st.extra} 件` : `自訂搭配 · ${names.length} 件`) + stowed;
     btn.querySelector('#accCurName').textContent = st.kind === 'none' ? '未穿戴' : st.kind === 'set' ? st.name : '自訂搭配';
     const cur = btn.querySelector('#accCur');
     const url = st.kind === 'set' ? setThumbs?.[st.set.id] : st.ids.length ? itemThumbs?.[st.ids[st.ids.length - 1]] : null;

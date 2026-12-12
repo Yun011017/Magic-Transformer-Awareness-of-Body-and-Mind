@@ -49,7 +49,9 @@ export class PetStage {
     this.outfit = [];
     try {
       const saved = this.storeKey && JSON.parse(localStorage.getItem(this.storeKey));
-      if (Array.isArray(saved?.outfit)) this.outfit = saved.outfit.filter((id) => this.allowed(itemById(id)));
+      // 舊版的配件 id 換成新名稱，已移除的略過
+      const RENAMED = { beibei_petal_wrap: 'beibei_petal_skirt', beibei_tidal_veil: 'beibei_tidal_skirt' };
+      if (Array.isArray(saved?.outfit)) this.outfit = [...new Set(saved.outfit.map((id) => RENAMED[id] || id))].filter((id) => this.allowed(itemById(id)));
     } catch {}
     this.bpm = 0;
     this.nextBeat = Infinity;
@@ -219,9 +221,11 @@ export class PetStage {
   detach(id) {
     const w = this.worn.get(id);
     if (!w) return;
+    // 移除時一起釋放幾何與這件配件自己的發光材質，不留下舊物件或動畫
+    const free = (o) => { o.geometry?.dispose(); if (o.material?.userData?.own) o.material.dispose(); };
     w.obj.parent?.remove(w.obj);
-    w.obj.traverse((o) => o.geometry?.dispose());
-    for (const [parent, o] of w.obj.userData.extra || []) { parent.remove(o); o.traverse((m) => m.geometry?.dispose()); }
+    w.obj.traverse(free);
+    for (const [parent, o] of w.obj.userData.extra || []) { parent.remove(o); o.traverse(free); }
     this.worn.delete(id);
   }
   // 戴上一件；回傳因位置重疊被換下的單品（後選的優先）
@@ -247,16 +251,13 @@ export class PetStage {
   }
   toggle(id) { if (this.isWorn(id) || this.isHidden(id)) { this.remove(id); return []; } return this.wear(id); }
   clearAccessories() { for (const id of this.wornIds()) this.detach(id); this.outfit = []; this.hidden = []; this.changed([]); }
-  // 套用套裝：整套換上，先脫掉目前所有配件（不跟其他套裝疊穿）；之後可以再到單品區自己加減
+  // 套用套裝：整套穿上，只換下和套裝單品位置重疊的配件，其他相容的配件保留；之後可以再到單品區自己加減
   applySet(setId) {
     const set = setById(setId);
     if (!this.allowed(set)) return [];
-    const removed = this.wornIds().filter((id) => !set.items.includes(id)).map((id) => itemById(id));
-    for (const id of this.wornIds()) this.detach(id);
-    this.outfit = [];
-    this.hidden = [];
-    for (const id of set.items) this.wear(id, { silent: true });
-    this.changed([]);
+    const removed = [];
+    for (const id of set.items) for (const r of this.wear(id, { silent: true })) if (!set.items.includes(r.id) && !removed.includes(r)) removed.push(r);
+    this.changed(removed);
     return removed;
   }
   // 完整穿戴的套裝；搭配剛好等於某一套時回傳那一套，否則是自訂搭配
@@ -265,7 +266,10 @@ export class PetStage {
     const ids = this.wornIds();
     if (!ids.length) return { kind: 'none', name: '未穿戴配件', ids };
     const exact = this.sets().find((s) => s.items.length === ids.length && s.items.every((id) => this.isWorn(id)));
-    return exact ? { kind: 'set', set: exact, name: exact.name, ids } : { kind: 'custom', name: '自訂搭配', ids };
+    if (exact) return { kind: 'set', set: exact, name: exact.name, ids };
+    // 完整穿著某一套、另外加了其他配件，也算自訂搭配（標示是哪一套加幾件）
+    const base = this.completeSets().sort((a, b) => b.items.length - a.items.length)[0];
+    return { kind: 'custom', name: '自訂搭配', base, extra: base ? ids.length - base.items.length : 0, ids };
   }
   // 單品縮圖：在目前角色身上實際穿起來的樣子（角套套在角上、量尺夾夾在翅膀上…），只拍配件本身
   itemThumbs(size = 84) {
@@ -326,7 +330,7 @@ export class PetStage {
     const now = this.clock.elapsedTime;
     this.nextBeat = this.bpm > 0 ? Math.min(this.nextBeat, now + 60 / this.bpm) : Infinity;
   }
-  triggerHeartbeat() { this.pet.heartbeat(); this.emit('beat'); }
+  triggerHeartbeat() { this.pet.heartbeat(); for (const w of this.worn.values()) w.obj.userData.beat?.(); this.emit('beat'); }
   setArousalLevel(v) { this.pet.setArousal(+v); }
   poke() { this.pet.poke(); this.emit('poke', this.def); }
 

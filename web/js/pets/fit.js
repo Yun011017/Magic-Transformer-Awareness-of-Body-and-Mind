@@ -24,7 +24,9 @@ export const FIT = {
     clips: pair('ear_L', 'ear_R', (sx, part) => ({ part, pos: [0.07 * sx, 0.1, 0], rot: [0, 0, 0.4 * sx], scale: 0.6 })),
     above: { y: 0.3, z: -0.2 },
     // 扇貝：珍珠花苞燈夾在右前方的殼緣，露珠垂飾掛在殼的正前緣
-    lamp: { part: 'shell_bottom', pos: [0.45, 0.17, 0.74], rot: [0, 0.55, 0], scale: 1.05 },
+    lamp: { part: 'shell_bottom', pos: [0.45, 0.19, 0.74], rot: [0.35, 0.3, 0], scale: 1.05 },
+    lantern: { part: 'shell_bottom', pos: [-0.42, 0.21, 0.79], rot: [0.1, -0.45, 0], scale: 1.05 },
+    skirt: { y: -0.16, flare: 0.5 }, // 身體下緣坐在貝殼裡：花瓣往外翻開，不卡住殼緣
     trim: { part: 'shell_bottom', pos: [0, 0.17, 0.965], rot: [0, 0, 0], scale: 1 },
   },
   rabbit: {
