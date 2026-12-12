@@ -63,10 +63,10 @@ GROUPS=[
   ('J2','Connector_Generic:Conn_01x03','PPG_SENSOR',H(3),{'1':'PPG_RAW','2':'3V3','3':'GND'},'S / + / −'),
   ('J3','Connector_Generic:Conn_01x04','GSR_SENSOR',H(4),{'1':'GSR_RAW','2':None,'3':'+5V_A','4':'GND'},'SIG / NC / VCC / GND'),
   ('J4','Connector_Generic:Conn_01x09','SuperMini_L','Connector_PinSocket_2.54mm:PinSocket_1x09_P2.54mm_Vertical',
-     {'1':None,'2':None,'3':'GPIO1','4':None,'5':'GPIO3','6':'PPG_ADC','7':'GSR_ADC','8':'PULSE_OUT','9':'GPIO7'},'TX RX G1 G2 G3 G4 G5 G6 G7'),
+     {'1':None,'2':None,'3':None,'4':None,'5':None,'6':'PPG_ADC','7':'GSR_ADC','8':'PULSE_OUT','9':'GPIO7'},'TX RX G1 G2 G3 G4 G5 G6 G7'),
   ('J5','Connector_Generic:Conn_01x09','SuperMini_R','Connector_PinSocket_2.54mm:PinSocket_1x09_P2.54mm_Vertical',
-     {'1':'+5V_FB','2':'GND','3':'3V3','4':'GPIO13','5':'GPIO12','6':'GPIO11','7':'GPIO10','8':'GPIO9','9':'GPIO8'},'5V GND 3V3 G13 G12 G11 G10 G9 G8'),
-  ('J6','Connector_Generic:Conn_01x10','DISPLAY',H(10),{'1':'+5V_FB','2':'3V3','3':'GND','4':'GPIO10','5':'GPIO11','6':'GPIO12','7':'GPIO13','8':'GPIO3','9':'GPIO1','10':'GPIO8'},'螢幕預留：5V 3V3 GND CS/G10 SDA/G11 SCL/G12 DC/G13 RES/G3 BLK/G1，G8 備用（喇叭已取消）'),
+     {'1':'+5V_FB','2':'GND','3':'3V3','4':None,'5':None,'6':None,'7':None,'8':'GPIO9','9':None},'5V GND 3V3 G13 G12 G11 G10 G9 G8'),
+  ('J6','Connector_Generic:Conn_01x02','AMOLED_5V',FP_XH2,{'1':'+5V_FB','2':'GND'},'圓形 AMOLED 整合板供電：接 USB-C 供電線（5V／GND），資料走無線'),
  ]),
  ('7. 回饋：震動馬達、WS2812B 燈環（STEP 11、12；喇叭已由螢幕取代）',[
   R('R21','330R','GPIO7','MOTOR_B','馬達基極電阻'),
@@ -101,7 +101,7 @@ CONN_LABELS={
  'J3':(['SIG','NC','VCC','GND'],-1.6,0,0,-1),
  'J4':(['TX','RX','G1','G2','G3','G4','G5','G6','G7'],-1.8,0,0,-1),
  'J5':(['5V','GND','3V3','G13','G12','G11','G10','G9','G8'],1.8,0,0,1),
- 'J6':(['5V','3V3','GND','G10','G11','G12','G13','G3','G1','G8'],0,-1.6,90,1),
+ 'J6':(['5V','GND'],0,1.9,0,0),
  'J7':(['M+','M-'],1.6,0,0,1),
  'J8':(['DIN','5V','GND'],1.6,0,0,1),
 }

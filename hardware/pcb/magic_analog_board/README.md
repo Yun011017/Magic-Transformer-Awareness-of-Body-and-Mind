@@ -1,6 +1,6 @@
 # 變身器類比訊號板（KiCad）
 
-依 [`docs/report/接線核對.html`](../../../docs/report/接線核對.html) **STEP 19 最終接線**畫成的 PCB，並把 STEP 11、12 的馬達、燈環驅動電路放上板子。喇叭（STEP 13）已取消：圓形 AMOLED 螢幕模組自帶聲音。ESP32-S3 SuperMini、感測器、電源、馬達、燈環和螢幕都用接頭。
+依 [`docs/report/接線核對.html`](../../../docs/report/接線核對.html) **STEP 19 最終接線**畫成的 PCB，並把 STEP 11、12 的馬達、燈環驅動電路放上板子。喇叭（STEP 13）已取消：圓形 AMOLED 螢幕模組自帶聲音。ESP32-S3 SuperMini、感測器、電源、馬達、燈環都用接頭；圓形 AMOLED 是整合板（只有 USB-C），板上只留一個 5V 供電接頭給它，資料走無線。
 
 ![PCB 頂層](images/pcb_top.png)
 
@@ -30,13 +30,13 @@
 | J1 電源（JST-XH 2P，有防呆） | 1 +5V_FB（升壓模組經開關）、2 GND |
 | J2 PPG | 1 S（PPG_RAW）、2 ＋（3V3）、3 −（GND） |
 | J3 GSR | 1 SIG、2 NC、3 VCC（+5V_A）、4 GND |
-| J4 SuperMini 左排 | TX、RX、**G1**、G2、**G3**、**G4 PPG_ADC**、**G5 GSR_ADC**、**G6 PULSE_OUT**、**G7** |
-| J5 SuperMini 右排 | **5V**、**GND**、**3V3**、**G13**、**G12**、**G11**、**G10**、**G9**、**G8** |
-| J6 螢幕預留（1×10） | 5V、3V3、GND、G10（CS）、G11（SDA）、G12（SCL）、G13（DC）、G3（RES）、G1（BLK）、G8（備用） |
+| J4 SuperMini 左排 | TX、RX、G1、G2、G3、**G4 PPG_ADC**、**G5 GSR_ADC**、**G6 PULSE_OUT**、**G7 馬達** |
+| J5 SuperMini 右排 | **5V**、**GND**、**3V3**、G13、G12、G11、G10、**G9 燈環**、G8 |
+| J6 AMOLED 供電（JST-XH 2P） | 1 5V（+5V_FB）、2 GND：接一條 USB-C 供電線到圓形 AMOLED 整合板 |
 | J7 震動馬達 | M+（+5V_FB）、M−（MOTOR_LOW） |
 | J8 WS2812B 燈環 | DIN、5V（+5V_FB）、GND |
 
-J6 照 STEP 18 TFT 的腳位預留；圓形 AMOLED 模組的腳位如果不同，要再改。
+沒用到的 SuperMini 腳位不拉線；之後要加東西，直接從 J4／J5 旁邊飛線。
 
 ## 回饋電路（STEP 11、12）
 

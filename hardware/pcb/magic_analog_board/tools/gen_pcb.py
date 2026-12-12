@@ -31,7 +31,7 @@ fixed={ # ref:(x,y,rot)
  'J1':(R+16,7,0),                                 # 電源 JST-XH，右上緣
  'J2':(W-6,36,0),'J3':(W-6,48,0),                 # 感測器，右緣
  'J8':(4,40,0),'J7':(4,52,0),                     # 燈環、馬達，左緣
- 'J6':(R-11.43,Hh-7,90),                          # 螢幕預留，下緣
+ 'J6':(24,74.2,0),                                  # AMOLED 供電 JST-XH，左下緣
  'R23':(9,40.0,0),'R21':(9,43.8,0),'R22':(9,47.6,0),'D2':(9,51.6,0),
  'Q2':(21.5,45,0),'C13':(11,60.5,0),
  **{f'TP{i+1}':(R-1.5+3.8*i,Hh-16,0) for i in range(6)},  # 測試點一排（GND 測試點自動擺）
@@ -41,8 +41,7 @@ fixed={ # ref:(x,y,rot)
 fixed={k:(X0+x,Y0+y,r) for k,(x,y,r) in fixed.items()}
 KEEPOUT=[(X0+R-11,Y0,X0+R+11,Y0+10.5),   # SuperMini USB-C 插頭路徑：不放零件
          (X0+R-11,Y0+9,X0+R+11,Y0+35),    # SuperMini 模組正下方：量不到、插件會頂到
-         (X0+R-13,Y0+Hh-12,X0+R+13,Y0+Hh),  # 螢幕排針與標籤
-         (X0+R-4,Y0+Hh-20,X0+R+20,Y0+Hh)]  # 測試點與標籤
+         (X0+R-4,Y0+Hh-20,X0+R+20,Y0+Hh-12)]  # 測試點與標籤
 placed=[]
 def lib_of(fp): l,n=fp.split(':'); return '/usr/share/kicad/footprints/'+l+'.pretty',n
 def mk(ref,val,fpid,nm):
