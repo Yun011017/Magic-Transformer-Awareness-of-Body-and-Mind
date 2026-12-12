@@ -17,7 +17,7 @@ import os
 import cadquery as cq
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-VERSION = "v6"          # 輸出檔名會帶這個版本號，方便確認匯入的是哪一版
+VERSION = "v7"          # 輸出檔名會帶這個版本號，方便確認匯入的是哪一版
 
 # ---------------------------------------------------------------- 參數
 # ── 待量測（改這裡再重跑） ─────────────────────────────
@@ -163,10 +163,26 @@ def wall_opening(ang, w, h, zc, r_in=R_IN - 2, r_out=R_OUT + 2):
 
 
 # ---------------------------------------------------------------- 底殼
-def bottom_shell(upto="H"):
+def bottom_shell(upto="H", base="revolve"):
     """upto：只做到某一組特徵（A…H），給 Onshape 匯入測試用；預設 H = 完整底殼"""
-    s = cyl(R_OUT, 0, Z_SPLIT).cut(cyl(R_IN, FLOOR, Z_SPLIT + 1))
-    s = s.faces("<Z").edges().fillet(2.0)
+    # v7：外殼本體用「剖面旋轉」做，底部 R2 圓角是軸朝 +Z 的環面。
+    # v6 以前用 fillet() 做圓角，產生的環面軸朝 −Z，Onshape（Parasolid）匯入會把整個底殼標成有錯
+    # （連只有外殼本體、沒有任何其他特徵的測試件都是紅的；上蓋的圓角軸朝 +Z 就沒事）。
+    k = 2.0 * (1 - math.cos(math.radians(45)))
+    prof = (cq.Workplane("XZ").moveTo(0, 0).lineTo(R_OUT - 2.0, 0)
+            .threePointArc((R_OUT - k, k), (R_OUT, 2.0))
+            .lineTo(R_OUT, Z_SPLIT).lineTo(R_IN, Z_SPLIT).lineTo(R_IN, FLOOR).lineTo(0, FLOOR).close())
+    s = prof.revolve(360, (0, 0, 0), (0, 1, 0))
+    # 以下幾種是給 onshape_test.py 比較用的其他做法
+    if base == "fillet":      # v6 以前的做法
+        s = cyl(R_OUT, 0, Z_SPLIT).cut(cyl(R_IN, FLOOR, Z_SPLIT + 1)).faces("<Z").edges().fillet(2.0)
+    elif base == "flipped":   # 照上蓋的做法（上蓋匯入沒問題）做好再翻過來
+        s = (cyl(R_OUT, 0, Z_SPLIT).cut(cyl(R_IN, -1, Z_SPLIT - FLOOR)).faces(">Z").edges().fillet(2.0)
+             .rotate((0, 0, 0), (1, 0, 0), 180).translate((0, 0, Z_SPLIT)))
+    elif base == "chamfer":   # 底部改成 1.5 mm 倒角
+        s = cyl(R_OUT, 0, Z_SPLIT).cut(cyl(R_IN, FLOOR, Z_SPLIT + 1)).faces("<Z").edges().chamfer(1.5)
+    elif base == "plain":     # 底部不倒圓角
+        s = cyl(R_OUT, 0, Z_SPLIT).cut(cyl(R_IN, FLOOR, Z_SPLIT + 1))
     if upto == "A":
         return s
 

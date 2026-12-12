@@ -42,6 +42,8 @@ def near_pairs(shape):
     return out
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+
+
 ok_all = True
 for f in sorted(glob.glob(os.path.join(HERE, "step", "*.step"))):
     shp = cq.importers.importStep(f)
