@@ -190,9 +190,10 @@ tools/
 signals/
   generate_signals.py     產生擬真 PPG／GSR 階梯波形 CSV（Scopy Buffer 模式）
 hardware/                 腳位表、BOM
+  pcb/                    圓形類比訊號板（KiCad）
+  enclosure/              3D 列印外殼：上蓋＋底殼（CadQuery，STL／STEP）
 docs/                     實驗紀錄摘要、階段 Demo 流程、報告與接線核對網頁（docs/report/）
 simulation/               （待補）LTspice .asc 檔與模擬結果
-enclosure/                （待補）3D 外殼模型
 ```
 
 ## 參考資料
