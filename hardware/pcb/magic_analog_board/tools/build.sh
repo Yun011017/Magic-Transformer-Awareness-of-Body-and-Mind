@@ -9,6 +9,11 @@ kicad-cli sch export netlist --format kicadxml -o "$W/net.xml" magic_analog_boar
 python3 "$T/check.py" "$W/net.xml"
 python3 "$T/gen_pcb.py" magic_analog_board.kicad_pcb magic_analog_board.kicad_sch.uuids.json
 python3 -c "import pcbnew;b=pcbnew.LoadBoard('magic_analog_board.kicad_pcb');pcbnew.ExportSpecctraDSN(b,'$W/board.dsn')"
-(cd "$W" && xvfb-run -a java -jar "$FREEROUTING_JAR" -de board.dsn -do board.ses -mp 20 -dct 0)
+# Freerouting 偶爾會卡住：每次最多 7 分鐘（-oit 2：最佳化改善少於 2% 就停），最多試 3 次
+for try in 1 2 3; do
+  rm -f "$W/board.ses"
+  (cd "$W" && timeout 420 xvfb-run -a java -jar "$FREEROUTING_JAR" -de board.dsn -do board.ses -mp 20 -dct 0 -oit 2 2>&1 | grep -E "completed|ERROR" | grep -v VersionChecker) || true
+  [ -s "$W/board.ses" ] && break
+done
 python3 "$T/ses_import.py" magic_analog_board.kicad_pcb "$W/board.ses" "$W/drc.rpt"
 grep -E "^\*\*" "$W/drc.rpt"
