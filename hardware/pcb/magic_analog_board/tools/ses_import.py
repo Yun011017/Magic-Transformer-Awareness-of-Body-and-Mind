@@ -58,8 +58,11 @@ for layer in (pcbnew.B_Cu,pcbnew.F_Cu):
 f=pcbnew.ZONE_FILLER(b); f.Fill(b.Zones())
 b.BuildConnectivity()
 print('tracks',nt,'vias',nv,'unrouted',b.GetConnectivity().GetUnconnectedCount(True))
-# 熱焊盤被走線擋到只剩 1 根連接（starved_thermal）時，該 GND 焊盤改成實心連接
+# 熱焊盤：GND 焊盤的放射連接少於 3 根就改成實心連接。
+# 用比規則（2 根）更嚴的 3 根來找，因為不同版本 KiCad（例如 10）重新鋪銅的結果會差一點，剛好 2 根的焊盤換版本可能變 1 根。
+ds=b.GetDesignSettings(); keep=ds.m_MinResolvedSpokes; ds.m_MinResolvedSpokes=3
 pcbnew.WriteDRCReport(b,sys.argv[3],pcbnew.EDA_UNITS_MILLIMETRES,True)
+ds.m_MinResolvedSpokes=keep
 rep=open(sys.argv[3]).read()
 starved=set(re.findall(r'starved_thermal.*?\n.*?\n.*?\n.*?PTH pad (\S+) \[GND\] of (\S+)',rep))
 for num,ref in starved:

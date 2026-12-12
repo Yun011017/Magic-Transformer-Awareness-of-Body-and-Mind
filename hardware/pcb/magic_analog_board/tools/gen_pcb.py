@@ -28,7 +28,7 @@ hr=R-3.5  # M3 孔中心離板邊 3.5 mm，放在 45°、135°、225°、315°
 fixed={ # ref:(x,y,rot)
  **{h:(R+hr*math.cos(math.radians(a)),R+hr*math.sin(math.radians(a)),0) for h,a in zip(HOLES,(225,315,135,45))},
  'J4':(R-7.62,12,0),'J5':(R+7.62,12,0),           # SuperMini 置中，USB-C 朝上緣
- 'J1':(R+16,7,0),                                 # 電源 JST-XH，右上緣
+ 'J1':(R+14.5,9.0,0),                                 # 電源 JST-XH，右上緣
  'J2':(W-6,36,0),'J3':(W-6,48,0),                 # 感測器，右緣
  'J8':(4,40,0),'J7':(4,52,0),                     # 燈環、馬達，左緣
  'J6':(24,74.2,0),                                  # AMOLED 供電 JST-XH，左下緣
@@ -137,7 +137,9 @@ for h in HOLES:
     fps[h].Reference().SetLayer(pcbnew.F_Fab); fps[h].Value().SetLayer(pcbnew.F_Fab)
 # TO-92 編號也放本體中間
 for r in [r for r in ('Q1','Q2') if r in fps]:
-    f=fps[r]; f.Reference().SetPosition(f.GetBoundingBox(False,False).Centre()); f.Reference().SetTextSize(V(1.0,1.0)); f.Reference().SetTextThickness(MM(0.15))
+    f=fps[r]; bb=f.GetBoundingBox(False,False); f.Reference().SetPosition(pcbnew.VECTOR2I(bb.Centre().x,bb.GetBottom()+MM(1.0))); f.Reference().SetTextSize(V(1.0,1.0)); f.Reference().SetTextThickness(MM(0.15))
+# J1 在圓形板上緣：編號印在接頭下方，不要超出板邊
+f=fps['J1']; bb=f.GetBoundingBox(False,False); f.Reference().SetPosition(pcbnew.VECTOR2I(bb.GetRight()+MM(1.5),bb.Centre().y)); f.Reference().SetTextAngleDegrees(0)
 b.BuildConnectivity()
 pcbnew.SaveBoard(out,b)
 print('saved',len(list(b.GetFootprints())))

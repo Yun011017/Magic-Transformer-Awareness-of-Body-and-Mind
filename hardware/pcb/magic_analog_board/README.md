@@ -28,7 +28,7 @@
 | 最小間距 | 0.25 mm |
 | 過孔 | 一般 0.4 / 0.8 mm（鑽孔／外徑），電源 0.5 / 1.0 mm |
 | 零件 | 全部插件（THT），IC 用 DIP-8 座 |
-| DRC | 0 錯誤、0 未連線（KiCad 7.0.11），只剩絲印碰到板邊或重疊的警告 |
+| DRC | 0 錯誤、0 未連線（KiCad 7.0.11），剩下的警告見第 11 節 |
 
 ## 2. 外殼設計用尺寸
 
@@ -78,7 +78,7 @@
 
 | 接頭 | 型式 | 腳 1 座標 | 腳位 | 接到哪裡 |
 | --- | --- | --- | --- | --- |
-| J1 電源輸入 | JST-XH 2P 直立（有防呆） | (+16.0, −35.5) | 1 5V、2 GND | 升壓模組 OUT+（經滑動開關）、OUT− |
+| J1 電源輸入 | JST-XH 2P 直立（有防呆） | (+14.5, −33.5) | 1 5V、2 GND | 升壓模組 OUT+（經滑動開關）、OUT− |
 | J2 PPG | 排針 1×3 | (+36.5, −6.5) | 1 S、2 ＋（3V3）、3 −（GND） | PPG 感測器 |
 | J3 GSR | 排針 1×4 | (+36.5, +5.5) | 1 SIG、2 NC、3 VCC（+5V_A）、4 GND | GSR 感測器 |
 | J4 SuperMini 左排 | 母座 1×9 | (−7.6, −30.5) | TX、RX、G1、G2、G3、**G4 PPG_ADC**、**G5 GSR_ADC**、**G6 PULSE_OUT**、**G7 馬達** | ESP32-S3 SuperMini |
@@ -93,7 +93,7 @@
 
 ## 4. 測試點
 
-TP1–TP6 排成一排在板子下方 (−1.5 到 +17.5, +26.5)，TP7、TP8（GND）在右邊 (+28.5, −0.4)、(+28.5, +5.9)。ADALM2000 示波器探棒的地夾 TP7 或 TP8。
+TP1–TP6 排成一排在板子下方 (−1.5 到 +17.5, +26.5)，TP7、TP8（GND）在右邊 (+28.5, −1.7)、(+28.5, +4.7)。ADALM2000 示波器探棒的地夾 TP7 或 TP8。
 
 | 測試點 | 網路 | 正常的樣子 |
 | --- | --- | --- |
@@ -205,3 +205,15 @@ TP1–TP6 排成一排在板子下方 (−1.5 到 +17.5, +26.5)，TP7、TP8（GN
 3. 重建後執行 `tools/export.sh`，更新 Gerber、EasyEDA zip、PDF、預覽圖和尺寸圖。
 
 重建需要：KiCad 7（`kicad`、`kicad-symbols`、`kicad-footprints`）、Java、`xvfb`、[Freerouting 1.9.0](https://github.com/freerouting/freerouting/releases/tag/v1.9.0)、`pip install kiutils cairosvg`。
+
+## 11. DRC 警告怎麼看
+
+在 KiCad 跑 DRC（勾「Refill all zones」）應該是 **0 個錯誤、0 個未連線**。剩下的警告可以忽略：
+
+| 警告 | 原因 | 要不要處理 |
+| --- | --- | --- |
+| Silkscreen overlap（絲印重疊） | 電解電容的編號碰到旁邊零件的外框或斜線 | 不用，只影響印字好不好看 |
+| Footprint doesn't match library／library not found | 你電腦上的 KiCad 封裝庫版本跟產生這片板子的版本不同 | 不用，封裝已經存在板子檔裡 |
+| 用新版 KiCad 開會提示「舊版格式，存檔時會轉換」 | 檔案是 KiCad 7 格式 | 不用，存檔後就是新格式 |
+
+GND 焊盤的熱焊盤只要剩不到 3 根放射連接就自動改成實心連接，所以換用 KiCad 8／9／10 重新鋪銅也不會跳出「Thermal relief connection incomplete」錯誤。如果還是出現，在那個焊盤按右鍵「Properties → Connection to zone → Solid」，再重新鋪銅（B）就好。
