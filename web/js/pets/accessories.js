@@ -1548,7 +1548,7 @@ export const ITEMS = [
   // ====== 貝貝專屬：海葵花語（海底花園的小精靈）、月光螺潮（特別服裝）；推薦貝貝，所有角色都能穿 ======
   // ---- 海葵花語 ----
   {
-    id: 'beibei_anemone_halo', name: '海葵花冠', cat: 'head', tags: ['海洋', '花'], zones: ['crown'], preview: true,
+    id: 'beibei_anemone_halo', name: '海葵花冠', cat: 'head', tags: ['海洋', '花'], zones: ['crown'],
     build(a) {
       const g = G(this.id);
       const halo = G('anemone_halo');
@@ -1586,7 +1586,7 @@ export const ITEMS = [
     },
   },
   {
-    id: 'beibei_petal_skirt', name: '花瓣裙飾', cat: 'clothes', tags: ['花'], zones: ['skirt'], preview: true,
+    id: 'beibei_petal_skirt', name: '花瓣裙飾', cat: 'clothes', tags: ['花'], zones: ['skirt'],
     build(a) {
       const g = G(this.id), f = skirtFit(a);
       // 細薄腰環
@@ -1620,7 +1620,7 @@ export const ITEMS = [
     },
   },
   {
-    id: 'beibei_pearl_lamp', name: '珍珠花苞燈', cat: 'prop', tags: ['花', '珍珠'], zones: ['side_r'], preview: true,
+    id: 'beibei_pearl_lamp', name: '珍珠花苞燈', cat: 'prop', tags: ['花', '珍珠'], zones: ['side_r'],
     build(a) {
       const g = G(this.id);
       const lamp = G('pearl_lamp');
@@ -1673,7 +1673,7 @@ export const ITEMS = [
   },
   // ---- 月光螺潮（特別服裝） ----
   {
-    id: 'beibei_jelly_clip', name: '水母海螺髮夾', cat: 'head', tags: ['海洋', '月亮'], zones: ['head_r'], preview: true,
+    id: 'beibei_jelly_clip', name: '水母海螺髮夾', cat: 'head', tags: ['海洋', '月亮'], zones: ['head_r'],
     build(a) {
       const g = G(this.id);
       const clip = G('jelly_clip');
@@ -1718,7 +1718,7 @@ export const ITEMS = [
     },
   },
   {
-    id: 'beibei_tidal_skirt', name: '潮汐輕紗裙飾', cat: 'clothes', tags: ['海洋', '月亮'], zones: ['skirt'], preview: true,
+    id: 'beibei_tidal_skirt', name: '潮汐輕紗裙飾', cat: 'clothes', tags: ['海洋', '月亮'], zones: ['skirt'],
     build(a) {
       const g = G(this.id), f = skirtFit(a);
       // 單一腰環＋前方珍珠扣
@@ -1763,7 +1763,7 @@ export const ITEMS = [
     },
   },
   {
-    id: 'beibei_conch_lantern', name: '海螺露滴晶燈', cat: 'prop', tags: ['海洋', '月亮'], zones: ['side_l'], preview: true,
+    id: 'beibei_conch_lantern', name: '海螺露滴晶燈', cat: 'prop', tags: ['海洋', '月亮'], zones: ['side_l'],
     build(a) {
       const g = G(this.id);
       const o = G('conch_lantern');
@@ -1807,7 +1807,7 @@ export const ITEMS = [
     },
   },
   {
-    id: 'beibei_dewdrop_trim', name: '貝緣露滴飾條', cat: 'hanging', tags: ['露水', '月亮'], preview: true,
+    id: 'beibei_dewdrop_trim', name: '貝緣露滴飾條', cat: 'hanging', tags: ['露水', '月亮'],
     zones: (a) => (a.fit.trim ? ['trim'] : ['trim_back']),
     build(a) {
       const g = G(this.id);
@@ -1882,8 +1882,8 @@ ITEMS.push(...FANTASY_ITEMS);
 
 // ---------- 套裝：推薦搭配（任何角色都能套用，套裝只是多款單品的預設組合） ----------
 export const SETS = [
-  { id: 'set_beibei_anemone', name: '海葵花語', pet: 'beibei', preview: true, items: ['beibei_anemone_halo', 'beibei_petal_skirt', 'beibei_pearl_lamp'] },
-  { id: 'set_beibei_lunar', name: '月光螺潮', pet: 'beibei', special: true, preview: true, items: ['beibei_jelly_clip', 'beibei_tidal_skirt', 'beibei_conch_lantern', 'beibei_dewdrop_trim'] },
+  { id: 'set_beibei_anemone', name: '海葵花語', pet: 'beibei', items: ['beibei_anemone_halo', 'beibei_petal_skirt', 'beibei_pearl_lamp'] },
+  { id: 'set_beibei_lunar', name: '月光螺潮', pet: 'beibei', special: true, items: ['beibei_jelly_clip', 'beibei_tidal_skirt', 'beibei_conch_lantern', 'beibei_dewdrop_trim'] },
   { id: 'set_rabbit_dream', name: '星夜好眠', pet: 'rabbit', items: ['rabbit_nightcap', 'rabbit_star_necklace', 'rabbit_star_cape'] },
   { id: 'set_axolotl_bubble', name: '泡泡潛水', pet: 'axolotl', items: ['axolotl_bubble_helmet', 'axolotl_shell_necklace', 'axolotl_coral'] },
   { id: 'set_dragon_adventure', name: '小小冒險家', pet: 'dragon', items: ['dragon_crown', 'dragon_cape', 'dragon_bag'] },

@@ -1,7 +1,7 @@
 // 背景動態：疊在 CSS 背景圖上、3D 畫布下面的一層小動畫（紗幕輕晃、風鈴擺動、星砂落下、湖面漣漪…）
 // 背景圖是正方形，舞台用 cover＋center 72% 顯示；這裡用同樣的方式算出圖片在舞台上的位置，
 // 動畫元素都用「圖片座標（%）」擺放，換舞台大小也會對齊。
-//   mountBgFx(stageEl) → { set(bg) }    bg.fx：效果名稱（沒有就清空）
+//   mountBgFx(stageEl, { posY }) → { set(bg) }    posY：背景圖的垂直位置（background-position 的 %）    bg.fx：效果名稱（沒有就清空）
 // 系統設定「減少動態效果」時不播放。
 
 const IMG_POS_Y = 0.72; // 和 .stage 的 background-position: center 72% 一致
@@ -76,13 +76,13 @@ const FX = {
   },
 };
 
-export function mountBgFx(stageEl) {
+export function mountBgFx(stageEl, { posY = IMG_POS_Y } = {}) {
   const wrap = el('bgfx');
   stageEl.insertBefore(wrap, stageEl.firstChild);
   const layer = el('bgfx-img', {}, wrap);
   const fit = () => {
     const W = stageEl.clientWidth, H = stageEl.clientHeight, S = Math.max(W, H);
-    Object.assign(layer.style, { width: `${S}px`, height: `${S}px`, left: `${(W - S) / 2}px`, top: `${(H - S) * IMG_POS_Y}px` });
+    Object.assign(layer.style, { width: `${S}px`, height: `${S}px`, left: `${(W - S) / 2}px`, top: `${(H - S) * posY}px` });
   };
   new ResizeObserver(fit).observe(stageEl);
   fit();
