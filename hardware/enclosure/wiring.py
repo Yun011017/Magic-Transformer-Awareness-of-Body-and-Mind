@@ -35,8 +35,8 @@ for xy in E.H_HOLES:
 ax.add_patch(Circle((0, 0), E.AMOLED_D / 2, fc="none", ec="#222", ls="--", lw=1.2))
 ax.add_patch(Wedge((0, 0), E.RING_OD / 2, 0, 360, width=(E.RING_OD - E.RING_ID) / 2,
                    fc="none", ec="#2e7d32", ls="--", lw=1.2))
-ax.text(0, 2, "AMOLED（平台）", ha="center", fontsize=10)
-ax.text(0, -28.5, "WS2812B 燈環（平台）", ha="center", fontsize=8, color="#2e7d32")
+ax.text(0, 2, "AMOLED（上蓋內側）", ha="center", fontsize=10)
+ax.text(0, -28.5, "WS2812B 燈環（上蓋內側）", ha="center", fontsize=8, color="#2e7d32")
 
 # 底層零件（淡色）
 def rect(c, size, color, label):
@@ -48,10 +48,15 @@ rect(E.BATT_C, E.BATT, "#f2b84b", "鋰電池\n503040")
 rect(E.BOOST_C, E.BOOST, "#d9534f", "充電升壓")
 rect(E.GSR_C, E.GSR_BOARD, "#5bc0de", "Grove\nGSR 板")
 ax.add_patch(Circle(E.PPG_XY, 8, fc="#c2185b", alpha=0.35, ec="#444"))
-ax.text(*E.PPG_XY, "PPG", ha="center", va="center", fontsize=8)
-for xy in E.GSR_E:
-    ax.add_patch(Circle(xy, 4.5, fc="#999", alpha=0.5, ec="#444"))
-    ax.text(xy[0], xy[1], "電極", ha="center", va="center", fontsize=6.5)
+ax.text(*E.PPG_XY, "PPG\n（感測平台）", ha="center", va="center", fontsize=7)
+cx, cy = E.CUFF_C
+ax.add_patch(Rectangle((cx - E.CUFF_SIZE[0] / 2, cy - E.CUFF_SIZE[1] / 2), *E.CUFF_SIZE,
+                       fc="#80deea", alpha=0.35, ec="#006064", ls="--"))
+ax.text(cx, cy + 8, "GSR 指套\n收納格", ha="center", fontsize=7, color="#006064")
+ax.add_patch(Circle(E.GSR_HOLE, 2.6, fc="#006064"))
+ax.add_patch(Wedge((0, 0), E.PASS_R[1], E.PASS_ANG[0], E.PASS_ANG[1],
+                   width=E.PASS_R[1] - E.PASS_R[0], fc="#ff7043", ec="#bf360c"))
+ax.text(-52, -14, "鉸鏈旁\n穿線槽", fontsize=7, color="#bf360c", ha="center")
 ax.add_patch(Circle(E.MOTOR_XY, 5, fc="#aaa", alpha=0.5, ec="#444"))
 ax.text(*E.MOTOR_XY, "馬達", ha="center", va="center", fontsize=7)
 ax.add_patch(Rectangle((-9, 13), 18, 24, fc="#1f3a93", alpha=0.25, ec="#1f3a93"))
@@ -101,14 +106,14 @@ def arc(r, a0, a1, n=20):
 
 
 h = []
-h.append(route([P(30, 179), P(36, 179), J["J8"]],
-               "#2e7d32", "燈環 DI/5V/GND → 壓環穿線槽 → 正下方 J8"))
-h.append(route([P(24, -117), P(31, -117), J["J6"]], "#000",
-               "AMOLED USB-C（90° 彎頭）→ J6"))
-h.append(route([E.PPG_XY, P(40, 13), P(44.5, 13), J["J2"]], "#c2185b",
-               "PPG 感測器 → 走線夾 13° → J2"))
-h.append(route([E.GSR_E[0], (16, 20), E.GSR_C], "#0277bd", "GSR 電極 → Grove GSR 板", lw=1.6))
-route([E.GSR_E[1], (17, -8), (17, 1)], "#0277bd", "_nolegend_", lw=1.6)
+h.append(route([P(30, 170), P(38, 172), P(43, 178), P(44.5, 180), J["J8"]],
+               "#2e7d32", "燈環 → 束線座 172° → 鉸鏈旁穿線槽 → 走線夾 180° → J8"))
+h.append(route([P(24, 205), P(38, 198), P(43, 192), P(41, 205), (-30, -26), J["J6"]], "#000",
+               "AMOLED USB-C（90° 彎頭）→ 束線座 198° → 穿線槽 → J6"))
+h.append(route([E.PPG_XY, (30, -2), J["J2"]], "#c2185b",
+               "PPG（平台背面）→ 平台下方 → J2", ls="--"))
+h.append(route([E.GSR_HOLE, (-21.5, 26), P(44.5, 120), P(44.5, 75)] + arc(44.5, 75, 60) + [(15, 38)],
+               "#0277bd", "GSR 指套線 → 收納格出線孔 → 走線溝 → 底層 Grove GSR 板", ls="--"))
 h.append(route([E.GSR_C, (20, 4), P(44.5, 13), P(44.5, -6), J["J3"]], "#01579b",
                "Grove GSR 輸出 → 走線夾 13° → J3"))
 h.append(route([E.MOTOR_XY, P(44.5, -60)] + arc(41, -60, -164) + [J["J7"]], "#7b1fa2",
@@ -118,7 +123,7 @@ h.append(route([(-10, -36)] + arc(43.5, 235, 110) + [P(44.5, 110), P(44.5, 75), 
                "#e65100", "升壓 OUT → 底層沿牆 → 開關 → 走線溝 75° → J1"))
 ax.legend(handles=h, loc="lower center", bbox_to_anchor=(0.5, -0.09), ncol=2, fontsize=8.5,
           frameon=False)
-ax.set_title("內部走線示意（俯視透視，SuperMini USB-C 在上方）。螢幕、燈環在底殼平台上，線都不經過鉸鏈\n"
+ax.set_title("內部走線示意（俯視透視，SuperMini USB-C 在上方）。螢幕、燈環在上蓋內側，線從鉸鏈旁穿過\n"
              "實線＝底層（PCB 下方）或上蓋內；虛線＝PCB 上方；紫色短條＝牆上走線夾",
              fontsize=11)
 fig.savefig(os.path.join(HERE, "images", "07_wiring.png"), bbox_inches="tight")
