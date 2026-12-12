@@ -17,3 +17,5 @@ for try in 1 2 3; do
 done
 python3 "$T/ses_import.py" magic_analog_board.kicad_pcb "$W/board.ses" "$W/drc.rpt"
 grep -E "^\*\*" "$W/drc.rpt"
+# GND 縫合過孔＋用 KiCad 10 檢查熱焊盤（需要 Docker；沒有的話跳過，請自己在 KiCad 10 跑 DRC）
+if command -v docker >/dev/null && docker info >/dev/null 2>&1; then bash "$T/fix_k10.sh"; else python3 "$T/stitch.py" magic_analog_board.kicad_pcb; echo "沒有 Docker：已加縫合過孔，但沒用 KiCad 10 檢查"; fi
