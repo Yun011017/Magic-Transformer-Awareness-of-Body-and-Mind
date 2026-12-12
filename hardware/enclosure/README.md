@@ -23,13 +23,13 @@
 
 | 檔案 | 說明 |
 | --- | --- |
-| `stl/bottom_shell_v7.stl` | 底殼（列印方向：底面朝下） |
-| `stl/sensor_deck_v7.stl` | 感測平台：PPG、GSR 指套收納格，3 顆 M2 鎖在底殼裡（已翻成頂面朝下） |
-| `stl/top_lid_v7.stl` | 上蓋（已翻成頂面朝下） |
-| `stl/display_deck_v7.stl` | 螢幕面板：裝 AMOLED、燈環、擴散罩，3 顆 M2 鎖在上蓋裡（正面朝下就是列印方向） |
-| `stl/diffuser_v7.stl` | 燈環擴散罩（正面朝下） |
-| `stl/ring_clamp_v7.stl` | 燈環壓環＋螢幕背面壓片 |
-| `step/*_v7.step` | 同樣六個零件的 STEP（檔名帶版本號 v7，匯入前先確認），加上 `assembly_v7.step`（蓋上）和 `assembly_open_v7.step`（上蓋翻開 100°）。兩個組合檔都多一根橘色的 `hinge_pin_ref` 鉸鏈軸，只是參考，不用印 |
+| `stl/bottom_shell.stl` | 底殼（列印方向：底面朝下） |
+| `stl/sensor_deck.stl` | 感測平台：PPG、GSR 指套收納格，3 顆 M2 鎖在底殼裡（已翻成頂面朝下） |
+| `stl/top_lid.stl` | 上蓋（已翻成頂面朝下） |
+| `stl/display_deck.stl` | 螢幕面板：裝 AMOLED、燈環、擴散罩，3 顆 M2 鎖在上蓋裡（正面朝下就是列印方向） |
+| `stl/diffuser.stl` | 燈環擴散罩（正面朝下） |
+| `stl/ring_clamp.stl` | 燈環壓環＋螢幕背面壓片 |
+| `step/*.step` | 同樣六個零件的 STEP，加上 `assembly.step`（蓋上）和 `assembly_open.step`（上蓋翻開 100°）。兩個組合檔都多一根橘色的 `hinge_pin_ref` 鉸鏈軸，只是參考，不用印 |
 | `enclosure.py` | CadQuery 參數化模型，所有尺寸都在檔案最上面 |
 | `render.py`、`wiring.py` | 產生 `images/` 的預覽圖和走線圖 |
 | `check_step.py` | 檢查 STEP 能不能乾淨匯入 Onshape：幾何是否有效、有沒有極小／極細的面（全部要是 0） |
@@ -80,12 +80,12 @@ STEP 是組裝座標，STL 是列印方向。
 
 ## 版本
 
-檔名後面的版本號（例如 `_v7`）對應 `enclosure.py` 裡的 `VERSION`。匯入 Onshape 或切片前先看檔名，確定拿到的是最新版。
+目前是 v7（`enclosure.py` 裡的 `VERSION`）。檔名不帶版本號，main 上的檔案永遠是最新版。
 
 | 版本 | 改了什麼 |
 | --- | --- |
-| v7 | 測試發現連「只有外殼本體」的底殼在 Onshape 也是紅的，而上蓋不紅。兩者唯一的差別是圓角：底殼的底部圓角改成用剖面旋轉做（環面軸朝 +Z，和上蓋一樣）。`onshape_test/bs_test_v7.step` 改成比較 5 種外殼本體做法。**已在 Onshape 確認**：revolve、flipped、chamfer、plain 都正常，只有舊的 fillet 做法是紅的 |
-| v6 | 底殼在 Onshape 還是紅的：找到三處「兩個面幾乎貼在一起」的地方並拉開（GSR 板擋邊角落離牆 0.11 mm → GSR 格往 −y 移 3 mm；走線夾 13° 離卡扣槽 0.22 mm → 移到 20°；走線夾橫樑和肋差 0.3 mm → 改成平面方塊）。新增 `onshape_test/` 匯入測試檔 |
+| v7 | 測試發現連「只有外殼本體」的底殼在 Onshape 也是紅的，而上蓋不紅。兩者唯一的差別是圓角：底殼的底部圓角改成用剖面旋轉做（環面軸朝 +Z，和上蓋一樣）。用 5 種外殼本體做法的測試檔**在 Onshape 確認**：revolve、flipped、chamfer、plain 都正常，只有舊的 fillet 做法是紅的 |
+| v6 | 底殼在 Onshape 還是紅的：找到三處「兩個面幾乎貼在一起」的地方並拉開（GSR 板擋邊角落離牆 0.11 mm → GSR 格往 −y 移 3 mm；走線夾 13° 離卡扣槽 0.22 mm → 移到 20°；走線夾橫樑和肋差 0.3 mm → 改成平面方塊）。|
 | v5 | 修正底殼匯入 Onshape 出錯：側牆開口改成直角矩形、平台螺絲柱的圓錐斜撐改成平面斜撐、拇指凹口改成平面斜切、鉸鏈讓位改成方塊。底殼不再有任何 B-spline 曲線，`check_step.py` 全部通過 |
 | v4 | 螢幕、燈環在上蓋內側；底殼加感測平台（PPG、GSR 指套收納格） |
 
@@ -183,14 +183,11 @@ STEP 是組裝座標，STL 是列印方向。
 
 ## 8. 在 Onshape 打開、修改
 
-1. 在 Onshape 文件列表頁按 **Create → Import files**（或在已經打開的文件裡，按左下分頁列的 **+ → Import**），選 `step/assembly_v7.step`（所有零件連同組合位置一起匯入），或只選要改的零件 STEP。
+1. 在 Onshape 文件列表頁按 **Create → Import files**（或在已經打開的文件裡，按左下分頁列的 **+ → Import**），選 `step/assembly.step`（所有零件連同組合位置一起匯入），或只選要改的零件 STEP。
 2. STEP 自帶單位（mm），不用另外設定。
-   - 蓋上時外面是素面，鉸鏈只在左側凸出約 5 mm；想看打開的樣子就匯入 `assembly_open_v7.step`。
-   - 如果之前匯入過舊版，先在下方分頁列對舊的分頁按右鍵 **Delete**，**CAD Imports** 資料夾裡的舊檔也一起刪掉，再重新匯入，避免混在一起。`assembly_v7.step` 匯入後會出現一個 Assembly 分頁和零件所在的 Part Studio 分頁。
-3. **如果底殼匯入後還是紅的**，匯入 `onshape_test/bs_test_v7.step`。裡面有兩排底殼：
-   - 前排是完整底殼，後排只有外殼本體。從左到右是 5 種外殼本體做法：`1_revolve`（剖面旋轉，v7 正式版）、`2_flipped`（照上蓋做法再翻過來）、`3_chamfer`（底部改倒角）、`4_plain`（底部不倒圓角）、`5_fillet`（v6 舊做法，對照組）。
-   - 看哪幾個不是紅字。只要有一個完整底殼不紅，就可以直接用那一個；其他特徵全部一樣。
-   - 不管 STEP 有沒有變紅，`stl/` 的 STL 都是完整、密封的單一實體，可以直接拿去切片列印。
+   - 蓋上時外面是素面，鉸鏈只在左側凸出約 5 mm；想看打開的樣子就匯入 `assembly_open.step`。
+   - 如果之前匯入過舊版，先在下方分頁列對舊的分頁按右鍵 **Delete**，**CAD Imports** 資料夾裡的舊檔也一起刪掉，再重新匯入，避免混在一起。`assembly.step` 匯入後會出現一個 Assembly 分頁和零件所在的 Part Studio 分頁。
+3. `stl/` 的 STL 都是完整、密封的單一實體，可以直接拿去切片列印。
 4. 匯入後的零件是實體（沒有特徵歷史），可以用 **Move face / Offset face / Extrude（Remove）** 直接改，例如把開口挖大、把定位筒改薄。
 5. 改完在零件上按右鍵 **Export → STL**（單位 mm）就能拿去切片。
 
@@ -202,7 +199,6 @@ python enclosure.py   # 產生 stl/、step/
 python render.py      # 產生預覽圖（需要 VTK 離線繪圖，Linux 要裝 libosmesa6）
 python wiring.py      # 產生走線圖
 python check_step.py  # 匯入 Onshape 前檢查 STEP，最後要印出 ALL OK
-python onshape_test.py # 產生 onshape_test/ 的底殼做法比較檔
 ```
 
 `enclosure.py` 的座標：CAD 的 y 往上（SuperMini USB-C 在 +y），PCB README 的 y 往下，兩邊 y 差一個負號。
