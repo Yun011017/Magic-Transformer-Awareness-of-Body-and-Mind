@@ -63,11 +63,12 @@ function teardrop(r, capK = 'silver', color = null) {
     const w = Math.sin(Math.min(1, t * 1.25) * PI * 0.5) ** 1.4 * r * (t > 0.7 ? Math.max(0, Math.cos((t - 0.7) / 0.3 * PI * 0.5)) ** 0.6 : 1);
     pts.push(new THREE.Vector2(Math.max(0.0005, w), y));
   }
-  const m = new THREE.Mesh(new THREE.LatheGeometry(pts, 8), color ? crystalM(color) : glassM());
+  const m = new THREE.Mesh(new THREE.LatheGeometry(pts, 14), color ? crystalM(color) : glassM());
   o.add(m);
-  const cap = new THREE.Mesh(new THREE.ConeGeometry(r * 0.55, r * 0.5, 6, 1, true), capK === 'calyx' ? soft('#a9bb98') : metal(capK));
-  cap.position.y = -r * 0.15;
-  cap.rotation.x = PI;
+  // 圓潤小帽（半球）
+  const cap = new THREE.Mesh(new THREE.SphereGeometry(r * 0.5, 14, 6, 0, TAU, 0, PI / 2), capK === 'calyx' ? soft('#a9bb98') : metal(capK));
+  cap.position.y = -r * 0.12;
+  cap.scale.y = 0.75;
   o.add(cap);
   add(o, ball(r * 0.22, capK === 'calyx' ? soft('#a9bb98') : metal(capK), 1), 0, r * 0.05, 0);
   return o;
@@ -76,7 +77,7 @@ function teardrop(r, capK = 'silver', color = null) {
 function pipe(points, r, material, closed = false, seg = null) {
   if (points.length < 2) return G('empty');
   const curve = new THREE.CatmullRomCurve3(points, closed);
-  return new THREE.Mesh(new THREE.TubeGeometry(curve, seg || Math.max(8, points.length * 3), r, 6, closed), material);
+  return new THREE.Mesh(new THREE.TubeGeometry(curve, seg || Math.max(8, points.length * 3), r, 8, closed), material);
 }
 // 把折線依間距重新取樣
 function resample(points, spacing, closed = false) {
@@ -107,18 +108,66 @@ function crescent(r, material, depth = 0.25) {
   s.absarc(r * 0.38, 0, r * 0.78, PI * 1.72, PI * 0.28, true);
   return new THREE.Mesh(new THREE.ExtrudeGeometry(s, { depth: r * depth, bevelEnabled: true, bevelSize: r * 0.06, bevelThickness: r * 0.06, bevelSegments: 1, curveSegments: 10 }), material);
 }
-// 小葉片（有厚度、略微彎曲），從原點往 +y 長
+// 小葉片／花瓣（有厚度、略微彎曲、尖端圓潤），從原點往 +y 長
 function leafShape(len, wid, material, curl = 0.25) {
   const s = new THREE.Shape();
+  const w = wid * 0.5;
   s.moveTo(0, 0);
-  s.quadraticCurveTo(wid * 0.75, len * 0.35, 0, len);
-  s.quadraticCurveTo(-wid * 0.75, len * 0.35, 0, 0);
-  const g = new THREE.ExtrudeGeometry(s, { depth: Math.min(0.012, wid * 0.12), bevelEnabled: true, bevelSize: wid * 0.05, bevelThickness: wid * 0.04, bevelSegments: 1, curveSegments: 8 });
-  g.translate(0, 0, -Math.min(0.012, wid * 0.12) / 2);
+  s.bezierCurveTo(w * 1.1, len * 0.06, w * 1.25, len * 0.62, w * 0.42, len * 0.93);
+  s.quadraticCurveTo(0, len * 1.04, -w * 0.42, len * 0.93);
+  s.bezierCurveTo(-w * 1.25, len * 0.62, -w * 1.1, len * 0.06, 0, 0);
+  const d = Math.min(0.01, wid * 0.1);
+  const g = new THREE.ExtrudeGeometry(s, { depth: d, bevelEnabled: true, bevelSize: Math.min(0.004, wid * 0.08), bevelThickness: Math.min(0.004, wid * 0.07), bevelSegments: 3, curveSegments: 12 });
+  g.translate(0, 0, -d / 2);
   const p = g.attributes.position;
-  for (let i = 0; i < p.count; i++) { const y = p.getY(i) / len; p.setZ(i, p.getZ(i) + curl * len * y * y); }
+  for (let i = 0; i < p.count; i++) { const y = p.getY(i) / len, x = p.getX(i) / Math.max(1e-4, w); p.setZ(i, p.getZ(i) + curl * len * y * y - 0.12 * w * x * x); }
   g.computeVertexNormals();
   return new THREE.Mesh(g, material);
+}
+
+// 通用柔軟曲面：P(u, v, out) 回傳 { p, n }（n 朝外）；外布＋內襯兩層，附 at(u, v, out)
+function sheet(P, { nU = 24, nV = 10, color = '#ffffff', lining = null, thick = 0.007, material = null, glow = null } = {}) {
+  const CF = asFn(color);
+  const grp = G('sheet');
+  const make = (off, colorFn, mtl, flip) => {
+    const pos = [], col = [], idx = [], c = new THREE.Color();
+    for (let j = 0; j <= nV; j++) for (let i = 0; i <= nU; i++) {
+      const u = i / nU, v = j / nV, q = P(u, v, off);
+      pos.push(q.p.x, q.p.y, q.p.z);
+      c.set(colorFn(u, v)); col.push(c.r, c.g, c.b);
+    }
+    const Pt = (i, j) => V(pos[(j * (nU + 1) + i) * 3], pos[(j * (nU + 1) + i) * 3 + 1], pos[(j * (nU + 1) + i) * 3 + 2]);
+    const mi = Math.floor(nU / 2), mj = Math.floor(nV / 2);
+    const nrm = new THREE.Vector3().crossVectors(Pt(mi + 1, mj).sub(Pt(mi, mj)), Pt(mi, mj + 1).sub(Pt(mi, mj)));
+    const rev = (nrm.dot(P(mi / nU, mj / nV, 0).n) < 0) !== flip;
+    for (let j = 0; j < nV; j++) for (let i = 0; i < nU; i++) {
+      const a0 = j * (nU + 1) + i, a1 = a0 + 1, b0 = a0 + nU + 1, b1 = b0 + 1;
+      if (rev) idx.push(a0, b0, a1, a1, b0, b1); else idx.push(a0, a1, b0, a1, b1, b0);
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+    geo.setIndex(idx);
+    geo.computeVertexNormals();
+    return new THREE.Mesh(geo, mtl);
+  };
+  const outer = make(0, CF, material || fabricVC(THREE.FrontSide, glow), false);
+  grp.add(outer); grp.userData.outer = outer;
+  if (thick > 0 && !material) {
+    const inner = make(-thick, asFn(lining || ((u, v) => new THREE.Color(CF(u, v)).multiplyScalar(0.86).getHex())), fabricVC(THREE.FrontSide), true);
+    grp.add(inner); grp.userData.inner = inner;
+  }
+  grp.userData.at = (u, v, out = 0) => P(u, v, out);
+  return grp;
+}
+// 曲面上的一串點（u, v）
+const onSheet = (sh, uv, out = 0.004) => uv.map(([u, v]) => sh.userData.at(u, v, out).p);
+// 讓曲面依權重 w(u,v) 輕輕飄（外布、內襯、滾邊一起）：回傳 ride(mesh, wFn) 與 pin(obj)
+function sheetFlutter(g, sh, { weight, dir = () => V(0, 0, 1), amp = 0.004, lag = 0.4, speed = 1.3, wave = 2, limit = 0.015, phase = null } = {}) {
+  const mk = (mesh, w = weight) => { const f = new Flutter(mesh, { weight: w, dir, amp, lag, speed, wave, limit, phase }); (g.userData.drape ||= []).push(f); return f; };
+  const outer = mk(sh.userData.outer);
+  if (sh.userData.inner) mk(sh.userData.inner);
+  return { ride: (mesh, w) => { mk(mesh, w); return mesh; }, pin: (obj) => outer.follow(obj) };
 }
 
 // ================= 表面座標 =================
@@ -236,11 +285,12 @@ function hemBreath(g, c, a, { amp = 0.004, lag = 0.25, speed = 1.3, from = 0.45,
 }
 // 貼身的葉片／花瓣／鱗片（也是雙層衣片，所以會貼著身體彎）：中心方位 c、半寬 w（弧度），
 // 根部在高度 y0；dir = -1 往下垂（葉、鱗），+1 往上長（花瓣）；shape：'leaf' 尖端、'round' 圓弧
-function patch(a, { c, w, y0, len, dir = -1, shape = 'leaf', lift = 0.03, cup = 0.02, color, lining, nTh = 10, nV = 6, thick = 0.006, glow = null }) {
-  const prof = (th) => { const u = Math.min(1, Math.abs(wrapTh(th - c)) / w); return shape === 'round' ? Math.sqrt(Math.max(0, 1 - u * u)) : Math.max(0, Math.cos((u * PI) / 2)) ** 0.75; };
-  const tip = (th) => y0 + dir * len * Math.max(0.1, prof(th));
+function patch(a, { c, w, y0, len, dir = -1, shape = 'leaf', lift = 0.03, cup = 0.02, puff = 0.006, color, lining, nTh = 14, nV = 8, thick = 0.006, glow = null }) {
+  // 'leaf'：湯匙形、尖端圓潤；'round'：半圓
+  const prof = (th) => { const u = Math.min(1, Math.abs(wrapTh(th - c)) / w); return shape === 'round' ? Math.sqrt(Math.max(0, 1 - u * u)) : Math.max(0, 1 - u ** 2.4) ** 0.55; };
+  const tip = (th) => y0 + dir * len * Math.max(0.18, prof(th));
   const free = (v) => (dir < 0 ? v : 1 - v);
-  const pc = cloth(a, { th0: c - w, th1: c + w, nTh, nV, thick, top: dir < 0 ? () => y0 : tip, bot: dir < 0 ? tip : () => y0, lift: (th, v) => lift + cup * free(v) ** 2, color, lining, glow });
+  const pc = cloth(a, { th0: c - w, th1: c + w, nTh, nV, thick, top: dir < 0 ? () => y0 : tip, bot: dir < 0 ? tip : () => y0, lift: (th, v) => lift + cup * free(v) ** 2 + puff * Math.sin(PI * free(v)) * prof(th), color, lining, glow });
   pc.userData.freeV = dir < 0 ? 1 : 0;
   return pc;
 }
@@ -316,14 +366,16 @@ function hang(g, parent, pos, build, opts = {}) {
 // 流蘇：金屬帽＋幾束細穗，每一束有自己的支點與不同柔軟度
 function tasselOn(g, parent, pos, { len = 0.09, color = '#f1e6d2', cap = 'silver', strands = 5, r = 0.02, bead = null } = {}) {
   return hang(g, parent, pos, (pv) => {
-    add(pv, new THREE.Mesh(new THREE.CylinderGeometry(0.003, 0.003, len * 0.2, 4), metal(cap)), 0, -len * 0.1, 0);
-    const capM = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.55, r * 0.9, len * 0.22, 8), metal(cap));
+    add(pv, new THREE.Mesh(new THREE.CylinderGeometry(0.003, 0.003, len * 0.2, 8), metal(cap)), 0, -len * 0.1, 0);
+    // 圓潤鐘形帽（上圓頂、下緣微捲）
+    const bell = [new THREE.Vector2(0.0005, len * 0.13)]; for (let i = 0; i <= 14; i++) { const t = i / 14; bell.push(new THREE.Vector2(Math.max(0.0005, r * (0.25 + 0.68 * Math.sin(t * PI * 0.55) + 0.08 * Math.max(0, t - 0.85) / 0.15)), len * 0.11 - t * len * 0.22)); }
+    const capM = new THREE.Mesh(new THREE.LatheGeometry(bell, 16), metal(cap));
     add(pv, capM, 0, -len * 0.3, 0);
     for (let i = 0; i < strands; i++) {
       const ang = (i / strands) * TAU;
       const sp = G('strand');
       sp.position.set(Math.sin(ang) * r * 0.45, -len * 0.4, Math.cos(ang) * r * 0.45);
-      const s = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.32, r * 0.18, len * 0.6, 5), soft(color));
+      const s = new THREE.Mesh(new THREE.CapsuleGeometry(r * 0.26, len * 0.5, 3, 8), soft(color));
       s.position.y = -len * 0.3;
       sp.add(s);
       pv.add(sp);
@@ -420,7 +472,14 @@ function bowKnot(g, size, color, { edge = null, center = null, tails = true, tai
 // 成對部位的套環
 function ringBand(rx, rz, h, material, rimM = null) {
   const o = G('ring');
-  const b = new THREE.Mesh(new THREE.CylinderGeometry(1, 1.04, h, 18, 1, true), material.side === THREE.DoubleSide ? material : soft(material.color.getStyle()));
+  // 圓角截面（超橢圓）旋轉成的軟環：中間微鼓、上下緣圓潤收進去
+  const prof = [];
+  for (let i = 0; i <= 24; i++) {
+    const t = -PI / 2 + (i / 24) * PI * 2, c = Math.cos(t), s = Math.sin(t);
+    prof.push(new THREE.Vector2(1.03 + 0.085 * Math.sign(c) * Math.abs(c) ** 0.5, (h / 2) * Math.sign(s) * Math.abs(s) ** 0.5));
+  }
+  const b = new THREE.Mesh(new THREE.LatheGeometry(prof, 28), material.side === THREE.DoubleSide ? material : soft(material.color.getStyle()));
+  b.geometry.computeVertexNormals();
   b.scale.set(rx, 1, rz);
   o.add(b);
   if (rimM) for (const y of [-h / 2, h / 2]) {
@@ -473,10 +532,10 @@ const F3 = {
     sash: { y: -0.27 },
   },
   axolotl: {
-    garb: { top: -0.04, bot: -0.39, vdip: 0.22 },
-    sash: { y: -0.19, tilt: -0.07 },
+    garb: { top: -0.08, bot: -0.39, vdip: 0.22 },
+    sash: { y: -0.135, tilt: -0.04 },
     rings: pair('gill_L1', 'gill_R1', (sx, part) => ({ part, child: 0, pos: [-0.075 * sx, 0, 0], rot: [0, 0, PI / 2], rx: 0.058, rz: 0.078 })),
-    bows: { fx: 0.86, fy: 0.22 },
+    bows: { y: 0.29, th: 1.42, lift: 0.03 },
     wrap: { part: 'gill_R2', child: 0, pos: [-0.07, 0, 0], rot: [0, 0, PI / 2], rx: 0.062, rz: 0.08, h: 0.05 },
     feet: pair('leg_FL', 'leg_FR', (sx, part) => ({ part, pos: [0, -0.01, 0], r: 0.092, comp: true })),
     tail: { mount: 'tail', axis: 'z', scale: 1.1, r: 0.11 },
@@ -515,7 +574,7 @@ const F3 = {
   },
   ray: {
     garb: { top: -0.02, bot: -0.3 },
-    tunic: { top: 0.35, arch: 0.27, hem: -0.08, hemLift: 0.02, open: 1.3 },
+    tunic: { top: 0.24, low: -0.1, hem: -0.27, hemLift: 0.012, open: 1.4 },
     sleeves: pair('fin_L', 'fin_R', (sx, part) => ({ part, pos: [0.2 * sx, 0.06, 0.018], axis: 'x', rx: 0.145, rz: 0.088, len: 0.12 })),
     wings: pair('fin_L', 'fin_R', (sx, part) => ({ part, pos: [0.5 * sx, 0.04, 0.05], scale: 0.85 })),
     wrap: { part: 'fin_R', pos: [0.3, 0.07, 0.02], axis: 'x', rx: 0.1, rz: 0.075, h: 0.07 },
@@ -597,7 +656,7 @@ export const FANTASY_ITEMS = [
       const lift = (th, v) => 0.02 + f.swell * v * v;
       // 湖水綠短外套：前面開口，兩側有銀色浪紋
       const gap = 0.5;
-      const body = cloth(a, { th0: gap, th1: TAU - gap, top: f.top - 0.01, bot: f.bot, lift, flare: 0.03, nTh: 44, nV: 9, color: (th, v) => (v > 0.86 ? LAKE_D : LAKE), lining: '#6aa79f' });
+      const body = cloth(a, { th0: gap, th1: TAU - gap, top: f.top - 0.01, bot: f.bot, lift, flare: 0.03, nTh: 96, nV: 12, color: (th, v) => (v > 0.86 ? LAKE_D : LAKE), lining: '#6aa79f' });
       g.add(body);
       const hb = hemBreath(g, body, a, { amp: 0.003 });
       const silver = metal('silver');
@@ -615,18 +674,18 @@ export const FANTASY_ITEMS = [
       for (const sx of [-1, 1]) {
         const lo = sx > 0 ? 0.05 : -1.05, hi = sx > 0 ? 1.05 : -0.05;
         const u = (th) => Math.min(1, Math.max(0, sx > 0 ? (th - lo) / (hi - lo) : (hi - th) / (hi - lo))); // 0 中線 → 1 外側
-        const pleat = (th) => Math.abs(Math.sin(u(th) * PI * 5));
+        const pleat = (th) => 0.5 - 0.5 * Math.cos(u(th) * TAU * 2.5); // 寬而柔的放射褶（無折痕）
         const lap = cloth(a, {
-          th0: lo, th1: hi, nTh: 40, nV: 8,
-          top: (th) => f.top + 0.015 - 0.07 * (1 - u(th)) ** 1.6 + 0.012 * pleat(th),
+          th0: lo, th1: hi, nTh: 80, nV: 12,
+          top: (th) => f.top + 0.012 - 0.07 * (1 - u(th)) ** 1.6 + 0.008 * pleat(th),
           bot: () => f.bot - 0.005,
-          lift: (th, v) => 0.034 + f.swell * v * v + 0.008 * pleat(th) * (0.4 + v),
+          lift: (th, v) => 0.032 + f.swell * v * v + 0.006 * pleat(th) * (0.4 + v) + 0.008 * Math.sin(PI * Math.min(1, v * 1.2)),
           flare: 0.035,
           color: (th, v) => (pleat(th) > 0.6 ? IVORY : '#ebe6f2'),
           lining: '#e2dced',
         });
         g.add(lap);
-        const hl = hemBreath(g, lap, a, { amp: 0.003 });
+        const hl = hemBreath(g, lap, a, { amp: 0.003, lag: 0.45 });
         for (let k = 1; k < 5; k++) {
           const th = sx > 0 ? lo + (k / 5) * (hi - lo) : hi - (k / 5) * (hi - lo);
           g.add(hl.ride(pipe(along(lap, down(th, 0.08, 0.98, 10), -0.001), 0.0026, metal('#cdbfe6'))));
@@ -639,9 +698,9 @@ export const FANTASY_ITEMS = [
         // 水藍方形水晶扣
         for (const v of [0.34, 0.72]) {
           const q = lap.userData.at(sx * 0.22, v, 0.016);
-          const btn = new THREE.Mesh(new THREE.BoxGeometry(0.026, 0.026, 0.014), crystalM('#7fe0e6'));
-          const rim = new THREE.Mesh(new THREE.TorusGeometry(0.02, 0.0035, 4, 4), silver);
-          const b = G('btn'); b.add(btn); b.add(rim); rim.rotation.z = PI / 4; btn.rotation.z = PI / 4;
+          const btn = new THREE.Mesh(new THREE.SphereGeometry(0.013, 16, 10), crystalM('#7fe0e6')); btn.scale.z = 0.5;
+          const rim = new THREE.Mesh(new THREE.TorusGeometry(0.02, 0.0035, 8, 24), silver);
+          const b = G('btn'); b.add(btn); b.add(rim); 
           b.position.copy(q.p); orientTo(b, q.n);
           g.add(hl.pin(b));
         }
@@ -672,12 +731,12 @@ export const FANTASY_ITEMS = [
       }
       // 三顆有珠托的珍珠
       for (const [x, y, r] of [[-0.012, 0.004, 0.017], [0.016, -0.004, 0.014], [0.0, -0.024, 0.012]]) {
-        add(o, new THREE.Mesh(new THREE.TorusGeometry(r * 0.72, r * 0.18, 4, 12), metal('silver')), x, y, 0.004);
+        add(o, new THREE.Mesh(new THREE.TorusGeometry(r * 0.72, r * 0.18, 8, 24), metal('silver')), x, y, 0.004);
         add(o, pearl(r), x, y, 0.012);
       }
       // 下方水滴晶石（獨立支點擺動）
       hang(g, o, V(0, -0.034, 0.01), (pv) => {
-        add(pv, new THREE.Mesh(new THREE.TorusGeometry(0.005, 0.0015, 4, 8), metal('silver')), 0, -0.004, 0);
+        add(pv, new THREE.Mesh(new THREE.TorusGeometry(0.005, 0.0015, 8, 24), metal('silver')), 0, -0.004, 0);
         add(pv, teardrop(0.011, 'silver', '#9ff0ea'), 0, -0.01, 0);
       }, { len: 0.025, stiff: 24, damp: 3.2, max: 0.7 });
       o.scale.setScalar(sc(a) * 1.9);
@@ -694,7 +753,7 @@ export const FANTASY_ITEMS = [
       // 雙珍珠扣座
       const base = add(o, ball(1, soft('#cdbbe9'), 2), 0, 0, 0);
       base.scale.set(0.045, 0.028, 0.016);
-      add(o, new THREE.Mesh(new THREE.TorusGeometry(0.04, 0.004, 4, 20), metal('silver')), 0, 0, 0.004).scale.set(1.1, 0.68, 1);
+      add(o, new THREE.Mesh(new THREE.TorusGeometry(0.04, 0.004, 8, 20), metal('silver')), 0, 0, 0.004).scale.set(1.1, 0.68, 1);
       for (const sx of [-1, 1]) add(o, pearl(0.014), 0.018 * sx, 0.002, 0.016);
       // 兩條扭轉飄帶：薄荷與淡紫，珍珠滾邊、珍珠尾端
       [['#aee8d6', 0, 0.26, 0.9], ['#d4c2f0', -0.012, 0.22, -0.7]].forEach(([col, dy, len, tw], i) => {
@@ -717,13 +776,13 @@ export const FANTASY_ITEMS = [
       const s = new THREE.Shape();
       const R = 0.05, N = 9;
       s.moveTo(0, -R * 0.35);
-      for (let i = 0; i <= N * 4; i++) {
-        const u = i / (N * 4), ang = PI * (0.08 + 0.84 * u);
-        const rr = R * (1 + 0.07 * Math.abs(Math.sin(u * N * PI)));
+      for (let i = 0; i <= N * 10; i++) {
+        const u = i / (N * 10), ang = PI * (0.08 + 0.84 * u);
+        const rr = R * (1 + 0.055 * (0.5 - 0.5 * Math.cos(u * N * TAU)));
         s.lineTo(-Math.cos(ang) * rr, Math.sin(ang) * rr - R * 0.35);
       }
       s.lineTo(0, -R * 0.35);
-      const shellGeo = new THREE.ExtrudeGeometry(s, { depth: 0.008, bevelEnabled: true, bevelSize: 0.004, bevelThickness: 0.004, bevelSegments: 2, curveSegments: 6 });
+      const shellGeo = new THREE.ExtrudeGeometry(s, { depth: 0.008, bevelEnabled: true, bevelSize: 0.004, bevelThickness: 0.004, bevelSegments: 4, curveSegments: 6 });
       const pos = shellGeo.attributes.position;
       for (let i = 0; i < pos.count; i++) { const x = pos.getX(i), y = pos.getY(i) + R * 0.35; pos.setZ(i, pos.getZ(i) + 0.012 * (1 - (x * x + y * y) / (R * R))); }
       shellGeo.computeVertexNormals();
@@ -754,51 +813,54 @@ export const FANTASY_ITEMS = [
     id: 'eclipse_vest', name: '月相交襟背心', cat: CAT.clothes, tags: ['月亮', '旅行'], zones: ['torso', 'skirt'], preview: true,
     build(a) {
       const g = G(this.id), f = fit3(a).garb;
-      const CH = '#4f4964', CH_L = '#5e5777', SILV = metal('silver');
-      const lift = (th, v) => 0.02 + f.swell * v * v;
-      // 底層：炭灰紫整圈短背心
-      const base = cloth(a, { top: f.top, bot: f.bot, lift, flare: 0.02, nTh: 48, nV: 8, color: (th, v) => (v > 0.84 ? '#5a4f7a' : CH), lining: '#7b6f9e' });
+      const MIST = '#b6acd3', MIST_D = '#a99ec9', CH = '#55516a', SILV = metal('#d9dbe6'), LIN = '#d6cdea';
+      const bot = (th) => f.bot + 0.03 - 0.006 * Math.cos(th);
+      const lift = (th, v) => 0.018 + f.swell * v * v + 0.004 * v ** 3;
+      // 底層：一整件霧紫短背心，下緣圓順、微微外張（不堆在腳上）
+      const base = cloth(a, { top: f.top, bot, lift, flare: (th, v) => 0.022 * v ** 2, nTh: 96, nV: 10, color: (th, v) => (v > 0.9 ? MIST_D : MIST), lining: LIN });
       g.add(base);
-      const hb = hemBreath(g, base, a, { amp: 0.0025 });
-      // 兩片交疊的弧形衣襟：左片從右腰斜包到左肩，右片反向，前面形成交襟
-      const panels = [];
-      for (const sx of [1, -1]) {
-        const lo = sx > 0 ? -2.3 : -0.75, hi = sx > 0 ? 0.75 : 2.3;
-        const u = (th) => (th - lo) / (hi - lo);
-        const bot = (th) => { const k = sx > 0 ? u(th) : 1 - u(th); return f.top + (f.bot - f.top) * (0.35 + 0.65 * Math.sin(k * PI * 0.5) ** 1.3); };
-        const p = cloth(a, { th0: lo, th1: hi, nTh: 40, nV: 7, top: f.top - 0.004, bot, lift: (th, v) => lift(th, v) + (sx > 0 ? 0.016 : 0.009), flare: 0.02, color: (th, v) => (v > 0.8 ? '#433d58' : CH_L), lining: '#6b6190' });
-        g.add(p);
-        // 雙銀邊：沿斜下緣
-        g.add(edgePipe(p, sweep(lo, hi, 1, 40), 0.0065, SILV));
-        g.add(edgePipe(p, sweep(lo, hi, 0.87, 40), 0.0028, SILV, 0.004));
-        panels.push(p);
-      }
-      g.add(edgePipe(base, sweep(0, TAU, 0, 56), 0.0065, SILV));
-      g.add(hb.ride(edgePipe(base, sweep(0, TAU, 1, 56), 0.0065, SILV)));
-      g.add(hb.ride(edgePipe(base, sweep(0, TAU, 0.9, 56), 0.0026, SILV, 0.004)));
-      // 月相刺繡：沿後背一排（新月 → 上弦 → 滿月 → 下弦 → 殘月）＋小星點
-      const thread = metal('#e4e2f0');
-      [-0.9, -0.45, 0, 0.45, 0.9].forEach((d, i) => {
-        const q = base.userData.at(PI + d, 0.42, 0.006);
+      const hb = hemBreath(g, base, a, { amp: 0.0022, lag: 0.35, from: 0.5, limit: 0.007 });
+      g.add(edgePipe(base, sweep(0, TAU, 0, 96), 0.0075, soft(LIN), 0.001));
+      g.add(hb.ride(edgePipe(base, sweep(0, TAU, 1, 96), 0.0065, SILV)));
+      // 唯一一片炭灰弧形交襟：從左後肩包到前面，弧形斜邊一路收到右側腰的月牙扣；上下層次清楚（壓在霧紫上）
+      const P0 = -1.75, E0 = -0.3, E1 = 0.42;
+      const sm = (x) => { x = Math.max(0, Math.min(1, x)); return x * x * (3 - 2 * x); };
+      const ptop = (th) => {
+        let y = f.top - 0.003;
+        if (th > E0) { const k = (th - E0) / (E1 - E0); y = f.top + (bot(th) + 0.035 - f.top) * Math.pow(k, 0.75); }
+        return y - 0.012 * (1 - sm((th - P0) / 0.25));
+      };
+      const pbot = (th) => bot(th) - 0.004 + 0.012 * (1 - sm((th - P0) / 0.25)) + 0.02 * sm((th - E1 + 0.18) / 0.18);
+      const pl = (th, v) => lift(th, v) + 0.011 + 0.004 * Math.sin(PI * v);
+      const panel = cloth(a, { th0: P0, th1: E1, nTh: 90, nV: 10, top: ptop, bot: pbot, lift: pl, flare: (th, v) => 0.022 * v ** 2, color: CH, lining: LIN });
+      g.add(panel);
+      const hp = hemBreath(g, panel, a, { amp: 0.0022, lag: 0.45, from: 0.5, limit: 0.007, phase0: 0.6 });
+      // 斜邊：內襯露一點點（淡紫軟滾）＋銀色細滾邊
+      g.add(edgePipe(panel, sweep(P0, E1, 0, 90), 0.0072, soft(LIN), 0.0));
+      g.add(pipe(along(panel, sweep(P0, E1, 0.05, 90), 0.003), 0.0026, SILV));
+      g.add(hp.ride(edgePipe(panel, sweep(P0, E1, 1, 90), 0.0062, SILV)));
+      g.add(edgePipe(panel, down(P0, 0, 1, 10), 0.0062, SILV));
+      // 月相刺繡（只在炭灰片上）：新月 → 上弦 → 滿月 → 下弦 → 殘月，沿著斜邊下方排一列＋小星點
+      const thread = metal('#ecebf4');
+      [-1.45, -1.15, -0.85, -0.55, -0.27].forEach((th, i) => {
+        const q = panel.userData.at(th, 0.42 + Math.max(0, th + 0.3) * 1.2, 0.006);
         let m;
-        if (i === 2) { m = new THREE.Mesh(new THREE.CircleGeometry(0.018, 14), thread); }
-        else { m = crescent(0.018, thread, 0.15); m.scale.x = i < 2 ? 1 : -1; m.scale.y = 1; if (i % 2 === 1) m.scale.x *= 0.65; }
+        if (i === 2) m = new THREE.Mesh(new THREE.CircleGeometry(0.016, 20), thread);
+        else { m = crescent(0.016, thread, 0.15); m.scale.x = i < 2 ? 1 : -1; if (i % 2 === 1) m.scale.x *= 0.65; }
         m.position.copy(q.p); orientTo(m, q.n); g.add(m);
       });
-      for (const [th, v, r] of [[PI - 0.68, 0.7, 0.01], [PI + 0.2, 0.72, 0.008], [PI + 0.7, 0.66, 0.011], [PI - 0.2, 0.2, 0.008], [2.0, 0.55, 0.009], [-2.0, 0.5, 0.009]]) {
-        const st = sparkle(r, thread); const q = base.userData.at(th, v, 0.006); st.position.copy(q.p); orientTo(st, q.n); g.add(st);
+      for (const [th, v, r] of [[-1.15, 0.78, 0.009], [-0.55, 0.85, 0.008], [0.0, 0.8, 0.007], [-1.6, 0.25, 0.008]]) {
+        const st = sparkle(r, thread); const q = panel.userData.at(th, v, 0.006); st.position.copy(q.p); orientTo(st, q.n); g.add(st);
       }
-      // 正面刺繡：前片上的小星與月
-      for (const [th, v] of [[0.38, 0.3], [-0.45, 0.45]]) { const st = sparkle(0.01, thread); const q = panels[0].userData.at(th, v, 0.006); st.position.copy(q.p); orientTo(st, q.n); g.add(st); }
-      // 月牙扣＋短珍珠弧鏈（扣在交襟處，鏈子往另一側垂一小段）
-      const qb = panels[0].userData.at(0.42, 0.62, 0.014);
+      // 單側月牙扣：交襟收在右側腰；下面一小段短珍珠鏈
+      const thB = E1 - 0.12, qb = panel.userData.at(thB, 0.3, 0.014);
       const buckle = G('moon_buckle');
-      const cm = crescent(0.03, SILV, 0.3); cm.rotation.z = 0.5; buckle.add(cm);
-      add(buckle, pearl(0.008), 0.011, 0.0, 0.012);
+      const cm = crescent(0.028, SILV, 0.35); cm.rotation.z = 0.5; buckle.add(cm);
+      add(buckle, pearl(0.0075), 0.01, 0.0, 0.012);
       buckle.position.copy(qb.p); orientTo(buckle, qb.n); g.add(buckle);
-      const qe = panels[0].userData.at(-0.35, 0.55, 0.016);
-      chainOn(g, g, qb.p.clone().add(V(-0.01, -0.012, 0.004)), qe.p, { r: 0.0075, n: 11, sag: 0.03 });
-      add(g, pearl(0.009), qe.p.x, qe.p.y, qe.p.z);
+      const qe = panel.userData.at(thB - 0.22, 0.78, 0.014);
+      chainOn(g, g, qb.p.clone().add(V(-0.008, -0.014, 0.004)), qe.p, { r: 0.0062, n: 8, sag: 0.018 });
+      add(g, pearl(0.0075), qe.p.x, qe.p.y, qe.p.z).userData.noClash = true;
       return g;
     },
   },
@@ -806,27 +868,27 @@ export const FANTASY_ITEMS = [
     id: 'eclipse_ear_wrap', name: '銀扣單耳纏帶', cat: CAT.head, tags: ['月亮', '旅行'], zones: ['wrap_r'], preview: true,
     build(a) {
       const g = G(this.id), w = fit3(a).wrap;
-      const PUR = '#8d78c4';
+      const PUR = '#a596d2';
       const make = (rx, rz, h) => {
         const o = G('ear_wrap');
         // 纏繞的帶子：兩圈斜斜交疊
-        for (const [dy, tilt, c] of [[-h * 0.22, 0.22, PUR], [h * 0.22, -0.18, '#7a66b2']]) {
+        for (const [dy, tilt, c] of [[-h * 0.22, 0.22, PUR], [h * 0.22, -0.18, '#9384c6']]) {
           const b = ringBand(rx * 1.08, rz * 1.15, h * 0.55, soft(c), null);
           b.position.y = dy; b.rotation.z = tilt; o.add(b);
           // 縫線：一圈小虛線
           for (let i = 0; i < 16; i++) {
             const ang = (i / 16) * TAU;
-            const st = new THREE.Mesh(new THREE.BoxGeometry(0.008, 0.0016, 0.0016), soft('#e8e2f6'));
+            const st = new THREE.Mesh(new THREE.CapsuleGeometry(0.0011, 0.006, 2, 6), soft('#eeeaf8'));
             st.position.set(Math.sin(ang) * rx * 1.13, dy + Math.sin(ang) * tilt * rx, Math.cos(ang) * rz * 1.2);
-            st.rotation.y = ang + PI / 2;
+            st.rotation.y = ang + PI / 2; st.rotation.z = PI / 2;
             o.add(st);
           }
         }
         // 長方形銀扣＋小紫水晶
         const bk = G('buckle');
-        const fr = new THREE.Mesh(new THREE.TorusGeometry(0.02, 0.004, 4, 4), metal('silver'));
-        fr.rotation.z = PI / 4; fr.scale.set(1.3, 0.9, 1); bk.add(fr);
-        add(bk, new THREE.Mesh(new THREE.BoxGeometry(0.004, 0.024, 0.004), metal('silver')), -0.006, 0, 0.002);
+        const fr = new THREE.Mesh(new THREE.TorusGeometry(0.018, 0.0042, 10, 36), metal('silver'));
+        fr.scale.set(1.3, 0.95, 1); bk.add(fr);
+        add(bk, new THREE.Mesh(new THREE.CapsuleGeometry(0.0022, 0.018, 3, 8), metal('silver')), -0.006, 0, 0.002);
         add(bk, gem('#a37ee0', 0.008, 1.2, 0.7), 0.012, 0, 0.006);
         bk.position.set(0, 0, rz * 1.22 + 0.004);
         o.add(bk);
@@ -851,7 +913,7 @@ export const FANTASY_ITEMS = [
     id: 'eclipse_moon_cushion', name: '月牙座軟墊', cat: CAT.seat, tags: ['月亮', '旅行'], zones: ['seat'], preview: true,
     build(a) {
       const g = G(this.id);
-      const PAD = '#7b67b5', STRAP = '#3f3854';
+      const PAD = '#a093cf', STRAP = '#5f5a74';
       const make = (pts, r, zs = 1.4) => {
         const o = G('cushion');
         const curve = new THREE.CatmullRomCurve3(pts);
@@ -867,8 +929,8 @@ export const FANTASY_ITEMS = [
           p.setXYZ(i, c.x + tmp.x, c.y + tmp.y, c.z + tmp.z * zs);
         }
         tg.computeVertexNormals();
-        o.add(new THREE.Mesh(tg, fabric(PAD)));
-        for (const u of [0, 1]) { const e = add(o, ball(r * 0.9, fabric(PAD), 2), ...curve.getPoint(u).toArray()); e.scale.z *= zs; }
+        o.add(new THREE.Mesh(tg, soft(PAD)));
+        for (const u of [0, 1]) { const e = add(o, ball(r * 0.9, soft(PAD), 2), ...curve.getPoint(u).toArray()); e.scale.z *= zs; }
         // 銀色縫線（兩側）
         for (const side of [-1, 1]) {
           const line = [];
@@ -880,11 +942,11 @@ export const FANTASY_ITEMS = [
         // 兩條深色固定帶
         for (const u of [0.28, 0.72]) {
           const c = curve.getPoint(u), t = curve.getTangent(u);
-          const s = new THREE.Mesh(new THREE.TorusGeometry(r * 1.12, 0.009, 4, 16), fabric(STRAP));
+          const s = new THREE.Mesh(new THREE.TorusGeometry(r * 1.12, 0.009, 8, 32), soft(STRAP));
           s.position.copy(c); s.quaternion.setFromUnitVectors(V(0, 0, 1), t); s.scale.set(1, zs, 2.4);
           o.add(s);
-          const bk = new THREE.Mesh(new THREE.TorusGeometry(0.01, 0.003, 4, 4), metal('silver'));
-          bk.position.copy(c).add(V(0, 0, r * zs * 1.15)); bk.rotation.z = PI / 4; o.add(bk);
+          const bk = new THREE.Mesh(new THREE.TorusGeometry(0.009, 0.003, 8, 24), metal('silver'));
+          bk.position.copy(c).add(V(0, 0, r * zs * 1.15)); bk.scale.set(1.25, 0.9, 1); o.add(bk);
         }
         return o;
       };
@@ -915,14 +977,14 @@ export const FANTASY_ITEMS = [
       const host = G('medal_host');
       // 短鍊（幾個銀環）→ 圓形銀紫紀念牌 → 象牙白流蘇
       hang(g, host, V(0, 0, 0), (pv) => {
-        for (let i = 0; i < 4; i++) { const l = add(pv, new THREE.Mesh(new THREE.TorusGeometry(0.006, 0.0018, 4, 10), metal('silver')), 0, -0.006 - i * 0.01, 0); l.rotation.y = (i % 2) * PI / 2; }
+        for (let i = 0; i < 4; i++) { const l = add(pv, new THREE.Mesh(new THREE.TorusGeometry(0.006, 0.0018, 8, 16), metal('silver')), 0, -0.006 - i * 0.01, 0); l.rotation.y = (i % 2) * PI / 2; }
         const md = G('medal'); md.position.y = -0.068;
-        const disc = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.008, 24), cached('medalM', () => new THREE.MeshStandardMaterial({ color: '#b9a8de', roughness: 0.35, metalness: 0.5 })));
-        disc.rotation.x = PI / 2; md.add(disc);
-        const rim = new THREE.Mesh(new THREE.TorusGeometry(0.03, 0.0035, 5, 24), metal('silver')); md.add(rim);
+        const disc = new THREE.Mesh(new THREE.SphereGeometry(1, 32, 12), cached('medalM', () => new THREE.MeshStandardMaterial({ color: '#b9a8de', roughness: 0.35, metalness: 0.5 })));
+        disc.scale.set(0.03, 0.03, 0.0055); md.add(disc);
+        const rim = new THREE.Mesh(new THREE.TorusGeometry(0.03, 0.0038, 10, 40), metal('silver')); md.add(rim);
         const cm = crescent(0.017, metal('silver'), 0.2); cm.position.set(-0.004, 0.002, 0.004); cm.rotation.z = 0.4; md.add(cm);
         for (const [x, y, r] of [[0.012, 0.011, 0.005], [0.016, -0.008, 0.004], [0.004, -0.017, 0.003]]) { const st = sparkle(r, metal('#f2eefc')); st.position.set(x, y, 0.004); md.add(st); }
-        add(md, new THREE.Mesh(new THREE.TorusGeometry(0.0045, 0.0015, 4, 8), metal('silver')), 0, 0.033, 0);
+        add(md, new THREE.Mesh(new THREE.TorusGeometry(0.0045, 0.0015, 8, 16), metal('silver')), 0, 0.033, 0);
         pv.add(md);
         tasselOn(g, md, V(0, -0.032, 0), { len: 0.07, color: '#f1e9d8', cap: 'silver', strands: 6, r: 0.014 });
       }, { len: 0.06, stiff: 20, damp: 2.6, max: 0.8 });
@@ -940,30 +1002,47 @@ export const FANTASY_ITEMS = [
     id: 'ripple_tunic', name: '珠繡水紋交襟衣', cat: CAT.clothes, tags: ['溪流', '水紋'], zones: ['torso', 'skirt'], preview: true,
     build(a) {
       const g = G(this.id), f = fit3(a).garb;
-      const TEAL = '#86a9a8', BLUE = '#a9d5ea', CREAM = '#f2ebda';
-      const open = 0.62; // V 領半寬（弧度）
-      const vTop = (th) => { const w = Math.abs(wrapTh(th)); const k = Math.max(0, 1 - w / open); return f.top - f.vdip * k ** 0.9; };
-      const lift = (th, v) => 0.02 + f.swell * v * v;
-      const body = cloth(a, { top: vTop, bot: (th) => f.bot + 0.012 * Math.sin(th * 9), lift, flare: 0.028, nTh: 60, nV: 10, color: (th, v) => (v > 0.72 ? BLUE : TEAL), lining: '#6f9294' });
+      const TEAL = '#8fb2b0', BLUE = '#b5dcee', CREAM = '#f4eddc';
+      const ax = a.pet === 'axolotl';
+      // 上身：灰綠交襟（V 領往下收到胸前水晶上方，水晶完整露出）
+      const yB = ax ? -0.14 : f.top - (f.top - f.bot) * 0.42;
+      const dip = Math.max(0.05, f.top - yB - 0.005);
+      const open = 0.62;
+      const vTop = (th) => { const w = Math.abs(wrapTh(th)); const k = Math.max(0, 1 - w / open); return f.top - dip * (1 - (1 - k) ** 1.6); };
+      const body = cloth(a, { top: vTop, bot: () => yB, lift: (th, v) => 0.02 + 0.004 * v, nTh: 96, nV: 8, color: TEAL, lining: '#729896' });
       g.add(body);
-      const hb = hemBreath(g, body, a, { amp: 0.003 });
       // 奶油色交襟領：沿 V 領邊兩條寬滾邊，左片壓右片
-      for (const [lo, hi, out] of [[-PI, 0.05, 0.004], [-0.05, PI, 0.0]]) {
-        const pts = sweep(lo, hi, 0, 70).map(([th, v]) => [th, v]);
-        g.add(pipe(along(body, pts, out), 0.012, fabric(CREAM)));
-        g.add(pipe(along(body, pts.map(([th]) => [th, 0.06]), out + 0.006), 0.0028, metal('silver')));
+      for (const [lo, hi, out] of [[-PI, 0.04, 0.004], [-0.04, PI, 0.0]]) {
+        const pts = sweep(lo, hi, 0, 90);
+        g.add(pipe(along(body, pts, out), 0.012, soft(CREAM)));
+        g.add(pipe(along(body, pts.map(([th]) => [th, 0.1]), out + 0.006), 0.0024, metal('silver')));
       }
-      // 淺藍下擺上的銀色水波刺繡（兩道）＋下緣珍珠
-      for (const [v0, amp] of [[0.8, 0.04], [0.9, 0.03]]) {
-        const pts = [];
-        for (let i = 0; i <= 96; i++) { const th = (i / 96) * TAU; pts.push([th, v0 + amp * Math.sin(th * 8 + v0 * 10)]); }
-        g.add(hb.ride(pipe(along(body, pts, 0.004), 0.0028, metal('silver'), false, 200)));
-      }
-      g.add(hb.ride(edgePipe(body, sweep(0, TAU, 1, 72), 0.006, fabric(CREAM))));
-      for (let i = 0; i < 36; i++) { const q = body.userData.at((i / 36) * TAU, 1, 0.01); g.add(hb.pin(add(G('p'), pearl(0.0085), q.p.x, q.p.y, q.p.z))); }
-      // 水藍花形扣（V 領最下面）
-      const qc = body.userData.at(0, 0.02, 0.02);
-      const fl = flower(0.026, null, '#f8f1e6', 5, { petalMat: crystalM('#7fd8e6') });
+      // 下擺：2～3 層寬波浪裙片（上短下長），每層各自有下緣與小縫，愈往下愈鬆、愈外張；正前方留開口露出水晶與短腿
+      const tiers = [
+        { y0: yB + 0.02, len: 0.085, col: TEAL, lin: '#6c918f', lift: 0.028, flare: 0.03, ph: 0, amp: 0.0022, lag: 0.3 },
+        { y0: yB - 0.045, len: 0.1, col: CREAM, lin: '#d9cfb8', lift: 0.04, flare: 0.05, ph: 1.1, amp: 0.0032, lag: 0.55 },
+        { y0: yB - 0.11, len: 0.13, col: BLUE, lin: '#8db9cf', lift: 0.052, flare: 0.075, ph: 2.3, amp: 0.0042, lag: 0.8 },
+      ];
+      const tierFit = (t) => Math.max(t.y0 - t.len, -a.R.y * 0.96);
+      const fOpen = ax ? 0.34 : 0.0;
+      tiers.forEach((t, k) => {
+        const th0 = fOpen, th1 = TAU - fOpen;
+        const bot = (th) => { const w = Math.abs(wrapTh(th)); const corner = fOpen ? Math.min(1, (w - fOpen) / 0.3) : 1; const c2 = 1 - (1 - Math.max(0, corner)) ** 2; return t.y0 - (t.y0 - tierFit(t)) * (0.35 + 0.65 * c2) + 0.012 * Math.sin(th * 5 + t.ph); };
+        const tc = cloth(a, { th0, th1, top: () => t.y0, bot, nTh: 110, nV: 10, lift: (th, v) => t.lift + 0.006 * v * v, flare: (th, v) => t.flare * v ** 1.7 * (1 + 0.25 * Math.sin(th * 5 + t.ph)), color: (th, v) => (v < 0.1 ? new THREE.Color(t.col).multiplyScalar(0.92).getHex() : t.col), lining: t.lin });
+        g.add(tc);
+        const hb = hemBreath(g, tc, a, { amp: t.amp, lag: t.lag, from: 0.25, limit: 0.008 + k * 0.003, phase0: t.ph });
+        g.add(hb.ride(edgePipe(tc, sweep(th0, th1, 1, 120), 0.005, soft(k === 1 ? '#fbf6ea' : CREAM))));
+        if (fOpen) for (const th of [th0, th1]) g.add(hb.ride(edgePipe(tc, down(th, 0, 1, 10), 0.005, soft(CREAM))));
+        // 第二、三層下緣：珍珠；第三層：銀色水波刺繡
+        if (k >= 1) { const n = 34; for (let i = 0; i <= n; i++) { const th = th0 + ((th1 - th0) * i) / n; const q = tc.userData.at(th, 0.97, 0.008); g.add(hb.pin(add(G('p'), pearl(0.0075), q.p.x, q.p.y, q.p.z))); } }
+        if (k === 2) {
+          const pts = []; for (let i = 0; i <= 120; i++) { const th = th0 + 0.1 + ((th1 - th0 - 0.2) * i) / 120; pts.push([th, 0.5 + 0.18 * Math.sin(th * 8)]); }
+          g.add(hb.ride(pipe(along(tc, pts, 0.004), 0.0024, metal('silver'), false, 300)));
+        }
+      });
+      // 水藍花形扣：在交襟重疊的一側
+      const qc = body.userData.at(-0.3, 0.55, 0.02);
+      const fl = flower(0.024, null, '#f8f1e6', 5, { petalMat: crystalM('#7fd8e6') });
       fl.position.copy(qc.p); orientTo(fl, qc.n); g.add(fl);
       return g;
     },
@@ -978,11 +1057,23 @@ export const FANTASY_ITEMS = [
         o.add(bw);
         // 結心下的珍珠結：一小串珍珠往下垂（各自擺動）
         hang(g, o, V(0, -0.012, 0.012), (pv) => { for (let i = 0; i < 3; i++) add(pv, pearl(0.008 - i * 0.0012), 0, -0.01 - i * 0.014, 0); }, { len: 0.03, stiff: 22 + sx * 4, damp: 3, phase: sx });
-        o.scale.setScalar(sc(a) * 1.2);
+        o.scale.setScalar(sc(a) * 1.45);
         return o;
       };
-      const b = fit3(a).bows || { fx: 0.8, fy: 0.3 };
-      for (const sx of [-1, 1]) { const spot = headSpot(a, sx, b.fx, b.fy, 0.03); spot.add(make(sx)); g.add(spot); }
+      const b = fit3(a).bows;
+      if (b?.y != null) {
+        // 頭部兩側、外鰓根部稍上方：在臉的輪廓外，飄帶往下、往後垂到外鰓後面
+        for (const sx of [-1, 1]) {
+          const q = ePoint(a, b.y, b.th * sx, b.lift);
+          const spot = G('bow_spot'); spot.position.copy(q.p);
+          orientTo(spot, V(sx * 0.82, 0.25, 0.5).normalize());
+          spot.rotateZ(-0.35 * sx);
+          spot.add(make(sx)); g.add(spot);
+        }
+        return g;
+      }
+      const bb = b || { fx: 0.8, fy: 0.3 };
+      for (const sx of [-1, 1]) { const spot = headSpot(a, sx, bb.fx, bb.fy, 0.03); spot.add(make(sx)); g.add(spot); }
       return g;
     },
   },
@@ -1007,7 +1098,7 @@ export const FANTASY_ITEMS = [
         const st = G('stone');
         const r = big ? 0.024 : 0.016 + 0.003 * (i % 2);
         const stone = ball(1, stoneM(cols[i]), 1); stone.scale.set(r * 1.15, r * 0.9, r * 0.55); st.add(stone);
-        const bez = new THREE.Mesh(new THREE.TorusGeometry(1, 0.12, 4, 16), metal('silver')); bez.scale.set(r * 1.2, r * 0.95, r); st.add(bez);
+        const bez = new THREE.Mesh(new THREE.TorusGeometry(1, 0.12, 8, 16), metal('silver')); bez.scale.set(r * 1.2, r * 0.95, r); st.add(bez);
         st.position.copy(q.p); orientTo(st, q.n); g.add(st);
         if (i < n - 1) { const q2 = band.userData.at(th + 2.5 / (n - 1) / 2, 0.5, 0.01); add(g, pearl(0.0075), q2.p.x, q2.p.y, q2.p.z); }
       }
@@ -1019,17 +1110,18 @@ export const FANTASY_ITEMS = [
     build(a) {
       const g = G(this.id), s = fit3(a).sash;
       const tilt = s.tilt || 0;
-      const yA = s.y - tilt * Math.cos(0.62) - 0.03;
-      const A = ePoint(a, yA, -0.62, s.lift + 0.03).p, B = ePoint(a, yA, 0.62, s.lift + 0.03).p;
+      // 掛在下擺側邊：短短一段、輕輕垂著（不擋胸前水晶與臉）
+      const yA = s.y - tilt * Math.cos(1.1) - 0.05;
+      const A = ePoint(a, yA, 0.72, s.lift + 0.045).p, B = ePoint(a, yA - 0.015, 1.45, s.lift + 0.05).p;
       // 兩端小銀扣
-      for (const p of [A, B]) { const k = add(g, new THREE.Mesh(new THREE.TorusGeometry(0.008, 0.0025, 4, 10), metal('silver')), p.x, p.y, p.z); k.userData.noClash = true; }
+      for (const p of [A, B]) { const k = add(g, new THREE.Mesh(new THREE.TorusGeometry(0.008, 0.0025, 8, 24), metal('silver')), p.x, p.y, p.z); k.userData.noClash = true; }
       // 中央小水滴（跟著弧底）
       const drop = G('mid_drop');
       const dp = G('drop_pivot'); drop.add(dp);
       add(dp, teardrop(0.011, 'silver', '#9fe8f0'), 0, -0.01, 0);
       (g.userData.drape ||= []).push(new Dangle(dp, { len: 0.02, stiff: 26, damp: 3 }));
       const bubble = cached('bubble', () => new THREE.MeshStandardMaterial({ color: '#bff3f6', roughness: 0.05, metalness: 0.1, transparent: true, opacity: 0.55, emissive: '#8fe0ea', emissiveIntensity: 0.15 }));
-      beadChain(g, g, A, B, { sag: 0.035, links: 19, linkR: 0.0042, beads: 3, beadR: 0.017, beadMat: bubble, pendant: drop });
+      beadChain(g, g, A, B, { sag: 0.028, links: 15, linkR: 0.004, beads: 3, beadR: 0.015, beadMat: bubble, pendant: drop });
       return g;
     },
   },
@@ -1039,28 +1131,33 @@ export const FANTASY_ITEMS = [
     id: 'amber_scale_vest', name: '銅紋圓鱗護衣', cat: CAT.clothes, tags: ['守護', '鱗片'], zones: ['torso', 'skirt'], preview: true,
     build(a) {
       const g = G(this.id), f = fit3(a).garb;
-      const gap = 0.5;
-      const lift = (th, v) => 0.018 + f.swell * v * v;
-      // 底布：深銅棕（鱗片之間的縫看得到）
-      const base = cloth(a, { th0: gap, th1: TAU - gap, top: f.top, bot: f.bot, lift, nTh: 44, nV: 7, color: '#9a6a46', lining: '#7a5236' });
+      const gap = 0.52;
+      const lift = (th, v) => 0.016 + f.swell * v * v;
+      const CH = metal('#dcae86'), CREAM = soft('#fbefdf');
+      // 底布：奶油杏色（鱗片之間的縫看得到，但不再是暗棕）
+      const base = cloth(a, { th0: gap, th1: TAU - gap, top: f.top, bot: f.bot + 0.02, lift, nTh: 72, nV: 10, color: '#efc497', lining: '#f6dcc0' });
       g.add(base);
-      const COP = metal('copper');
-      g.add(edgePipe(base, sweep(gap, TAU - gap, 0, 46), 0.008, COP));
-      for (const th of [gap, TAU - gap]) g.add(edgePipe(base, down(th, 0, 1, 10), 0.008, COP));
-      // 大圓鱗：三排交錯，上排壓下排；每片有銅邊、刻紋弧線、琥珀鉚釘；下緣輕輕起伏
-      const rows = 3, per = [10, 11, 10], step = (f.top - f.bot) / (rows + 0.15);
+      // 前襟與領口：奶油色軟滾邊（粗圓、像布包邊）
+      g.add(edgePipe(base, sweep(gap, TAU - gap, 0, 72), 0.012, CREAM, 0.002));
+      for (const th of [gap, TAU - gap]) g.add(edgePipe(base, down(th, 0, 1, 14), 0.011, CREAM, 0.002));
+      g.add(edgePipe(base, sweep(gap, TAU - gap, 1, 72), 0.007, soft('#f3d2ad')));
+      // 寬圓的水滴／花瓣鱗：三排，每片中間微鼓、邊緣薄而圓，片與片之間留小縫；上排壓下排
+      const rows = 3, per = [9, 10, 9], step = (f.top - f.bot) / (rows + 0.3);
+      const COLS = ['#f7c58f', '#f8cfa3', '#f5bb86'];
       for (let r = 0; r < rows; r++) {
-        const n = per[r], span = TAU - 2 * gap - 0.1;
+        const n = per[r], span = TAU - 2 * gap - 0.16;
         for (let i = 0; i < n; i++) {
-          const c = gap + 0.05 + (span * (i + 0.5 + (r % 2 ? 0.0 : 0.0))) / n + (r % 2 ? span / n / 2 - span / n / 4 : 0);
-          const sc3 = patch(a, { c, w: (span / n) * 0.62, y0: f.top - r * step + 0.005, len: step * 1.42, shape: 'round', lift: 0.03 + (rows - r) * 0.011, cup: 0.014, color: (th, v) => (v > 0.8 ? '#d9965a' : r === 1 ? '#e6ac70' : '#edb97f'), lining: '#a8693d', nTh: 10, nV: 6 });
+          const c = gap + 0.08 + (span * (i + 0.5)) / n + (r % 2 ? 0 : 0);
+          const w2 = (span / n) * 0.47;
+          const sc3 = patch(a, { c, w: w2, y0: f.top - 0.02 - r * step, len: step * 1.32, shape: 'leaf', lift: 0.026 + (rows - r) * 0.012, cup: 0.008, puff: 0.012, color: (th, v) => (v > 0.85 ? '#fbdcb8' : COLS[(i + r) % 3]), lining: '#e6ae7e', nTh: 16, nV: 10, thick: 0.005 });
           g.add(sc3);
-          const hb2 = hemBreath(g, sc3, a, { amp: 0.0025, from: 0.2, limit: 0.008, phase0: r * 1.3 });
-          const w2 = (span / n) * 0.62;
-          g.add(hb2.ride(edgePipe(sc3, sweep(c - w2, c + w2, 1, 14), 0.0045, COP)));
-          g.add(hb2.ride(pipe(along(sc3, sweep(c - w2 * 0.55, c + w2 * 0.55, 0.62, 10), 0.003), 0.0022, metal('#b5703f'))));
-          const q = sc3.userData.at(c, 0.16, 0.006);
-          add(g, ball(0.0075, crystalM('#f0a640'), 1), q.p.x, q.p.y, q.p.z);
+          const hb2 = hemBreath(g, sc3, a, { amp: r === rows - 1 ? 0.0028 : 0.0016, lag: 0.3 + r * 0.15, from: 0.3, limit: 0.007, phase0: r * 1.3 + i * 0.4 });
+          // 細圓邊（柔和香檳銅）＋淺刻紋
+          const rim = []; for (let k = 0; k <= 24; k++) { const th = c - w2 + (2 * w2 * k) / 24; const pr = Math.max(0, 1 - Math.min(1, Math.abs(th - c) / w2) ** 2.4) ** 0.55; rim.push([th, Math.max(0.04, Math.min(1, pr / 1))]); }
+          g.add(hb2.ride(pipe(along(sc3, rim.map(([th, v]) => [th, 0.999]), -0.002), 0.0032, CH)));
+          g.add(hb2.ride(pipe(along(sc3, sweep(c - w2 * 0.45, c + w2 * 0.45, 0.55, 10), 0.0035), 0.0014, soft('#e9b88b'))));
+          const q = sc3.userData.at(c, 0.18, 0.009);
+          add(g, ball(0.0068, crystalM('#f5b25a'), 2), q.p.x, q.p.y, q.p.z);
         }
       }
       // 左右兩條短珍珠鏈（前襟兩側）
@@ -1079,13 +1176,13 @@ export const FANTASY_ITEMS = [
       pairHead(g, a, (sx, rx, rz, onPart) => {
         const o = G('horn_band');
         const h = Math.max(0.035, rx * 0.75);
-        o.add(ringBand(rx * 1.05, rz * 1.05, h, metal('copper'), metal('#e0a070')));
+        o.add(ringBand(rx * 1.05, rz * 1.05, h, metal('#dcae86'), metal('#e8c29c')));
         // 浮雕：中間一圈細紋
-        const mid = new THREE.Mesh(new THREE.TorusGeometry(1, 0.06, 4, 24), metal('#a8643a'));
+        const mid = new THREE.Mesh(new THREE.TorusGeometry(1, 0.06, 8, 24), soft('#f6d7b5'));
         mid.rotation.x = PI / 2; mid.scale.set(rx * 1.1, rz * 1.1, rx); o.add(mid);
         // 前方圓琥珀＋奶油色短緞帶＋珍珠
         const front = G('front'); front.position.set(0, 0, rz * 1.1 + 0.004);
-        front.add(setGem('#f0a640', Math.max(0.011, rx * 0.26), 'copper', 1));
+        front.add(setGem('#f0a640', Math.max(0.011, rx * 0.26), '#dcae86', 1));
         const bw = bowKnot(g, Math.max(0.022, rx * 0.5), '#f3e6cc', { center: '#f8f1e6', tailLen: 1.6 });
         bw.position.set(0, -h * 0.5 - 0.006, 0.004); front.add(bw);
         o.add(front);
@@ -1100,35 +1197,49 @@ export const FANTASY_ITEMS = [
     build(a) {
       const g = G(this.id);
       const t = fit3(a).tail;
-      const make = (r) => {
+      const make = (r, count = 3, k0 = 0) => {
         const o = G('tail_sleeve');
-        // 三節：每節一圈銅框＋一圈圓鱗；節與節之間奶油色帶子與鉚釘
-        for (let k = 0; k < 3; k++) {
-          const y = -k * r * 0.9, rr = r * (1 - k * 0.12);
+        // 三節圓潤的軟節：每節是中間鼓、兩端收圓的軟環，外面一圈圓花瓣鱗；節與節之間奶油色軟帶
+        for (let kk = 0; kk < count; kk++) {
+          const k = count === 1 ? k0 : kk, single = count === 1;
+          const y = single ? 0 : -k * r * 0.92, rr = single ? r : r * (1 - k * 0.1);
           const seg = G('seg'); seg.position.y = y;
-          seg.add(ringBand(rr * 1.08, rr * 1.08, r * 0.62, fabric('#d99a60'), metal('copper')));
+          seg.add(ringBand(rr * 1.06, rr * 1.06, r * 0.7, soft('#f7c9a0'), null));
           for (let i = 0; i < 7; i++) {
-            const ang = (i / 7) * TAU;
-            const sc2 = ball(1, fabric(i % 2 ? '#eab57c' : '#e3a86b'), 1);
-            sc2.scale.set(rr * 0.42, r * 0.32, rr * 0.12);
-            sc2.position.set(Math.sin(ang) * rr * 1.14, -r * 0.05, Math.cos(ang) * rr * 1.14);
-            sc2.rotation.y = ang; sc2.rotation.x = 0.2;
+            const ang = (i / 7) * TAU + k * 0.45;
+            const sc2 = ball(1, soft(['#f7c58f', '#f8cfa3', '#f5bb86'][(i + k) % 3]), 2);
+            sc2.scale.set(rr * 0.4, r * 0.34, rr * 0.13);
+            sc2.position.set(Math.sin(ang) * rr * 1.13, -r * 0.06, Math.cos(ang) * rr * 1.13);
+            sc2.rotation.y = ang; sc2.rotation.x = 0.22;
             seg.add(sc2);
           }
-          if (k < 2) {
-            const strap = new THREE.Mesh(new THREE.TorusGeometry(1, 0.09, 4, 20), fabric('#f3e6cc'));
-            strap.rotation.x = PI / 2; strap.scale.set(rr * 1.12, rr * 1.12, r); strap.position.y = -r * 0.45; seg.add(strap);
-            for (let i = 0; i < 4; i++) { const ang = (i / 4) * TAU + PI / 4; add(seg, ball(r * 0.06, metal('copper'), 1), Math.sin(ang) * rr * 1.2, -r * 0.45, Math.cos(ang) * rr * 1.2); }
+          if (single || k < 2) {
+            const strap = new THREE.Mesh(new THREE.TorusGeometry(1, 0.1, 8, 28), soft('#fbefdf'));
+            strap.rotation.x = PI / 2; strap.scale.set(rr * 1.1, rr * 1.1, r); strap.position.y = -r * 0.46; seg.add(strap);
+            for (let i = 0; i < 4; i++) { const ang = (i / 4) * TAU + PI / 4; add(seg, ball(r * 0.055, crystalM('#f5b25a'), 2), Math.sin(ang) * rr * 1.18, -r * 0.46, Math.cos(ang) * rr * 1.18); }
           }
           o.add(seg);
         }
         return o;
       };
+      // 小龍：三節各自套在尾巴的三個關節上，所以會順著尾巴的弧度彎
+      const tl = a.parts?.tail;
+      if (a.pet === 'dragon' && tl?.getObjectByName?.('tail_3')) {
+        const segs = [tl, tl.getObjectByName('tail_1'), tl.getObjectByName('tail_2')];
+        segs.forEach((sg, k) => {
+          const rr = 0.085 - k * 0.013;
+          const one = make(rr * 1.02, 1, k);
+          one.rotation.x = -PI / 2; one.position.z = -0.06;
+          const host = G('tail_host'); host.add(one);
+          (g.userData.extra ||= []).push([sg, host]);
+        });
+        return g;
+      }
       const o = make(t?.r ?? 0.08);
       if (has(a, t) || (t && a.mounts?.[t.mount])) { if (onTail(g, a, o)) return g; }
       // 沒有尾巴：做成側邊垂掛的鱗片吊飾
       const sg = sideGroup(a, -1, 0.03, -0.02);
-      hang(g, sg, V(0, 0, 0.03), (pv) => { o.scale.setScalar(0.5); o.position.y = -0.03; pv.add(o); add(pv, new THREE.Mesh(new THREE.TorusGeometry(0.01, 0.003, 4, 10), metal('copper')), 0, -0.006, 0); }, { len: 0.06, stiff: 22, damp: 3 });
+      hang(g, sg, V(0, 0, 0.03), (pv) => { o.scale.setScalar(0.5); o.position.y = -0.03; pv.add(o); add(pv, new THREE.Mesh(new THREE.TorusGeometry(0.01, 0.003, 8, 24), metal('#dcae86')), 0, -0.006, 0); }, { len: 0.06, stiff: 22, damp: 3 });
       g.add(sg);
       return g;
     },
@@ -1143,10 +1254,10 @@ export const FANTASY_ITEMS = [
         const pt = leafShape(0.032, 0.026, fabric('#f6eedf'), 0.3);
         pt.rotation.z = ang; pt.position.z = -0.002;
         o.add(pt);
-        o.add(new THREE.Mesh(new THREE.TorusGeometry(0.031, 0.0015, 3, 4, 0.01), metal('copper')));
+        o.add(new THREE.Mesh(new THREE.TorusGeometry(0.031, 0.0015, 8, 24, 0.01), metal('#dcae86')));
       }
-      add(o, new THREE.Mesh(new THREE.TorusGeometry(0.018, 0.0035, 5, 18), metal('copper')), 0, 0, 0.006);
-      const amber = teardrop(0.013, 'copper', '#f0a640'); amber.rotation.z = PI; amber.position.set(0, -0.014, 0.012); amber.scale.z = 0.7; o.add(amber);
+      add(o, new THREE.Mesh(new THREE.TorusGeometry(0.018, 0.0035, 8, 18), metal('#dcae86')), 0, 0, 0.006);
+      const amber = teardrop(0.013, '#dcae86', '#f0a640'); amber.rotation.z = PI; amber.position.set(0, -0.014, 0.012); amber.scale.z = 0.7; o.add(amber);
       // 兩條奶油色短緞帶
       for (const sx of [-1, 1]) {
         const r = streamer(g, { len: 0.07, w: 0.018, color: '#f3e6cc', twist: 0.5 * sx, droop: 0.4, curl: 0.006, seg: 12, amp: 0.008, phase: sx });
@@ -1171,14 +1282,15 @@ export const FANTASY_ITEMS = [
         // 從傘頂披下，前面圓拱開口露出臉；下擺蓋過傘緣、呈波浪
         const bot = (th) => {
           const w = wrapTh(th);
-          const d = Math.max(0, 1 - Math.abs(w) / h.open);
-          const sArch = Math.max(0, Math.cos((Math.abs(w) / h.open) * PI / 2)) ** 0.45 * (d > 0 ? 1 : 0);
-          return h.hem + 0.025 * Math.sin(th * 9) + (h.arch - h.hem) * sArch;
+          // 圓潤拱形：拱頂圓、與下擺接合處平順（沒有尖角）；下擺是少數幾個寬而緩的大波浪
+          const r = Math.min(1, Math.abs(w) / (h.open * 1.3));
+          const sArch = Math.min(1, 1.12 * (1 - r * r) ** 1.15);
+          return h.hem + 0.02 * Math.sin(th * 5 + 0.6) * (1 - sArch) + (h.arch - h.hem) * sArch;
         };
-        veil = cloth(a, { top: h.top, bot, nV: 12, nTh: 72, lift: (th, v, y) => 0.03 + h.hemLift * Math.max(0, (0.2 - y) / 0.4) ** 1.6, color: grad, material: gauzeM(), thick: 0 });
+        veil = cloth(a, { top: h.top, bot, nV: 16, nTh: 128, lift: (th, v, y) => 0.03 + h.hemLift * Math.max(0, (0.2 - y) / 0.4) ** 1.6, color: grad, material: gauzeM(), thick: 0 });
       } else {
         th0 = 1.25; th1 = TAU - 1.25;
-        veil = cloth(a, { th0, th1, top: Math.min(a.fit.crown.y - 0.04, 0.38 * a.R.y), bot: (th) => f.bot - 0.03 + 0.018 * Math.sin(th * 9), nV: 10, nTh: 48, lift: (th, v) => 0.04 + 0.05 * v * v, flare: 0.05, color: grad, material: gauzeM(), thick: 0 });
+        veil = cloth(a, { th0, th1, top: Math.min(a.fit.crown.y - 0.04, 0.38 * a.R.y), bot: (th) => f.bot - 0.03 + 0.016 * Math.sin(th * 5), nV: 12, nTh: 72, lift: (th, v) => 0.04 + 0.05 * v * v, flare: 0.05, color: grad, material: gauzeM(), thick: 0 });
       }
       const mesh = veil.userData.outer;
       mesh.renderOrder = 3;
@@ -1186,9 +1298,9 @@ export const FANTASY_ITEMS = [
       // 頂部固定、越往下越飄：波沿著傘緣傳遞，跟著上下浮動延遲
       const vtop = h ? h.top : Math.min(a.fit.crown.y - 0.04, 0.38 * a.R.y);
       const wfn = (p) => Math.min(1, Math.max(0, (vtop - (p.y - a.C.y)) / (vtop - (h ? h.hem : f.bot) + 0.02))) ** 1.6;
-      const fl = new Flutter(mesh, { weight: wfn, phase: (p) => Math.atan2(p.x - a.C.x, p.z - a.C.z), dir: (p) => V(p.x - a.C.x, 0.25, p.z - a.C.z).normalize(), amp: 0.014, lag: 0.7, speed: 1.6, wave: 3, limit: 0.04 });
+      const fl = new Flutter(mesh, { weight: wfn, phase: (p) => Math.atan2(p.x - a.C.x, p.z - a.C.z), dir: (p) => V(p.x - a.C.x, 0.25, p.z - a.C.z).normalize(), amp: 0.013, lag: 0.8, speed: 1.2, wave: 2, limit: 0.035 });
       (g.userData.drape ||= []).push(fl);
-      const ride = (m) => { (g.userData.drape ||= []).push(new Flutter(m, { weight: wfn, phase: (p) => Math.atan2(p.x - a.C.x, p.z - a.C.z), dir: (p) => V(p.x - a.C.x, 0.25, p.z - a.C.z).normalize(), amp: 0.014, lag: 0.7, speed: 1.6, wave: 3, limit: 0.04 })); return m; };
+      const ride = (m) => { (g.userData.drape ||= []).push(new Flutter(m, { weight: wfn, phase: (p) => Math.atan2(p.x - a.C.x, p.z - a.C.z), dir: (p) => V(p.x - a.C.x, 0.25, p.z - a.C.z).normalize(), amp: 0.013, lag: 0.8, speed: 1.2, wave: 2, limit: 0.035 })); return m; };
       // 虹彩細邊（下擺）＋珍珠＋透明水滴；銀色葉紋點綴
       const irid = cached('irid', () => new THREE.MeshStandardMaterial({ color: '#e9f4ff', roughness: 0.15, metalness: 0.55, emissive: '#c9b8ff', emissiveIntensity: 0.25 }));
       const hemS = sweep(th0, th1, 1, 96);
@@ -1221,7 +1333,7 @@ export const FANTASY_ITEMS = [
     id: 'aurora_side_knot', name: '晶心極光側結', cat: CAT.head, tags: ['極光', '薄紗'], zones: ['head_r'], preview: true,
     build(a) {
       const g = G(this.id);
-      const lil = cached('lilacGlass', () => new THREE.MeshStandardMaterial({ color: '#d8c4f6', roughness: 0.2, metalness: 0.05, transparent: true, opacity: 0.66, side: THREE.DoubleSide, depthWrite: false, emissive: '#b49be8', emissiveIntensity: 0.12 }));
+      const lil = cached('lilacGlass', () => new THREE.MeshStandardMaterial({ color: '#d8c4f6', roughness: 0.42, metalness: 0.08, transparent: true, opacity: 0.8, side: THREE.DoubleSide, depthWrite: false, emissive: '#b49be8', emissiveIntensity: 0.12 }));
       const o = G('side_knot');
       const bw = bowKnot(g, 0.06, '#d8c4f6', { material: lil, pearlEdge: true, tailLen: 1.9 });
       bw.traverse((m) => { if (m.isMesh && m.material === lil) m.renderOrder = 3; });
@@ -1295,23 +1407,23 @@ export const FANTASY_ITEMS = [
       const g = G(this.id), f = fit3(a).garb;
       const MOSS = '#7d9a52', MOSS_D = '#6a8745', TERRA = '#c7754f', GOLD = metal('gold');
       const gap = 0.42;
-      const base = cloth(a, { th0: gap, th1: TAU - gap, top: f.top, bot: f.bot, lift: (th, v) => 0.018 + f.swell * v * v, nTh: 44, nV: 7, color: MOSS_D, lining: TERRA });
+      const base = cloth(a, { th0: gap, th1: TAU - gap, top: f.top, bot: f.bot, lift: (th, v) => 0.018 + f.swell * v * v, nTh: 80, nV: 10, color: MOSS_D, lining: TERRA });
       g.add(base);
       g.add(edgePipe(base, sweep(gap, TAU - gap, 0, 46), 0.0065, fabric(TERRA)));
       // 層層葉片：葉尖朝下、外層苔綠、裡層赤陶；香檳金葉脈；葉尖琥珀露珠；葉尖輕輕擺動
-      const rows = 3, step = (f.top - f.bot) / (rows + 0.3), per = [9, 10, 11];
+      const rows = 3, step = (f.top - f.bot) / (rows + 0.3), per = [7, 8, 8];
       for (let r = 0; r < rows; r++) {
-        const n = per[r], span = TAU - 2 * gap - 0.06, w = (span / n) * 0.66;
+        const n = per[r], span = TAU - 2 * gap - 0.06, w = (span / n) * 0.6;
         for (let i = 0; i < n; i++) {
           const c = gap + 0.03 + (span * (i + 0.5)) / n + (r % 2 ? span / n / 2 : 0) * (i < n - 1 ? 1 : 0);
-          const lf = patch(a, { c, w, y0: f.top - r * step + 0.004, len: step * 1.55, shape: 'leaf', lift: 0.028 + (rows - r) * 0.01, cup: 0.022, color: (th, v) => ((i + r) % 2 ? (v > 0.7 ? '#8fae60' : MOSS) : v > 0.7 ? '#97b566' : '#86a45a'), lining: TERRA, nTh: 9, nV: 6 });
+          const lf = patch(a, { c, w, y0: f.top - r * step + 0.004, len: step * 1.45, shape: 'leaf', lift: 0.026 + (rows - r) * 0.012, cup: 0.016, puff: 0.01, color: (th, v) => ((i + r) % 2 ? (v > 0.7 ? '#8fae60' : MOSS) : v > 0.7 ? '#97b566' : '#86a45a'), lining: TERRA, nTh: 16, nV: 10 });
           g.add(lf);
-          const hb2 = hemBreath(g, lf, a, { amp: 0.004, from: 0.15, limit: 0.01, phase0: i * 0.7 + r });
+          const hb2 = hemBreath(g, lf, a, { amp: 0.0035, lag: 0.35 + r * 0.15, from: 0.15, limit: 0.009, phase0: i * 0.7 + r });
           g.add(hb2.ride(pipe(along(lf, down(c, 0.02, 0.9, 8), 0.004), 0.0022, GOLD)));
           for (const k of [-1, 1]) g.add(hb2.ride(pipe(along(lf, [[c, 0.35], [c + k * w * 0.45, 0.6]], 0.004), 0.0013, GOLD, false, 4)));
-          g.add(hb2.ride(edgePipe(lf, sweep(c - w, c + w, 1, 12), 0.0026, fabric('#a9c47a'))));
+          g.add(hb2.ride(edgePipe(lf, sweep(c - w, c + w, 1, 24), 0.0028, soft('#a9c47a'))));
           const q = lf.userData.at(c, 1, 0.008);
-          g.add(hb2.pin(add(G('dew'), ball(0.0075, crystalM('#f2a640'), 1), q.p.x, q.p.y, q.p.z)));
+          g.add(hb2.pin(add(G('dew'), ball(0.0072, crystalM('#f2a640'), 2), q.p.x, q.p.y, q.p.z)));
         }
       }
       // 前襟：赤陶內裡翻出的細邊＋香檳金細線
@@ -1361,15 +1473,15 @@ export const FANTASY_ITEMS = [
         const o = G('bootie');
         // 種殼：上寬下圓的殼，表面有縱向稜線
         const pts = [];
-        for (let i = 0; i <= 10; i++) { const t = i / 10; pts.push(new THREE.Vector2(r * (0.3 + 0.9 * Math.sin(t * PI * 0.62)) * (1 + 0.04 * Math.sin(t * 12)), -r * 1.2 + t * r * 1.5)); }
-        const geo = new THREE.LatheGeometry(pts, 14);
+        for (let i = 0; i <= 16; i++) { const t = i / 16; pts.push(new THREE.Vector2(Math.max(0.0005, r * 1.15 * Math.sin(Math.min(1, t * 1.15) * PI * 0.5) ** 0.7), -r * 1.15 + t * r * 1.45)); }
+        const geo = new THREE.LatheGeometry(pts, 28);
         const P = geo.attributes.position;
-        for (let i = 0; i < P.count; i++) { const x = P.getX(i), z = P.getZ(i); const ang = Math.atan2(x, z); const k = 1 + 0.06 * Math.abs(Math.sin(ang * 4)); P.setX(i, x * k); P.setZ(i, z * k); }
+        for (let i = 0; i < P.count; i++) { const x = P.getX(i), z = P.getZ(i); const ang = Math.atan2(x, z); const k = 1 + 0.035 * (0.5 + 0.5 * Math.cos(ang * 6)); P.setX(i, x * k); P.setZ(i, z * k); }
         geo.computeVertexNormals();
-        o.add(new THREE.Mesh(geo, cached('husk', () => new THREE.MeshStandardMaterial({ color: '#c9a77a', roughness: 0.8, side: THREE.DoubleSide, flatShading: true }))));
+        o.add(new THREE.Mesh(geo, cached('husk2', () => new THREE.MeshStandardMaterial({ color: '#d2b286', roughness: 0.78, side: THREE.DoubleSide }))));
         // 上緣燕麥色翻邊＋奶油縫線
-        const cuff = new THREE.Mesh(new THREE.TorusGeometry(r * 1.12, r * 0.18, 6, 18), fabric('#e6d3a6')); cuff.rotation.x = PI / 2; cuff.position.y = r * 0.3; o.add(cuff);
-        for (let i = 0; i < 14; i++) { const ang = (i / 14) * TAU; const st = new THREE.Mesh(new THREE.BoxGeometry(r * 0.22, r * 0.04, r * 0.04), fabric('#fbf3df')); st.position.set(Math.sin(ang) * r * 1.0, -r * 0.2, Math.cos(ang) * r * 1.0); st.rotation.y = ang + PI / 2; o.add(st); }
+        const cuff = new THREE.Mesh(new THREE.TorusGeometry(r * 1.12, r * 0.18, 8, 18), fabric('#e6d3a6')); cuff.rotation.x = PI / 2; cuff.position.y = r * 0.3; o.add(cuff);
+        for (let i = 0; i < 14; i++) { const ang = (i / 14) * TAU; const st = new THREE.Mesh(new THREE.CapsuleGeometry(r * 0.025, r * 0.17, 2, 6), fabric('#fbf3df')); st.position.set(Math.sin(ang) * r * 1.0, -r * 0.2, Math.cos(ang) * r * 1.0); st.rotation.y = ang + PI / 2; st.rotation.z = PI / 2; o.add(st); }
         // 種子鈕扣
         const seed = ball(1, fabric('#8a5a36'), 1); seed.scale.set(r * 0.16, r * 0.24, r * 0.1); seed.position.set(0, 0, r * 1.12); o.add(seed);
         return o;
@@ -1408,19 +1520,19 @@ export const FANTASY_ITEMS = [
     build(a) {
       const g = G(this.id), f = fit3(a).garb;
       const APR = '#ffd2b0', IVO = '#fffaf2', SAGE = '#b3c79c', GOLD = metal('gold');
-      const base = cloth(a, { top: f.top - 0.05, bot: f.bot, lift: (th, v) => 0.016 + f.swell * v * v, nTh: 48, nV: 7, color: (th, v) => (v > 0.7 ? SAGE : '#f3d9c3'), lining: '#e7c7ad' });
+      const base = cloth(a, { top: f.top - 0.05, bot: f.bot, lift: (th, v) => 0.016 + f.swell * v * v, nTh: 80, nV: 10, color: (th, v) => (v > 0.7 ? SAGE : '#f3d9c3'), lining: '#e7c7ad' });
       g.add(base);
       // 杯狀花瓣：兩層，瓣尖朝上微微外翻，杏桃與象牙交錯；金色瓣緣、花脈、瓣尖露珠與珍珠
-      for (const [layer, n, off, lenK, lift0] of [[0, 9, 0, 1.0, 0.03], [1, 9, PI / 9, 0.78, 0.046]]) {
-        const w = (TAU / n) * 0.62;
+      for (const [layer, n, off, lenK, lift0] of [[0, 7, 0, 1.0, 0.03], [1, 7, PI / 7, 0.8, 0.048]]) {
+        const w = (TAU / n) * 0.58;
         for (let i = 0; i < n; i++) {
           const c = (i / n) * TAU + off;
           const front = Math.cos(c) > 0.9 && layer === 0;
           const len = (f.top - f.bot + 0.03) * lenK * (front ? 0.82 : 1);
-          const pt = patch(a, { c, w, y0: f.bot + 0.01, len, dir: 1, shape: 'leaf', lift: lift0, cup: 0.045, glow: '#5a3a2c', color: (th, v) => (layer ? (v < 0.3 ? '#fbf4ea' : IVO) : v < 0.3 ? '#f8cfae' : APR), lining: layer ? '#efdcc8' : '#eab08c', nTh: 10, nV: 6 });
+          const pt = patch(a, { c, w, y0: f.bot + 0.01, len, dir: 1, shape: 'round', lift: lift0, cup: 0.05, puff: 0.01, glow: '#5a3a2c', color: (th, v) => (layer ? (v < 0.3 ? '#fbf4ea' : IVO) : v < 0.3 ? '#f8cfae' : APR), lining: layer ? '#efdcc8' : '#eab08c', nTh: 18, nV: 10 });
           g.add(pt);
-          const hb2 = hemBreath(g, pt, a, { amp: 0.003, from: 0.2, limit: 0.008, up: true, phase0: c * 2 });
-          g.add(hb2.ride(edgePipe(pt, sweep(c - w, c + w, 0, 14), 0.0026, GOLD)));
+          const hb2 = hemBreath(g, pt, a, { amp: 0.003, lag: 0.4 + layer * 0.2, from: 0.2, limit: 0.008, up: true, phase0: c * 2 });
+          g.add(hb2.ride(edgePipe(pt, sweep(c - w, c + w, 0, 28), 0.0026, GOLD)));
           g.add(hb2.ride(pipe(along(pt, down(c, 0.1, 0.95, 8), 0.004), 0.0014, metal('#e8c98f'))));
           const q = pt.userData.at(c, 0.03, 0.008);
           g.add(hb2.pin(add(G('tip'), layer ? pearl(0.0075) : ball(0.0075, glassM(), 2), q.p.x, q.p.y, q.p.z)));
@@ -1492,7 +1604,7 @@ export const FANTASY_ITEMS = [
       for (const [ang, s] of [[-1.9, 1], [1.9, 0.9]]) { const l = leafShape(0.04 * s, 0.024 * s, leafM('#8fae78'), 0.2); l.rotation.z = ang; l.position.z = -0.004; o.add(l); osc(g, l, { axis: 'x', amp: 0.07, speed: 1.5, phase: ang }); }
       for (let i = 0; i < 3; i++) { const p = leafShape(0.036, 0.034, fabric(i === 0 ? '#f5c09c' : '#f8efe2'), 0.35); p.rotation.z = (i / 3) * TAU; o.add(p); }
       add(o, ball(0.011, crystalM('#7fd6a4'), 2), 0, 0, 0.014);
-      add(o, new THREE.Mesh(new THREE.TorusGeometry(0.012, 0.0022, 4, 16), metal('gold')), 0, 0, 0.012);
+      add(o, new THREE.Mesh(new THREE.TorusGeometry(0.012, 0.0022, 8, 16), metal('gold')), 0, 0, 0.012);
       o.scale.setScalar(sc(a) * 1.35);
       const c = chestSpot(a, 1, 0.03); c.add(o); g.add(c);
       return g;
@@ -1508,37 +1620,44 @@ export const FANTASY_ITEMS = [
       const h = F.tunic && a.parts ? F.tunic : null;
       let c, edges, th0 = 0, th1 = TAU;
       if (h) {
-        const bot = (th) => { const w = Math.abs(wrapTh(th)); const k = Math.max(0, Math.cos(Math.min(1, w / h.open) * PI / 2)) ** 0.5 * (w < h.open ? 1 : 0); return h.hem + (h.arch - h.hem) * k; };
-        c = cloth(a, { top: h.top, bot, nV: 12, nTh: 64, lift: (th, v) => 0.022 + h.hemLift * v, color: (th, v) => (v > 0.85 ? NAVY_D : NAVY), lining: '#5a62a6' });
-        edges = [sweep(-PI, PI, 1, 80)];
+        // 包覆式背罩衣：沿著魟魚身體的背面、兩側肩背與後半部一圈貼合；
+        // 正面（臉）留一個圓潤的 U 形開口，完整露出眼睛、腮紅與額頭水晶；下緣往尾根收，尾巴自由
+        const O = h.open, TOP = h.top, LOW = h.low;
+        const top = (th) => { const w = Math.abs(wrapTh(th)); if (w >= O) return TOP; const r = w / O; return LOW + (TOP - LOW) * (1 - Math.sqrt(Math.max(0, 1 - r * r))) ** 0.9; };
+        const bot = (th) => { const w = Math.abs(wrapTh(th)); const back = (1 - Math.cos(w)) / 2; return h.hem - 0.025 * back - 0.008 * Math.cos(w * 4) * back; };
+        const lift = (th, v) => { const w = Math.abs(wrapTh(th)); const edge = w < O ? Math.exp(-v * 9) * 0.006 : 0; return 0.016 + edge + h.hemLift * v * v - 0.006 * v ** 4; };
+        c = cloth(a, { top, bot, nV: 16, nTh: 128, lift, color: (th, v) => (v > 0.88 ? NAVY_D : NAVY), lining: '#6870b4' });
+        edges = [sweep(-PI, PI, 0, 160), sweep(-PI, PI, 1, 128)];
       } else {
         th0 = 1.3; th1 = TAU - 1.3;
         c = cloth(a, { th0, th1, top: Math.min(0.32 * a.R.y, a.fit.crown.y - 0.05), bot: f.bot + 0.04, nV: 9, nTh: 40, lift: (th, v) => 0.026 + f.swell * v * v, flare: 0.02, color: (th, v) => (v > 0.85 ? NAVY_D : NAVY), lining: '#5a62a6' });
         edges = [sweep(th0, th1, 1, 40), down(th0, 0, 1, 12), down(th1, 0, 1, 12), sweep(th0, th1, 0, 40)];
       }
       g.add(c);
-      const hb = hemBreath(g, c, a, { amp: 0.0025, from: 0.6 });
-      for (const e of edges) g.add(hb.ride(edgePipe(c, e, 0.008, RICE)));
-      // 米白接縫（中線與兩側）＋銀藍洋流刺繡
-      const seams = h ? [0.95 * PI, PI, -0.95 * PI].map((x, i) => [PI + (i - 1) * 0.9, 0]) : [[PI, 0]];
-      for (const [th] of seams) g.add(hb.ride(pipe(along(c, down(th, 0.02, 0.96, 12), 0.003), 0.0045, RICE)));
+      const hb = hemBreath(g, c, a, { amp: 0.0025, lag: 0.45, from: 0.55, limit: 0.008 });
+      edges.forEach((e, i) => g.add(i === 0 ? edgePipe(c, e, 0.0095, RICE) : hb.ride(edgePipe(c, e, 0.0085, RICE))));
+      // 米白接縫（背中線與兩條斜線）＋銀藍洋流刺繡
+      const seams = h ? [PI, PI - 0.95, PI + 0.95] : [PI];
+      for (const th of seams) g.add(hb.ride(pipe(along(c, down(th, 0.04, 0.95, 14), 0.003), 0.0038, RICE)));
       for (const sx of [-1, 1]) for (const k of [0, 1]) {
         const pts = [];
-        for (let i = 0; i <= 30; i++) { const u = i / 30; pts.push([PI + sx * (0.2 + u * (h ? 1.3 : 0.75)), 0.25 + k * 0.28 + 0.08 * Math.sin(u * TAU * 1.2 + k)]); }
-        g.add(hb.ride(pipe(along(c, pts, 0.004), 0.0028, SB)));
-        // 漩渦尾端
+        for (let i = 0; i <= 30; i++) { const u = i / 30; pts.push([PI + sx * (0.12 + u * (h ? 0.75 : 0.75)), 0.22 + k * 0.3 + 0.07 * Math.sin(u * TAU * 1.1 + k)]); }
+        g.add(hb.ride(pipe(along(c, pts, 0.004), 0.0026, SB)));
         const end = pts[pts.length - 1], qq = c.userData.at(end[0], end[1], 0.005);
-        const sw = new THREE.Mesh(new THREE.TorusGeometry(0.012, 0.0025, 4, 14, PI * 1.6), SB); sw.position.copy(qq.p); orientTo(sw, qq.n); g.add(sw);
+        const sw = new THREE.Mesh(new THREE.TorusGeometry(0.011, 0.0026, 8, 16, PI * 1.6), SB); sw.position.copy(qq.p); orientTo(sw, qq.n); g.add(hb.pin(sw));
       }
-      // 開口邊珍珠＋水藍鉚釘
+      // 開口邊一圈珍珠（只在臉的 U 形開口）＋水藍圓扣
       if (h) {
-        const arch = []; for (let i = 0; i <= 40; i++) arch.push([-h.open * 0.97 + (2 * h.open * 0.97 * i) / 40, 1]);
-        g.add(pearlRow(along(c, arch, 0.012), 0.008, 0.021));
+        const arch = []; for (let i = 0; i <= 44; i++) arch.push([-h.open * 0.96 + (2 * h.open * 0.96 * i) / 44, 0.03]);
+        g.add(pearlRow(along(c, arch, 0.014), 0.0072, 0.019));
       } else g.add(pearlRow(along(c, sweep(th0, th1, 0, 30), 0.01), 0.0075, 0.022));
-      for (const [th, v] of [[PI - 0.5, 0.12], [PI + 0.5, 0.12], [PI - 1.2, 0.5], [PI + 1.2, 0.5], [PI, 0.62]]) {
-        const q = c.userData.at(th, v, 0.008);
-        const r = new THREE.Mesh(new THREE.SphereGeometry(0.008, 8, 5, 0, TAU, 0, PI / 2), crystalM('#6fe0d8'));
-        r.position.copy(q.p); orientTo(r, q.n); r.rotateX(PI / 2); g.add(r);
+      const clasps = h ? [[0.36, 0.55], [-0.36, 0.55], [PI - 0.5, 0.1], [PI + 0.5, 0.1], [PI, 0.7]] : [[PI - 0.5, 0.12], [PI + 0.5, 0.12], [PI, 0.62]];
+      for (const [th, v] of clasps) {
+        const q = c.userData.at(th, v, 0.006);
+        const r = G('clasp');
+        const gm = new THREE.Mesh(new THREE.SphereGeometry(0.0085, 14, 8, 0, TAU, 0, PI / 2), crystalM('#6fe0d8')); gm.rotation.x = PI / 2; gm.scale.set(1, 1.3, 0.8); r.add(gm);
+        const rim = new THREE.Mesh(new THREE.TorusGeometry(0.0095, 0.0022, 8, 18), SB); rim.scale.set(1, 1.3, 1); r.add(rim);
+        r.position.copy(q.p); orientTo(r, q.n); g.add(v > 0.5 ? hb.pin(r) : r);
       }
       return g;
     },
@@ -1552,8 +1671,8 @@ export const FANTASY_ITEMS = [
         const body = G('body');
         body.add(ringBand(s.rx, s.rz, s.len, fabric('#9fc9c4'), null));
         // 奶油色斜紋（兩條）
-        for (const y of [-s.len * 0.22, s.len * 0.22]) { const st = new THREE.Mesh(new THREE.TorusGeometry(1, 0.1, 4, 24), fabric('#f1e6d2')); st.rotation.x = PI / 2; st.scale.set(s.rx * 1.03, s.rz * 1.03, s.len * 0.6); st.position.y = y; body.add(st); }
-        for (const y of [-s.len / 2, s.len / 2]) { const r = new THREE.Mesh(new THREE.TorusGeometry(1, 0.07, 4, 24), metal('silver')); r.rotation.x = PI / 2; r.scale.set(s.rx * 1.05, s.rz * 1.1, s.len * 0.5); r.position.y = y; body.add(r); }
+        for (const y of [-s.len * 0.22, s.len * 0.22]) { const st = new THREE.Mesh(new THREE.TorusGeometry(1, 0.1, 8, 24), fabric('#f1e6d2')); st.rotation.x = PI / 2; st.scale.set(s.rx * 1.03, s.rz * 1.03, s.len * 0.6); st.position.y = y; body.add(st); }
+        for (const y of [-s.len / 2, s.len / 2]) { const r = new THREE.Mesh(new THREE.TorusGeometry(1, 0.07, 8, 24), metal('silver')); r.rotation.x = PI / 2; r.scale.set(s.rx * 1.05, s.rz * 1.1, s.len * 0.5); r.position.y = y; body.add(r); }
         // 橢圓水藍晶扣（上面）
         const cl = setGem('#7fe0e6', 0.016, 'silver', 1.4); cl.position.set(0, 0, s.rz * 1.12 + 0.004); body.add(cl);
         if (s.axis === 'x') body.rotation.z = PI / 2;
@@ -1561,6 +1680,48 @@ export const FANTASY_ITEMS = [
         return o;
       };
       const sl = fit3(a).sleeves;
+      // 魟魚：依鰭根實際截面做的軟袖（截面取自鰭的幾何，往外留一點空隙、角落磨圓）
+      const finMesh = a.parts?.fin_R?.children?.find((m) => m.isMesh);
+      if (a.pet === 'ray' && finMesh && has(a, sl?.[0])) {
+        const geo = finMesh.geometry, P0 = geo.attributes.position;
+        const section = (X, N = 40, off = 0.013) => {
+          const pts = [];
+          for (let t = 0; t < P0.count; t += 3) for (const [i, j] of [[0, 1], [1, 2], [2, 0]]) {
+            const A = V().fromBufferAttribute(P0, t + i), B = V().fromBufferAttribute(P0, t + j);
+            if ((A.x - X) * (B.x - X) > 0 || Math.abs(A.x - B.x) < 1e-6) continue;
+            const k = (X - A.x) / (B.x - A.x); pts.push([A.y + (B.y - A.y) * k, A.z + (B.z - A.z) * k]);
+          }
+          const cy = pts.reduce((s, p) => s + p[0], 0) / pts.length, cz = pts.reduce((s, p) => s + p[1], 0) / pts.length;
+          // 每個方向取最遠支撐距離（凸包），再往外 off、做幾次環狀平均把角磨圓
+          let r = Array.from({ length: N }, (_, i) => { const al = (i / N) * TAU, dy = Math.cos(al), dz = Math.sin(al); let m = 0; for (const [y, z] of pts) m = Math.max(m, ((y - cy) * dy + (z - cz) * dz)); return m; });
+          for (let it = 0; it < 4; it++) r = r.map((v, i) => (r[(i + N - 1) % N] + 2 * v + r[(i + 1) % N]) / 4);
+          return { cy, cz, r: r.map((v) => v + off), N };
+        };
+        const X0 = 0.115, X1 = 0.235, S0 = section(X0), S1 = section(X1);
+        const P = (u, v, out = 0) => {
+          const N = S0.N, f = u * N, i = Math.floor(f) % N, k = f - Math.floor(f), j = (i + 1) % N;
+          const rr = (S) => S.r[i] * (1 - k) + S.r[j] * k;
+          const al = u * TAU, puff = 0.006 * Math.sin(PI * v) + 0.004 * (Math.exp(-((v / 0.08) ** 2)) + Math.exp(-(((v - 1) / 0.08) ** 2)));
+          const R = rr(S0) * (1 - v) + rr(S1) * v + puff + out;
+          const cy = S0.cy * (1 - v) + S1.cy * v, cz = S0.cz * (1 - v) + S1.cz * v;
+          return { p: V(X0 + (X1 - X0) * v, cy + Math.cos(al) * R, cz + Math.sin(al) * R), n: V(0, Math.cos(al), Math.sin(al)) };
+        };
+        for (const [i, sx] of [[0, -1], [1, 1]]) {
+          const o = G('fin_sleeve_soft');
+          const sh = sheet(P, { nU: 64, nV: 14, color: (u, v) => (v < 0.06 || v > 0.94 ? '#b4d8d2' : '#9fc9c4'), lining: '#7fa9a4', thick: 0.006 });
+          o.add(sh);
+          const ring = (v, out, r, m) => o.add(pipe(onSheet(sh, Array.from({ length: 64 }, (_, k) => [k / 64, v]), out), r, m, true, 192));
+          ring(0.015, 0.001, 0.0055, soft('#c9d3e2'));
+          ring(0.985, 0.001, 0.0055, soft('#c9d3e2'));
+          for (const v of [0.34, 0.66]) ring(v, 0.002, 0.0042, fabric('#f1e6d2'));
+          // 橢圓水藍晶扣：在朝外（背面 +z）的一側
+          const q = sh.userData.at(0.25, 0.5, 0.006);
+          const cl = setGem('#7fe0e6', 0.013, 'silver', 1.4); cl.position.copy(q.p); orientTo(cl, q.n, V(1, 0, 0)); o.add(cl);
+          o.scale.x = sx;
+          frameOn(g, a, { part: sl[i].part, pos: [0, 0, 0] }, o);
+        }
+        return g;
+      }
       if (has(a, sl?.[0])) { pairOn(g, a, sl, (sx, s) => make(s)); return g; }
       // 沒有翅鰭：戴在身體兩側的臂帶
       for (const sx of [-1, 1]) { const sg = sideGroup(a, sx, 0.005, 0.02); const o = make({ rx: 0.045, rz: 0.03, len: 0.06 }); o.rotation.x = PI / 2; o.scale.set(1, 1, 0.5); sg.add(o); g.add(sg); }
@@ -1576,9 +1737,9 @@ export const FANTASY_ITEMS = [
       const o = G('tail_tassel');
       o.add(ringBand(r * 1.1, r * 1.1, r * 0.7, fabric('#aee3cf'), metal('silver')));
       const dc = gem('#7fe0e6', r * 0.3, 1.4, 0.5); dc.position.set(0, 0, r * 1.22); o.add(dc);
-      add(o, new THREE.Mesh(new THREE.TorusGeometry(r * 0.32, r * 0.05, 4, 4), metal('silver')), 0, 0, r * 1.2).rotation.z = PI / 4;
+      add(o, new THREE.Mesh(new THREE.TorusGeometry(r * 0.32, r * 0.05, 8, 24), metal('silver')), 0, 0, r * 1.2).rotation.z = PI / 4;
       // 兩束流蘇（深藍、米白）垂在兩側
-      const tas = (side, color) => tasselOn(g, o, V(r * 1.05 * side, -r * 0.2, r * 0.3), { len: Math.max(0.07, r * 1.4), color, cap: 'silver', strands: 6, r: Math.max(0.012, r * 0.25), bead: '#f8f1e6' });
+      const tas = (side, color) => tasselOn(g, o, V(r * 1.05 * side, -r * 0.2, r * 0.3), { len: Math.max(0.11, r * 2), color, cap: 'silver', strands: 6, r: Math.max(0.015, r * 0.3), bead: '#f8f1e6' });
       tas(-1, '#3f4682'); tas(1, '#f1e6d2');
       if (onTail(g, a, o)) return g;
       const sg = sideGroup(a, 1, 0.03, -0.04);
@@ -1593,9 +1754,9 @@ export const FANTASY_ITEMS = [
       const g = G(this.id);
       const o = G('crystal_pin');
       add(o, gem('#8ff0d6', 0.018, 1.35, 0.55), 0, 0, 0.008);
-      add(o, new THREE.Mesh(new THREE.TorusGeometry(0.02, 0.0025, 4, 4), metal('silver')), 0, 0, 0.004).scale.set(1, 1.35, 1);
+      add(o, new THREE.Mesh(new THREE.TorusGeometry(0.02, 0.0025, 8, 24), metal('silver')), 0, 0, 0.004).scale.set(1, 1.35, 1);
       for (const [k, r] of [[1, 0.032], [-1, 0.04]]) {
-        const w = new THREE.Mesh(new THREE.TorusGeometry(r, 0.0035, 5, 24, PI * 0.9), metal('silver'));
+        const w = new THREE.Mesh(new THREE.TorusGeometry(r, 0.0035, 8, 24, PI * 0.9), metal('silver'));
         w.rotation.z = k > 0 ? 0.2 : PI + 0.2; w.position.z = 0.003; o.add(w);
         const end = add(o, pearl(0.0055), Math.cos(w.rotation.z) * r, Math.sin(w.rotation.z) * r, 0.004); end.userData.noClash = true;
       }
@@ -1603,7 +1764,7 @@ export const FANTASY_ITEMS = [
       o.add(pipe(wave, 0.0025, metal('#b9cbe6')));
       o.scale.setScalar(sc(a) * 1.35);
       const F = fit3(a);
-      if (F.tunic && a.parts) { const q = ePoint(a, 0.12, 1.42, 0.05); o.position.copy(q.p); orientTo(o, q.n); g.add(o); }
+      if (F.tunic && a.parts) { const q = ePoint(a, -0.15, 0.95, 0.034); o.position.copy(q.p); orientTo(o, q.n); g.add(o); }
       else { const c = chestSpot(a, 1, 0.02); c.add(o); g.add(c); }
       return g;
     },
@@ -1614,66 +1775,74 @@ export const FANTASY_ITEMS = [
     zones: (a) => (fit3(a).shellwrap && a.parts ? ['shellwrap'] : ['back']),
     build(a) {
       const g = G(this.id);
-      const D = '#3f7a45', L = '#9ccf6a';
-      // 一片蕨葉：中軸＋成對小羽片（越往末端越小），亮綠邊、銀色葉脈、葉尖下垂
-      const frond = (path, wid) => {
-        const o = G('frond');
-        const curve = new THREE.CatmullRomCurve3(path.map((q) => q.p));
-        o.add(new THREE.Mesh(new THREE.TubeGeometry(curve, 30, 0.004, 5, false), metal('#cfd9c8')));
-        const n = 15;
-        for (let i = 1; i <= n; i++) {
-          const u = i / (n + 1), p = curve.getPoint(u), tg = curve.getTangent(u);
-          const nIdx = Math.min(path.length - 1, Math.round(u * (path.length - 1)));
-          const nrm = path[nIdx].n;
-          const s = (1 - u * 0.65) * wid;
-          for (const k of [-1, 1]) {
-            const lf = G('pinna');
-            const side = new THREE.Vector3().crossVectors(tg, nrm).normalize().multiplyScalar(k);
-            const leaf = leafShape(s, s * 0.45, leafM((i + (k > 0 ? 1 : 0)) % 2 ? D : '#4c8a4f'), 0.12);
-            const rim = leafShape(s * 1.06, s * 0.5, leafM(L), 0.12); rim.position.z = -0.003;
-            lf.add(rim); lf.add(leaf);
-            lf.add(pipe([V(0, 0.002, 0.004), V(0, s * 0.5, 0.004 + 0.12 * s * 0.25), V(0, s * 0.9, 0.004 + 0.12 * s * 0.8)], 0.001, metal('#dfe6dc')));
-            const dir = side.clone().addScaledVector(tg, 0.55).normalize();
-            const m = new THREE.Matrix4().makeBasis(new THREE.Vector3().crossVectors(dir, nrm).normalize(), dir, nrm.clone().normalize());
-            lf.quaternion.setFromRotationMatrix(m);
-            lf.position.copy(p).addScaledVector(nrm, 0.004);
-            o.add(lf);
-            if ((i + k) % 4 === 0) { const dw = ball(0.0065, glassM(), 2); dw.position.copy(p).addScaledVector(dir, s * 0.9).addScaledVector(nrm, 0.012); o.add(dw); }
-          }
-        }
-        return o;
-      };
+      const DK = '#3f7a45', LF = ['#4e8e4c', '#5b9a56', '#4a8748'], RIM = fabric('#a8d670'), VEIN = metal('#e4ebe2');
       const sw = fit3(a).shellwrap;
       if (sw && has(a, sw)) {
         const o = G('fern_mantle');
-        // 五片寬蕨葉沿殼頂往後披，兩側螺紋與水晶露出來
-        for (const x of [-0.17, -0.085, 0, 0.085, 0.17]) {
-          const path = [];
-          const rr = sw.r * Math.sqrt(Math.max(0, 1 - (x / (sw.half + 0.05)) ** 2)) + 0.035;
-          for (let i = 0; i <= 12; i++) {
-            const phi = -0.55 + (2.9 * i) / 12 + Math.abs(x) * 0.8;
-            const droop = i > 9 ? (i - 9) * 0.025 : 0;
-            const n = V(0, Math.cos(phi), -Math.sin(phi));
-            const p = n.clone().multiplyScalar(rr + droop * 0.3).add(V(x * (1 + i * 0.02), -droop, 0));
-            path.push({ p, n: n.clone().add(V(x * 2.5, 0, 0)).normalize() });
-          }
-          const f = frond(path, 0.25);
-          o.add(f);
+        // 螺殼外形（殼的區域座標，x 是螺殼軸向）：中間圓頂、兩側螺紋環，超過側緣後往下垂
+        const R0 = sw.r;
+        const rad = (x) => { const ax = Math.abs(x); return ax <= 0.3 ? R0 - 0.05 * (ax / 0.3) ** 2 : R0 - 0.05 - (ax - 0.3) * 1.7; };
+        const drad = (x) => { const ax = Math.abs(x), sg = Math.sign(x) || 1; return sg * (ax <= 0.3 ? (-0.1 * ax) / 0.09 : -1.7); };
+        const shellPt = (x, phi, lift) => {
+          const r = rad(x) + lift, d = drad(x);
+          const nr = 1 / Math.hypot(d, 1), nx = -d * nr;
+          return { p: V(x, r * Math.cos(phi), -r * Math.sin(phi)), n: V(nx, nr * Math.cos(phi), -nr * Math.sin(phi)) };
+        };
+        // 底衣：貼合殼頂與後側的柔軟弧形衣片（兩側留出螺紋與水晶）
+        const P0 = -0.5, P1 = 2.75, XW = 0.27;
+        const base = sheet((u, v, out) => shellPt(-XW + 2 * XW * v, P0 + (P1 - P0) * u, 0.022 + out), { nU: 40, nV: 12, color: DK, lining: '#2f6338' });
+        o.add(base);
+        for (const v of [0, 1]) o.add(pipe(onSheet(base, Array.from({ length: 41 }, (_, i) => [i / 40, v]), -0.003), 0.007, RIM));
+        for (const u of [0, 1]) o.add(pipe(onSheet(base, Array.from({ length: 13 }, (_, i) => [u, i / 12]), -0.003), 0.007, RIM));
+        // 中央葉柄
+        o.add(pipe(Array.from({ length: 30 }, (_, i) => shellPt(0, P0 + 0.1 + ((P1 - P0 - 0.25) * i) / 29, 0.05).p), 0.008, fabric('#6aa552')));
+        // 寬圓葉片：根部貼在底衣，往兩側延伸，超出側緣後自然下垂、尖端微微回捲；兩層交錯
+        const leaf = (sx, phiC, len, W, lift, col, k) => {
+          const xc = (t) => sx * (0.035 + len * t);
+          const prof = (t) => Math.sqrt(Math.max(0, 1 - ((t - 0.42) / 0.58) ** 2)) * 0.82 + (t < 0.42 ? 0.18 * (1 - t / 0.42) * 0 : 0);
+          const P = (t, w, out) => {
+            const tt = Math.max(0.02, t);
+            const phi = phiC + 0.18 * tt + (w * 2 - 1) * W * Math.max(0.03, prof(tt));
+            const curl = tt > 0.82 ? 0.02 * ((tt - 0.82) / 0.18) ** 2 : 0;
+            const q = shellPt(xc(tt), phi, lift + 0.008 * Math.sin(PI * w) + curl + out);
+            return q;
+          };
+          const lf = sheet((u, v, out) => P(u, v, out), { nU: 16, nV: 8, color: (u, v) => (u > 0.8 ? '#6aa85a' : col), lining: '#2f6338', thick: 0.006 });
+          o.add(lf);
+          const w8 = (p) => { const ax = Math.abs(p.x); return Math.min(1, Math.max(0, (ax - 0.12) / 0.3)) ** 1.4; };
+          const fl = sheetFlutter(g, lf, { weight: w8, dir: () => V(sx * 0.4, -1, 0).normalize(), amp: 0.005, lag: 0.55, speed: 1.1, wave: 2, limit: 0.02, phase: (p) => Math.abs(p.x) * 6 + k });
+          // 嫩綠滾邊（整圈）＋銀白葉脈
+          const rimUV = [...Array.from({ length: 17 }, (_, i) => [i / 16, 0]), ...Array.from({ length: 9 }, (_, i) => [1, i / 8]), ...Array.from({ length: 17 }, (_, i) => [1 - i / 16, 1])];
+          o.add(fl.ride(pipe(onSheet(lf, rimUV, -0.003), 0.0055, RIM, false, 120), w8));
+          o.add(fl.ride(pipe(onSheet(lf, Array.from({ length: 12 }, (_, i) => [0.05 + (0.85 * i) / 11, 0.5]), 0.004), 0.0022, VEIN), w8));
+          for (const t0 of [0.3, 0.55]) for (const side of [0.18, 0.82]) o.add(fl.ride(pipe(onSheet(lf, [[t0, 0.5], [t0 + 0.12, (side + 0.5) / 2], [t0 + 0.22, side]], 0.004), 0.0014, VEIN, false, 8), w8));
+          if (k % 3 === 0) { const q = lf.userData.at(0.97, 0.5, 0.01); const d = ball(0.009, glassM(), 2); d.position.copy(q.p); o.add(fl.pin(d)); }
+        };
+        let k = 0;
+        for (const sx of [-1, 1]) {
+          [-0.28, 0.27, 0.82, 1.37, 1.92, 2.45].forEach((ph, i) => leaf(sx, ph, 0.325, 0.3, 0.04, LF[i % 3], k++));
+          [0.0, 0.55, 1.1, 1.65, 2.2].forEach((ph, i) => leaf(sx, ph, 0.25, 0.24, 0.058, LF[(i + 1) % 3], k++));
         }
         frameOn(g, a, { part: sw.part, pos: [0, 0, 0] }, o);
-        // 葉尖輕輕擺：整片披衣以殼頂為軸微微起伏
-        osc(g, o, { axis: 'x', amp: 0.02, speed: 1.1 });
         return g;
       }
-      // 其他角色：從肩後披下的蕨葉披肩
+      // 其他角色：背後的柔軟葉披肩（底衣＋兩排寬圓葉）
       const f = fit3(a).garb;
-      for (const d of [-0.7, -0.35, 0, 0.35, 0.7]) {
-        const path = [];
-        for (let i = 0; i <= 10; i++) { const y = Math.min(0.6 * a.R.y, a.fit.crown.y - 0.05) - (i / 10) * (Math.min(0.6 * a.R.y, a.fit.crown.y - 0.05) - f.bot + 0.04); const q = ePoint(a, y, PI + d * (1 + i * 0.05), 0.03 + i * 0.002); path.push(q); }
-        const fr = frond(path, 0.1);
-        g.add(fr);
-        osc(g, fr, { axis: 'x', amp: 0.01, speed: 1.2, phase: d * 4 });
-      }
+      const top = Math.min(0.42 * a.R.y, a.fit.crown.y - 0.06);
+      const base = cloth(a, { th0: 1.25, th1: TAU - 1.25, top, bot: f.bot + 0.03, lift: 0.025, nTh: 30, nV: 8, color: DK, lining: '#2f6338' });
+      g.add(base);
+      const rows = [[top + 0.01, 0.045, 7, 0.5], [top - (top - f.bot) * 0.42, 0.035, 8, 0.6]];
+      rows.forEach(([y0, lift, n, lenK], r) => {
+        for (let i = 0; i < n; i++) {
+          const c = 1.35 + ((TAU - 2.7) * (i + 0.5)) / n;
+          const lf = patch(a, { c, w: ((TAU - 2.7) / n) * 0.7, y0, len: (top - f.bot) * lenK, shape: 'leaf', lift, cup: 0.02, puff: 0.008, color: LF[(i + r) % 3], lining: '#2f6338' });
+          g.add(lf);
+          const hb = hemBreath(g, lf, a, { amp: 0.004, from: 0.3, limit: 0.012, phase0: i });
+          const w = ((TAU - 2.7) / n) * 0.7;
+          g.add(hb.ride(edgePipe(lf, sweep(c - w, c + w, 1, 16), 0.005, RIM)));
+          g.add(hb.ride(pipe(along(lf, down(c, 0.05, 0.9, 8), 0.004), 0.002, VEIN)));
+        }
+      });
       return g;
     },
   },
@@ -1682,13 +1851,25 @@ export const FANTASY_ITEMS = [
     build(a) {
       const g = G(this.id), F = fit3(a);
       const cf = F.collar || { top: F.garb.top + 0.02, bot: F.garb.top - 0.13, flare: 0.05 };
-      // 兩片圓弧前襬：正前方中線兩側各一個圓弧
-      const bot = (th) => { const w = wrapTh(th); const lobe = Math.abs(w) < 0.95 ? Math.sin((Math.abs(w) / 0.95) * PI) * 0.05 : 0; return cf.bot - lobe + (Math.abs(w) < 0.06 ? 0.03 : 0); };
-      const c = cloth(a, { top: cf.top, bot, lift: (th, v) => 0.024 + 0.01 * v, flare: (th, v) => cf.flare * v * v, nTh: 64, nV: 8, color: (th, v) => (v > 0.88 ? '#2f5e3a' : '#3a6d44'), lining: '#6f9a5c' });
+      // 圓潤小披肩：從領口往外下方張開的柔軟斗篷（不是筒狀），6 個寬而淺的圓弧下擺，前方略長、微微下垂，下擺往外捲
+      const lobe = (th) => 0.5 + 0.5 * Math.cos(wrapTh(th) * 6);
+      const len = (th) => (0.1 + 0.02 * lobe(th) + 0.03 * Math.max(0, Math.cos(wrapTh(th))) ** 2) * sc(a);
+      const P = (u, v, out) => {
+        const th = u * TAU, q0 = ePoint(a, cf.top, th, 0.016), L = len(th);
+        const o = outward(th); o.z *= a.R.z / a.R.x;
+        const front = Math.max(0, Math.cos(th));
+        // 斜下張開的弧線：上段貼身，下段往外並略微下垂；最尾端往外捲
+        const sOut = L * (0.5 * v + 0.1 * v * v + 0.05 * Math.max(0, v - 0.8) / 0.2), sDown = L * (0.95 * v - 0.08 * v * v + 0.14 * front * v * v);
+        const p = q0.p.clone().addScaledVector(o.clone().normalize(), sOut); p.y -= sDown;
+        const n = o.clone().normalize().multiplyScalar(0.78).add(V(0, 0.62 - 0.25 * v, 0)).normalize();
+        return { p: p.addScaledVector(n, out), n };
+      };
+      const c = sheet(P, { nU: 120, nV: 12, color: (u, v) => (v > 0.9 ? '#6fae5e' : v < 0.1 ? '#4f8a4b' : '#5c9a55'), lining: '#cfe5ae', thick: 0.006 });
+      c.userData.at = (th, v, out = 0) => P(((th % TAU) + TAU) % TAU / TAU, v, out);
       g.add(c);
-      const hb = hemBreath(g, c, a, { amp: 0.003, from: 0.3 });
-      g.add(hb.ride(edgePipe(c, sweep(0, TAU, 1, 96), 0.007, fabric('#2a5233'))));
-      g.add(edgePipe(c, sweep(0, TAU, 0, 64), 0.008, fabric('#2a5233')));
+      const hb = sheetFlutter(g, c, { weight: (p) => Math.max(0, Math.min(1, (a.C.y + cf.top - p.y) / (0.11 * sc(a)))) ** 1.5, dir: (p) => V(p.x - a.C.x, 0, p.z - a.C.z).normalize(), amp: 0.004, lag: 0.5, speed: 1.2, wave: 1, limit: 0.012 });
+      g.add(hb.ride(pipe(onSheet(c, Array.from({ length: 145 }, (_, i) => [i / 144, 1]), -0.003), 0.0085, soft('#a8d670'), false, 432)));
+      g.add(pipe(onSheet(c, Array.from({ length: 65 }, (_, i) => [i / 64, 0]), -0.003), 0.009, soft('#3f7442'), false, 192));
       // 綠色縫線（短虛線）
       for (let i = 0; i < 64; i++) { const th0 = (i / 64) * TAU; const q1 = c.userData.at(th0, 0.82, 0.003), q2 = c.userData.at(th0 + 0.045, 0.82, 0.003); g.add(hb.ride(pipe([q1.p, q2.p], 0.0014, fabric('#9fd07a'), false, 2))); }
       // 象牙種子珍珠扣＋兩側小葉枝
@@ -1721,7 +1902,7 @@ export const FANTASY_ITEMS = [
       const host = G('fern_charm_host');
       hang(g, host, V(0, 0, 0), (pv) => {
         // 小銀扣
-        add(pv, new THREE.Mesh(new THREE.TorusGeometry(0.008, 0.0025, 4, 12), metal('silver')), 0, -0.006, 0);
+        add(pv, new THREE.Mesh(new THREE.TorusGeometry(0.008, 0.0025, 8, 24), metal('silver')), 0, -0.006, 0);
         // 捲曲的蕨芽（螺旋）
         const sp = [];
         for (let i = 0; i <= 40; i++) { const t = i / 40; const ang = t * PI * 2.6; const rr = 0.026 * (1 - t * 0.78); sp.push(V(Math.sin(ang) * rr, -0.06 + Math.cos(ang) * rr + (1 - t) * 0.0, 0.002 * t)); }
