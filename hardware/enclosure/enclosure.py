@@ -393,4 +393,17 @@ if __name__ == "__main__":
         bb = shape.val().BoundingBox()
         print(f"{name:13s} {bb.xlen:6.1f} x {bb.ylen:6.1f} x {bb.zlen:5.1f} mm  "
               f"volume {shape.val().Volume() / 1000:6.1f} cm3  valid={shape.val().isValid()}")
+    # 鉸鏈軸（參考用：實際用 1.75 mm 線材或 M2×35 螺絲，不用印）
+    pin = ycyl(0.875, -HINGE_HALF - 1, HINGE_HALF + 1)
+    asm.add(pin, name="hinge_pin_ref", color=cq.Color("orange"))
     asm.save(os.path.join(HERE, "step", "assembly.step"))
+
+    # 翻開 100° 的組合，方便在 Onshape 看翻蓋的樣子
+    def opened(sh, ang=100):
+        return sh.rotate((HINGE_X, 0, HINGE_Z), (HINGE_X, 1, HINGE_Z), -ang)
+    asm_open = cq.Assembly()
+    for name, shape in parts.items():
+        asm_open.add(shape if name == "bottom_shell" else opened(shape),
+                     name=name, color=cq.Color(colors[name]))
+    asm_open.add(pin, name="hinge_pin_ref", color=cq.Color("orange"))
+    asm_open.save(os.path.join(HERE, "step", "assembly_open.step"))

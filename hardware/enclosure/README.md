@@ -24,7 +24,7 @@
 | `stl/top_lid.stl` | 上蓋（已經翻成頂面朝下） |
 | `stl/diffuser.stl` | 燈環擴散罩（已經翻成頂面朝下） |
 | `stl/ring_clamp.stl` | 燈環壓環＋螢幕背面壓片 |
-| `step/*.step` | 同樣四個零件的 STEP，加上 `assembly.step`（組合好的樣子）。要在 Onshape 改就用這些 |
+| `step/*.step` | 同樣四個零件的 STEP，加上 `assembly.step`（蓋上的樣子）和 `assembly_open.step`（翻開 100° 的樣子）。兩個組合檔都多一根橘色的 `hinge_pin_ref` 鉸鏈軸，只是參考，不用印 |
 | `enclosure.py` | CadQuery 參數化模型，所有尺寸都在檔案最上面 |
 | `render.py`、`wiring.py` | 產生 `images/` 的預覽圖和走線圖 |
 | `images/08_open.png` | 上蓋翻開 100° 的樣子 |
@@ -139,7 +139,9 @@ STEP 是組裝座標（上蓋在底殼上方的正確位置），STL 是列印�
 ## 8. 在 Onshape 打開、修改
 
 1. 在 Onshape 文件列表頁按 **Create → Import files**（或在已經打開的文件裡，按左下分頁列的 **+ → Import**），選 `step/assembly.step`（四個零件連同組合位置一起匯入），或只選要改的零件 STEP。
-2. STEP 自帶單位（mm），不用另外設定。`assembly.step` 匯入後會出現一個 Assembly 分頁和零件所在的 Part Studio 分頁。
+2. STEP 自帶單位（mm），不用另外設定。
+   - 蓋上時鉸鏈只在左側凸出約 5 mm，要轉到側面才看得到；想看翻開的樣子就匯入 `assembly_open.step`。
+   - 如果之前匯入過舊版（旋轉卡扣、沒有鉸鏈），先在下方分頁列對舊的分頁按右鍵 **Delete**，**CAD Imports** 資料夾裡的舊檔也一起刪掉，再重新匯入，避免混在一起。`assembly.step` 匯入後會出現一個 Assembly 分頁和零件所在的 Part Studio 分頁。
 3. 匯入後的零件是實體（沒有特徵歷史），可以用 **Move face / Offset face / Extrude（Remove）** 直接改，例如把開口挖大、把定位筒改薄。
 4. 改完在零件上按右鍵 **Export → STL**（單位 mm）就能拿去切片。
 
