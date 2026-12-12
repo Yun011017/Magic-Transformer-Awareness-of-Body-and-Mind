@@ -1,6 +1,6 @@
 # 變身器類比訊號板（KiCad）
 
-依 [`docs/report/接線核對.html`](../../../docs/report/接線核對.html) **STEP 19 最終接線**畫成的 PCB，並把 STEP 11、12 的馬達、燈環驅動電路放上板子。喇叭（STEP 13）已取消：圓形 AMOLED 螢幕模組自帶聲音。ESP32-S3 SuperMini、感測器、電源、馬達、燈環都用接頭；圓形 AMOLED 是整合板（只有 USB-C），板上只留一個 5V 供電接頭給它，資料走無線。
+依 [`docs/report/接線核對.html`](../../../docs/report/接線核對.html) **STEP 19 最終接線**畫成的 PCB，並把 STEP 11、12 的馬達、燈環驅動電路放上板子。喇叭（STEP 13）已取消：圓形 AMOLED 螢幕模組自帶聲音。原本的類比 LED 脈搏燈（R12、Q1、D1、R13）在 STEP 20 拿掉了。ESP32-S3 SuperMini、感測器、電源、馬達、燈環都用接頭；圓形 AMOLED 是整合板（只有 USB-C），板上只留一個 5V 供電接頭給它，資料走無線。
 
 ![PCB 頂層](images/pcb_top.png)
 
@@ -45,7 +45,7 @@
 
 ## 跟麵包板一致的注意事項
 
-- **R12（H9013 基極 10 kΩ）標為不焊 (DNP)**：接線核對 STEP 10 已拔除，避免拖累 GPIO6。Q1、D1、R13 照樣留位置。
+- **類比 LED 脈搏燈已移除（STEP 20）**：R12、Q1（H9013）、D1、R13 不在板上。PULSE_OUT 只接 R11 4.7 kΩ 上拉到 3V3、R10 遲滯和 GPIO6。
 - U2 LM393 B 通道閒置：Pin 5、6 接地，Pin 7 不接。U3 LM358 B 通道：Pin 5 接地、Pin 6–7 相接。
 - PPG 感測器電源接 SuperMini 3V3，旁邊 C11 100 nF + C12 10 µF。
 - 下單前請量手上 SuperMini 兩排針距離，PCB 用 15.24 mm。
