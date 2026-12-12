@@ -1,5 +1,5 @@
 """
-變身器外殼（上蓋＋底殼）參數化模型，CadQuery 2.x。
+變身器外殼（寶盒式翻蓋：螢幕和燈環在底殼的平台上，打開上蓋才看得到）參數化模型，CadQuery 2.x。
 
 執行：  python enclosure.py
 輸出：  stl/*.stl、step/*.step（每個零件＋組合）
@@ -38,11 +38,14 @@ FLOOR = 2.5             # 底板厚
 PCB_Z0 = 13.0           # PCB 底面高度
 PCB_Z1 = PCB_Z0 + 1.6
 SUPERMINI_TOP = PCB_Z1 + 13.0           # 27.6
-TOP_T = 2.0             # 上蓋頂板厚
-Z_TOP = 46.0            # 總高
-AMOLED_Z1 = Z_TOP - TOP_T               # 44.0
+TOP_T = 2.0             # 螢幕平台板厚
+DECK_TOP = 46.0         # 螢幕平台頂面（螢幕、擴散罩在這一面）
+AMOLED_Z1 = DECK_TOP - TOP_T            # 44.0
 AMOLED_Z0 = AMOLED_Z1 - AMOLED_T        # 29.5（SuperMini 頂端上方留 1.9 mm）
-Z_SPLIT = 38.0          # 上蓋／底殼分模面
+Z_SPLIT = 48.0          # 上蓋／底殼分模面（平台上方留 2 mm）
+LID_T = 3.0             # 素面上蓋厚
+Z_TOP = Z_SPLIT + LID_T                 # 51 總高
+DECK_R = R_IN - 0.3     # 平台外半徑
 
 # 燈環疊層（上蓋內）
 DIFF_SKIN = 1.0                          # 擴散罩頂皮厚
@@ -54,9 +57,9 @@ WIN_R0, WIN_R1 = 27.5, 33.5              # 頂板上的燈光窗
 TUBE_R0, TUBE_R1 = AMOLED_D / 2 + 0.2, AMOLED_D / 2 + 1.8   # 螢幕定位筒
 TUBE_Z0 = 38.5
 
-# 上蓋插入環（定位用，蓋上時卡進底殼口內）
+# 上蓋插入環（定位用，蓋上時卡進底殼口內，停在平台上方 0.3 mm）
 PLUG_R0, PLUG_R1 = 44.2, R_IN - 0.2
-PLUG_Z0 = 31.0
+PLUG_Z0 = DECK_TOP + 0.3
 
 # 鉸鏈（在 180°，左側）：軸平行 y，在殼外 2.5 mm、分模面高度
 HINGE_ANG = 180
@@ -71,9 +74,9 @@ KNUCKLE_GAP = 0.3
 # 卡扣（在 0°，右側，鉸鏈對面）
 LATCH_ANG = 0
 LATCH_W = 10.0
-LATCH_T = 1.2
-LATCH_HOOK = 0.8               # 卡勾突出量（和牆的干涉）
-LATCH_Z0 = 29.0
+LATCH_T = 1.0
+LATCH_HOOK = 0.6               # 卡勾突出量（和牆的干涉）
+LATCH_Z0 = 39.0                # 臂長 9 mm，彎曲應變約 1.1%
 
 # 位置（CAD 座標）
 H_HOLES = [(sx * 27.6, sy * 27.6) for sx in (-1, 1) for sy in (-1, 1)]
@@ -87,12 +90,14 @@ USB_SUPERMINI = dict(ang=90, w=13.0, h=8.0, zc=PCB_Z1 + 10.5)
 USB_BOOST = dict(ang=-90, w=12.5, h=7.0, zc=7.2)
 SWITCH = dict(ang=110, w=7.5, h=3.2, zc=7.5)
 WIRE_GUIDES = [13, -60, 180, 75]  # 牆上走線夾角度
-CLAMP_SCREW_ANG = [-30, 90, 245]
+CLAMP_SCREW_ANG = [-30, 90, 225]
 CLAMP_SCREW_R = 40.0
-LEG_ANG = [40, 130, -80]         # 螢幕背面壓片
-USB_NOTCH = (190, 222)           # AMOLED USB-C 彎頭線出口（朝鉸鏈）
-WIRE_NOTCH = (160, 180)          # 燈環三條線穿線槽
-TIE_ANG = [170, 195]             # 上蓋束線座（靠鉸鏈），燈環線、AMOLED 線
+LEG_ANG = [40, 150, -80]         # 螢幕背面壓片
+USB_NOTCH = (-135, -100)         # AMOLED USB-C 彎頭線出口（朝 J6）
+WIRE_NOTCH = (168, 190)          # 燈環三條線穿線槽（正下方就是 J8）
+DECK_SCREW_ANG = [45, 165, 285]  # 平台鎖在底殼的 3 顆 M2 螺絲
+DECK_SCREW_R = 43.3
+HALL_ANG, HALL_R = -15, 40.0     # 選配：開蓋偵測磁鐵／霍爾感測器位置
 
 
 def polar(r, ang):
@@ -217,14 +222,26 @@ def bottom_shell():
             for zc in (8, 19, 27):
                 s = s.union(radial_box(ang + off * 0.69, R_IN - 2.0, 1.2, 0.8, zc, zc + 3))
 
+    # 螢幕平台的螺絲柱（貼牆，頂面 = 平台底面，M2 自攻 Ø1.8）
+    for a in DECK_SCREW_ANG:
+        xy = polar(DECK_SCREW_R, a)
+        post = cyl(3.0, AMOLED_Z1 - 8, AMOLED_Z1, xy)
+        gus = (cq.Workplane("XY").workplane(offset=AMOLED_Z1 - 14).center(*xy)
+               .circle(0.5).workplane(offset=6).circle(3.0).loft())
+        p = post.union(gus).union(radial_box(a, DECK_SCREW_R + 2, 6, 4, AMOLED_Z1 - 8, AMOLED_Z1))
+        p = p.intersect(cyl(R_IN + 0.5, 0, 60))
+        s = s.union(p)
+        s = s.cut(cyl(0.9, AMOLED_Z1 - 7, AMOLED_Z1 + 1, xy))
+
     # 鉸鏈：底殼兩個關節（兩側），中間讓給上蓋關節
     for sgn in (-1, 1):
         y0, y1 = sorted((sgn * (LID_KNUCKLE_HALF + KNUCKLE_GAP), sgn * HINGE_HALF))
-        blk = box((HINGE_X - 44.0) / 2, (y0 + y1) / 2, (31.0 + HINGE_Z) / 2,
-                  abs(HINGE_X + 44.0), y1 - y0, HINGE_Z - 31.0)
+        zb = HINGE_Z - 7.0
+        blk = box((HINGE_X - 44.0) / 2, (y0 + y1) / 2, (zb + HINGE_Z) / 2,
+                  abs(HINGE_X + 44.0), y1 - y0, HINGE_Z - zb)
         # 下方斜撐
         gus = (cq.Workplane("XZ").workplane(offset=-y0)
-               .polyline([(HINGE_X, 31.0), (-46.0, 31.0), (-46.0, 25.0)]).close()
+               .polyline([(HINGE_X, zb), (-46.0, zb), (-46.0, zb - 6.0)]).close()
                .extrude(-(y1 - y0)))
         k = ycyl(KNUCKLE_R, y0, y1).union(blk).union(gus)
         k = k.cut(cyl(R_IN, FLOOR, 60))
@@ -249,28 +266,29 @@ def bottom_shell():
     return s
 
 
-# ---------------------------------------------------------------- 上蓋
+# ---------------------------------------------------------------- 上蓋（素面）
 def top_lid():
-    s = cyl(R_OUT, Z_SPLIT, Z_TOP).cut(cyl(PLUG_R0, Z_SPLIT - 1, AMOLED_Z1))
+    s = cyl(R_OUT, Z_SPLIT, Z_TOP)
     s = s.faces(">Z").edges().fillet(2.0)
     # 插入環
     s = s.union(ring(PLUG_R0, PLUG_R1, PLUG_Z0, Z_SPLIT + 0.1))
+
     # 鉸鏈：上蓋中間關節
-    blk = box((HINGE_X - 44.0) / 2, 0, (HINGE_Z + AMOLED_Z1) / 2,
-              abs(HINGE_X + 44.0), 2 * LID_KNUCKLE_HALF, AMOLED_Z1 - HINGE_Z)
+    blk = box((HINGE_X - 44.0) / 2, 0, (HINGE_Z + Z_TOP) / 2,
+              abs(HINGE_X + 44.0), 2 * LID_KNUCKLE_HALF, Z_TOP - HINGE_Z)
     k = ycyl(KNUCKLE_R, -LID_KNUCKLE_HALF, LID_KNUCKLE_HALF).union(blk)
-    k = k.cut(cyl(PLUG_R0, HINGE_Z - 1, AMOLED_Z1))
+    k = k.cut(cyl(PLUG_R0, HINGE_Z - 5, HINGE_Z))
     s = s.union(k)
     for sgn in (-1, 1):   # 讓開底殼關節
         y0, y1 = sorted((sgn * LID_KNUCKLE_HALF, sgn * (HINGE_HALF + 1)))
         s = s.cut(ycyl(KNUCKLE_R + 0.4, y0, y1))
     s = s.cut(ycyl(PIN_D / 2, -HINGE_HALF - 1, HINGE_HALF + 1))
 
-    # 卡扣：從頂板垂下來的彈性臂，底端有斜面卡勾
+    # 卡扣：從上蓋垂下來的彈性臂，穿過平台邊的缺口，底端斜面卡勾扣住底殼內牆
     half_w = LATCH_W / 2
-    s = s.cut(radial_box(LATCH_ANG, (PLUG_R0 - 0.2 + 46.6) / 2, LATCH_W + 1.6,
-                         46.6 - PLUG_R0 + 0.2, PLUG_Z0 - 1, AMOLED_Z1 - 0.6))
-    arm = radial_box(LATCH_ANG, PLUG_R0 + LATCH_T / 2, LATCH_W, LATCH_T, LATCH_Z0, AMOLED_Z1 + 0.1)
+    s = s.cut(radial_box(LATCH_ANG, (PLUG_R0 - 0.2 + PLUG_R1 + 0.2) / 2, LATCH_W + 1.6,
+                         PLUG_R1 - PLUG_R0 + 0.4, PLUG_Z0 - 1, Z_SPLIT))
+    arm = radial_box(LATCH_ANG, PLUG_R0 + LATCH_T / 2, LATCH_W, LATCH_T, LATCH_Z0, Z_SPLIT + 0.1)
     r_a = PLUG_R0 + LATCH_T
     hook = (cq.Workplane("XZ")
             .polyline([(r_a - 0.1, LATCH_Z0), (R_IN + LATCH_HOOK, LATCH_Z0 + 1.2),
@@ -279,29 +297,41 @@ def top_lid():
             .rotate((0, 0, 0), (0, 0, 1), LATCH_ANG))
     s = s.union(arm).union(hook)
 
+    # 選配：開蓋偵測磁鐵（Ø6×2 釹磁鐵）凹槽，在上蓋內側，上面留 0.8 mm
+    s = s.cut(cyl(3.1, Z_SPLIT - 1, Z_SPLIT + 2.2, polar(HALL_R, HALL_ANG)))
+    return s
+
+
+# ---------------------------------------------------------------- 螢幕平台
+def display_deck():
+    s = cyl(DECK_R, AMOLED_Z1, DECK_TOP)
+    s = s.faces(">Z").edges().chamfer(0.6)
     # 螢幕開孔與定位筒
-    s = s.cut(cyl(AMOLED_WIN / 2, AMOLED_Z1 - 1, Z_TOP + 1))
+    s = s.cut(cyl(AMOLED_WIN / 2, AMOLED_Z1 - 1, DECK_TOP + 1))
     s = s.union(ring(TUBE_R0, TUBE_R1, TUBE_Z0, AMOLED_Z1 + 0.1))
     s = s.cut(cyl(TUBE_R0, TUBE_Z0 - 1, AMOLED_Z1))
-
     # 燈光窗（4 條細支架連接內外）
-    win = ring(WIN_R0, WIN_R1, AMOLED_Z1 - 1, Z_TOP + 1)
+    win = ring(WIN_R0, WIN_R1, AMOLED_Z1 - 1, DECK_TOP + 1)
     for a in (45, 135, 225, 315):
-        win = win.cut(radial_box(a, (WIN_R0 + WIN_R1) / 2, 2.4, 10, AMOLED_Z1 - 2, Z_TOP + 2))
+        win = win.cut(radial_box(a, (WIN_R0 + WIN_R1) / 2, 2.4, 10, AMOLED_Z1 - 2, DECK_TOP + 2))
     s = s.cut(win)
-
     # 燈環壓環螺絲柱（M2 自攻 Ø1.8）
     for a in CLAMP_SCREW_ANG:
         xy = polar(CLAMP_SCREW_R, a)
         s = s.union(cyl(3.0, RING_Z0, AMOLED_Z1 + 0.1, xy))
         s = s.cut(cyl(0.9, RING_Z0 - 1, RING_Z0 + 6, xy))
-
-    # 束線座（靠鉸鏈）：小方塊中間一個橫向束線帶孔，燈環線、AMOLED 線在這裡綁住，
-    # 開蓋時線只在鉸鏈附近彎，不會被拉扯
-    for a in TIE_ANG:
-        blk = radial_box(a, 41.0, 7.0, 4.0, 38.5, AMOLED_Z1 + 0.1)
-        hole = radial_box(a, 41.0, 9.0, 1.8, 39.6, 42.4)
-        s = s.union(blk).cut(hole)
+    # 鎖到底殼的 3 個沉頭孔
+    for a in DECK_SCREW_ANG:
+        xy = polar(DECK_SCREW_R, a)
+        s = s.cut(cyl(1.2, AMOLED_Z1 - 1, DECK_TOP + 1, xy))
+        s = s.cut(cyl(2.2, DECK_TOP - 1.0, DECK_TOP + 1, xy))
+    # 讓上蓋卡扣臂通過的缺口
+    s = s.cut(sector(PLUG_R0 - 0.8, DECK_R + 1, LATCH_ANG - 8.5, LATCH_ANG + 8.5,
+                     AMOLED_Z1 - 1, DECK_TOP + 1))
+    # 拆平台用的撬口（螺絲起子插這裡往上撬）
+    s = s.cut(sector(DECK_R - 1.5, DECK_R + 1, 200, 206, DECK_TOP - 1.2, DECK_TOP + 1))
+    # 選配：霍爾感測器（TO-92／SOT-23 小板）凹座，在平台底面，正上方是上蓋磁鐵
+    s = s.cut(radial_box(HALL_ANG, HALL_R, 5.0, 4.0, AMOLED_Z1 - 1, AMOLED_Z1 + 1.2))
     return s
 
 
@@ -309,12 +339,12 @@ def top_lid():
 def diffuser():
     z_flange = AMOLED_Z1 - 0.6
     body = ring(26.2, 34.8, RING_Z1, z_flange)                 # 下方寬裙＋凸緣
-    plug = ring(WIN_R0 + 0.2, WIN_R1 - 0.2, z_flange - 0.01, Z_TOP)  # 嵌入窗口
+    plug = ring(WIN_R0 + 0.2, WIN_R1 - 0.2, z_flange - 0.01, DECK_TOP)  # 嵌入窗口
     d = body.union(plug)
     d = d.cut(ring(27.4, 33.6, RING_Z1 - 1, z_flange - 0.6))    # 掏空下方（LED 通道）
-    d = d.cut(ring(WIN_R0 + 1.2, WIN_R1 - 1.2, z_flange - 1, Z_TOP - DIFF_SKIN))
+    d = d.cut(ring(WIN_R0 + 1.2, WIN_R1 - 1.2, z_flange - 1, DECK_TOP - DIFF_SKIN))
     for a in (45, 135, 225, 315):                               # 讓開頂板支架
-        d = d.cut(radial_box(a, (WIN_R0 + WIN_R1) / 2, 2.8, 10, AMOLED_Z1 - 0.01, Z_TOP + 1))
+        d = d.cut(radial_box(a, (WIN_R0 + WIN_R1) / 2, 2.8, 10, AMOLED_Z1 - 0.01, DECK_TOP + 1))
     return d
 
 
@@ -364,12 +394,13 @@ def dummies():
 PARTS = {
     "bottom_shell": bottom_shell,
     "top_lid": top_lid,
+    "display_deck": display_deck,
     "diffuser": diffuser,
     "ring_clamp": ring_clamp,
 }
 
 # 列印方向：上蓋、擴散罩翻過來（頂面朝下）
-PRINT_FLIP = {"top_lid", "diffuser"}
+PRINT_FLIP = {"top_lid", "diffuser", "display_deck"}
 
 
 def build_all():
@@ -381,7 +412,8 @@ if __name__ == "__main__":
     os.makedirs(os.path.join(HERE, "stl"), exist_ok=True)
     os.makedirs(os.path.join(HERE, "step"), exist_ok=True)
     asm = cq.Assembly()
-    colors = {"bottom_shell": "gray", "top_lid": "gray", "diffuser": "white", "ring_clamp": "black"}
+    colors = {"bottom_shell": "gray", "top_lid": "gray", "display_deck": "gray",
+              "diffuser": "white", "ring_clamp": "black"}
     for name, shape in parts.items():
         cq.exporters.export(shape, os.path.join(HERE, "step", f"{name}.step"))
         out = shape
@@ -403,7 +435,7 @@ if __name__ == "__main__":
         return sh.rotate((HINGE_X, 0, HINGE_Z), (HINGE_X, 1, HINGE_Z), -ang)
     asm_open = cq.Assembly()
     for name, shape in parts.items():
-        asm_open.add(shape if name == "bottom_shell" else opened(shape),
+        asm_open.add(opened(shape) if name == "top_lid" else shape,
                      name=name, color=cq.Color(colors[name]))
     asm_open.add(pin, name="hinge_pin_ref", color=cq.Color("orange"))
     asm_open.save(os.path.join(HERE, "step", "assembly_open.step"))

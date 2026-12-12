@@ -35,8 +35,8 @@ for xy in E.H_HOLES:
 ax.add_patch(Circle((0, 0), E.AMOLED_D / 2, fc="none", ec="#222", ls="--", lw=1.2))
 ax.add_patch(Wedge((0, 0), E.RING_OD / 2, 0, 360, width=(E.RING_OD - E.RING_ID) / 2,
                    fc="none", ec="#2e7d32", ls="--", lw=1.2))
-ax.text(0, 2, "AMOLED（上蓋）", ha="center", fontsize=10)
-ax.text(0, -28.5, "WS2812B 燈環（上蓋）", ha="center", fontsize=8, color="#2e7d32")
+ax.text(0, 2, "AMOLED（平台）", ha="center", fontsize=10)
+ax.text(0, -28.5, "WS2812B 燈環（平台）", ha="center", fontsize=8, color="#2e7d32")
 
 # 底層零件（淡色）
 def rect(c, size, color, label):
@@ -83,10 +83,12 @@ ax.add_patch(Rectangle((hx - 3, -E.HINGE_HALF), 6, 2 * E.HINGE_HALF, fc="#90a4ae
 ax.text(hx - 4, E.HINGE_HALF + 3, "鉸鏈", fontsize=9, ha="center")
 ax.add_patch(Rectangle((E.R_IN - 1.6, -E.LATCH_W / 2), 3.2, E.LATCH_W, fc="#ffb300", ec="#e65100"))
 ax.text(E.R_OUT + 5, -E.LATCH_W / 2 - 4, "卡扣＋\n拇指凹口", fontsize=8, ha="center")
-for a in E.TIE_ANG:
-    tx, ty = P(41, a)
-    ax.add_patch(Rectangle((tx - 2, ty - 3.5), 4, 7, fc="#ff7043", ec="#bf360c"))
-ax.text(-47, 22, "上蓋束線座", fontsize=8, color="#bf360c", ha="center")
+for a in E.DECK_SCREW_ANG:
+    ax.add_patch(Circle(P(E.DECK_SCREW_R, a), 2.2, fc="#455a64", ec="k"))
+ax.text(*P(E.DECK_SCREW_R - 7, 45), "平台螺絲", fontsize=7, ha="center")
+hx_, hy_ = P(E.HALL_R, E.HALL_ANG)
+ax.add_patch(Rectangle((hx_ - 2.5, hy_ - 2), 5, 4, fc="#00bfa5", ec="#004d40"))
+ax.text(57, -22, "選配：霍爾感測器\n（上蓋對應\n位置放磁鐵）", fontsize=7, ha="center", color="#004d40")
 
 def route(pts, color, label, lw=2.2, ls="-"):
     xs, ys = zip(*pts)
@@ -99,10 +101,10 @@ def arc(r, a0, a1, n=20):
 
 
 h = []
-h.append(route([P(30, 170), P(41, 170), P(44.5, 176), P(44.5, 180), J["J8"]],
-               "#2e7d32", "燈環 DI/5V/GND → 束線座 170° → 鉸鏈旁 → 走線夾 180° → J8"))
-h.append(route([P(24, 205), P(34, 200), P(41, 195), P(43, 200), (-36, -24), J["J6"]], "#000",
-               "AMOLED USB-C（90° 彎頭）→ 束線座 195° → 鉸鏈旁 → J6"))
+h.append(route([P(30, 179), P(36, 179), J["J8"]],
+               "#2e7d32", "燈環 DI/5V/GND → 壓環穿線槽 → 正下方 J8"))
+h.append(route([P(24, -117), P(31, -117), J["J6"]], "#000",
+               "AMOLED USB-C（90° 彎頭）→ J6"))
 h.append(route([E.PPG_XY, P(40, 13), P(44.5, 13), J["J2"]], "#c2185b",
                "PPG 感測器 → 走線夾 13° → J2"))
 h.append(route([E.GSR_E[0], (16, 20), E.GSR_C], "#0277bd", "GSR 電極 → Grove GSR 板", lw=1.6))
@@ -116,7 +118,7 @@ h.append(route([(-10, -36)] + arc(43.5, 235, 110) + [P(44.5, 110), P(44.5, 75), 
                "#e65100", "升壓 OUT → 底層沿牆 → 開關 → 走線溝 75° → J1"))
 ax.legend(handles=h, loc="lower center", bbox_to_anchor=(0.5, -0.09), ncol=2, fontsize=8.5,
           frameon=False)
-ax.set_title("內部走線示意（俯視透視，SuperMini USB-C 在上方）\n"
+ax.set_title("內部走線示意（俯視透視，SuperMini USB-C 在上方）。螢幕、燈環在底殼平台上，線都不經過鉸鏈\n"
              "實線＝底層（PCB 下方）或上蓋內；虛線＝PCB 上方；紫色短條＝牆上走線夾",
              fontsize=11)
 fig.savefig(os.path.join(HERE, "images", "07_wiring.png"), bbox_inches="tight")
