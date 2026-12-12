@@ -1,0 +1,75 @@
+# 變身器類比訊號板：照 docs/report/接線核對.html STEP 19 最終狀態
+# (ref, lib_id, value, footprint, {pin: net}, note)
+FP_R='Resistor_THT:R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal'
+FP_C='Capacitor_THT:C_Disc_D5.0mm_W2.5mm_P5.00mm'
+FP_CP='Capacitor_THT:CP_Radial_D5.0mm_P2.00mm'
+FP_CP100='Capacitor_THT:CP_Radial_D6.3mm_P2.50mm'
+FP_DIP='Package_DIP:DIP-8_W7.62mm_Socket'
+def H(n): return f'Connector_PinHeader_2.54mm:PinHeader_1x{n:02d}_P2.54mm_Vertical'
+R=lambda ref,val,a,b,note='':(ref,'Device:R',val,FP_R,{'1':a,'2':b},note)
+C=lambda ref,val,a,b,note='':(ref,'Device:C',val,FP_C,{'1':a,'2':b},note)
+CP=lambda ref,val,p,n,note='',fp=FP_CP:(ref,'Device:C_Polarized',val,fp,{'1':p,'2':n},note)
+GROUPS=[
+ ('1. 電源（STEP 1、14、19）',[
+  ('J1','Connector_Generic:Conn_01x02','PWR_5V_IN',H(2),{'1':'+5V_FB','2':'GND'},'電源 5V IN：升壓模組 OUT+ 經開關'),
+  R('R20','10R','+5V_FB','+5V_A','類比電源濾波'),
+  CP('C10','100uF','+5V_A','GND','類比電源濾波',FP_CP100),
+  C('C1','100nF','+5V_A','GND','U1 去耦'),
+  C('C2','100nF','+5V_A','GND','U2 去耦'),
+  C('C3','100nF','+5V_A','GND','U3 去耦'),
+ ]),
+ ('2. 1 V 參考電壓與緩衝（STEP 2、3）',[
+  R('R1','10k','+5V_A','VREF_S1','VREF 上臂 1/4'),
+  R('R2','10k','VREF_S1','VREF_S2','VREF 上臂 2/4'),
+  R('R3','10k','VREF_S2','VREF_S3','VREF 上臂 3/4'),
+  R('R4','10k','VREF_S3','VREF_DIV','VREF 上臂 4/4'),
+  R('R5','10k','VREF_DIV','GND','VREF 下臂'),
+  CP('C4','10uF','VREF_DIV','GND','VREF 濾波'),
+ ]),
+ ('3. PPG 高通、放大、低通（STEP 4–6）',[
+  CP('C5','1uF','PPG_RAW','PPG_HPF','HPF 電容'),
+  R('R6','330k','PPG_HPF','VREF','HPF 電阻'),
+  R('R7','100k','PPG_AMP','PPG_FB','Rf'),
+  R('R8','10k','PPG_FB','VREF','Rg'),
+  R('R9','33k','PPG_AMP','PPG_OUT','LPF 電阻'),
+  CP('C6','1uF','PPG_OUT','GND','LPF 電容'),
+ ]),
+ ('4. 比較器與 LED 驅動（STEP 7、8、19）',[
+  ('RV1','Device:R_Potentiometer_Trim','10k','Potentiometer_THT:Potentiometer_Bourns_3296W_Vertical',{'1':'+5V_A','2':'VTH','3':'GND'},'VTH 門檻'),
+  R('R10','1M','PULSE_OUT','PPG_OUT','遲滯'),
+  R('R11','4.7k','PULSE_OUT','3V3','上拉到 3V3'),
+  R('R12','10k','PULSE_OUT','LED_B','基極電阻：STEP 10 已拔除，預設不焊'),
+  ('Q1','Device:Q_NPN_EBC','H9013','Package_TO_SOT_THT:TO-92_Inline_Wide',{'1':'GND','2':'LED_B','3':'LED_C'},''),
+  ('D1','Device:LED','LED','LED_THT:LED_D5.0mm',{'1':'LED_C','2':'LED_ANODE'},''),
+  R('R13','1k','LED_ANODE','+5V_A','LED 限流'),
+ ]),
+ ('5. GSR 低通與緩衝（STEP 9）',[
+  R('R14','100k','GSR_RAW','GSR_FILTER','GSR 低通'),
+  CP('C7','10uF','GSR_FILTER','GND','GSR 低通'),
+ ]),
+ ('6. ADC 分壓、感測器與 ESP32（STEP 10、16–19）',[
+  R('R15','100k','PPG_OUT','PPG_ADC','PPG 分壓上臂'),
+  R('R16','100k','PPG_ADC','GND','PPG 分壓下臂'),
+  C('C8','100nF','PPG_ADC','GND','PPG ADC 濾波'),
+  R('R17','100k','GSR_OUT','GSR_ADC','GSR 分壓上臂'),
+  R('R18','100k','GSR_ADC','GND','GSR 分壓下臂'),
+  C('C9','100nF','GSR_ADC','GND','GSR ADC 濾波'),
+  C('C11','100nF','3V3','GND','PPG 感測器去耦'),
+  CP('C12','10uF','3V3','GND','PPG 感測器去耦'),
+  ('J2','Connector_Generic:Conn_01x03','PPG_SENSOR',H(3),{'1':'PPG_RAW','2':'3V3','3':'GND'},'S / + / −'),
+  ('J3','Connector_Generic:Conn_01x04','GSR_SENSOR',H(4),{'1':'GSR_RAW','2':None,'3':'+5V_A','4':'GND'},'SIG / NC / VCC / GND'),
+  ('J4','Connector_Generic:Conn_01x09','SuperMini_L','Connector_PinSocket_2.54mm:PinSocket_1x09_P2.54mm_Vertical',
+     {'1':None,'2':None,'3':None,'4':None,'5':None,'6':'PPG_ADC','7':'GSR_ADC','8':'PULSE_OUT','9':'GPIO7'},'TX RX G1 G2 G3 G4 G5 G6 G7'),
+  ('J5','Connector_Generic:Conn_01x09','SuperMini_R','Connector_PinSocket_2.54mm:PinSocket_1x09_P2.54mm_Vertical',
+     {'1':'+5V_FB','2':'GND','3':'3V3','4':None,'5':None,'6':None,'7':None,'8':'GPIO9','9':'GPIO8'},'5V GND 3V3 G13 G12 G11 G10 G9 G8'),
+  ('J6','Connector_Generic:Conn_01x06','FEEDBACK',H(6),{'1':'+5V_FB','2':'3V3','3':'GND','4':'GPIO7','5':'GPIO8','6':'GPIO9'},'5V 3V3 GND 馬達G7 喇叭G8 燈環G9'),
+ ]),
+]
+# IC：(ref, lib, value, fp, {pin:net})
+ICS=[
+ ('U1','Amplifier_Operational:LM358','LM358',FP_DIP,{'1':'PPG_AMP','2':'PPG_FB','3':'PPG_HPF','4':'GND','5':'VREF_DIV','6':'VREF','7':'VREF','8':'+5V_A'},'PPG 放大 + VREF 緩衝'),
+ ('U2','Comparator:LM393','LM393',FP_DIP,{'1':'PULSE_OUT','2':'VTH','3':'PPG_OUT','4':'GND','5':'GND','6':'GND','7':None,'8':'+5V_A'},'比較器（B 通道閒置）'),
+ ('U3','Amplifier_Operational:LM358','LM358',FP_DIP,{'1':'GSR_OUT','2':'GSR_OUT','3':'GSR_FILTER','4':'GND','5':'GND','6':'U3B_OUT','7':'U3B_OUT','8':'+5V_A'},'GSR 緩衝（B 通道閒置）'),
+]
+HOLES=['H1','H2','H3','H4']
+DNP={'R12'}

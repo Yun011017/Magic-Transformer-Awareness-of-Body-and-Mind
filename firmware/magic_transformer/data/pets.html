@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>魔法生物寵物 · 角色展示</title>
+  <link rel="stylesheet" href="pets.css" />
+  <link rel="stylesheet" href="outfit.css" />
+  <script type="importmap">
+    { "imports": { "three": "./vendor/three.module.min.js", "three/addons/": "./vendor/addons/" } }
+  </script>
+</head>
+<body>
+  <main class="app" id="app">
+    <section class="stage" id="stage">
+      <!-- 左上：選擇夥伴＋配件（套裝區／單品背包）；右上：背景。點按鈕展開 -->
+      <div class="dock dock-left" id="petDock">
+        <div class="dock-row">
+          <button class="dock-btn" id="petToggle" aria-expanded="false"><span class="thumb" id="petCur"></span><span class="lbl">選擇夥伴<small id="petCurName"></small></span></button>
+        </div>
+        <div class="dock-list" id="petList"></div>
+      </div>
+      <div class="dock dock-right" id="bgDock">
+        <button class="dock-btn" id="bgToggle" aria-expanded="false"><span class="lbl">背景<small id="bgCurName"></small></span><span class="thumb bg" id="bgCur"></span></button>
+        <div class="dock-list" id="bgList"></div>
+      </div>
+
+      <div class="status" id="status">
+        <b id="petName">月眠兔</b>
+        <span id="petLine">月亮慢慢搖，我們一起呼吸～</span>
+        <small id="petMeta"></small>
+      </div>
+
+      <div class="cam" id="camBar" aria-label="鏡頭">
+        <button data-view="front">正面</button>
+        <button data-view="three_quarter" class="on">微側</button>
+        <button id="rotateBtn" title="可以用滑鼠或手指拖曳環繞">旋轉</button>
+        <button id="zoomIn" title="放大">＋</button>
+        <button id="zoomOut" title="縮小">－</button>
+        <button id="resetCam">重設</button>
+      </div>
+
+      <div class="states" id="stateBar" aria-label="狀態">
+        <button data-state="calm" class="on">平靜</button>
+        <button data-state="happy">開心</button>
+        <button data-state="comfort">安撫</button>
+      </div>
+
+      <button class="present" id="presentBtn" title="隱藏面板（再按一次或按 Esc 回來）">展示模式</button>
+    </section>
+
+    <aside class="panel" id="panel">
+      <h2>選擇角色</h2>
+      <div class="pets" id="petGrid"></div>
+
+      <h2>配件</h2>
+      <p class="note" id="accNow">目前沒有配件</p>
+      <div class="row">
+        <button id="openBagBtn">打開配件面板</button>
+        <button id="clearAccBtn">清空配件</button>
+      </div>
+      <p class="note">左上角「配件」：套裝區一鍵換上整套（會換掉目前的配件），單品區可以自由混搭（點一下穿上、再點一下拿下）。只有佔用同一個位置的配件會互相替換；換角色時會保留目前的搭配，並依新角色的身形重新調整。</p>
+
+      <h2>角色選項</h2>
+      <label class="row" id="moonRow"><input type="checkbox" id="moonToggle" checked /> 顯示月牙</label>
+
+      <h2>模擬生理訊號</h2>
+      <label class="row">心率 <input type="range" id="hr" min="0" max="140" value="72" /> <output id="hrOut">72</output> bpm</label>
+      <label class="row">激發程度 <input type="range" id="arousal" min="0" max="100" value="30" /> <output id="arOut">0.30</output></label>
+      <div class="row">
+        <button id="beatBtn">手動心跳一下</button>
+        <label><input type="checkbox" id="autoState" /> 依激發程度自動切換狀態</label>
+      </div>
+      <p class="note">這裡只是模擬輸入，示範角色如何跟著數值變化；不代表判斷情緒。</p>
+
+      <h2>匯出</h2>
+      <div class="row">
+        <button id="exportBtn">匯出目前角色 GLB</button>
+        <button id="shotBtn">存成 PNG</button>
+      </div>
+      <p class="note" id="exportNote">GLB 只包含目前的姿勢（模型、材質、部位名稱、掛載點），動畫沒有烘焙進檔案。</p>
+    </aside>
+  </main>
+
+  <script type="module" src="js/pets/demo.js"></script>
+</body>
+</html>

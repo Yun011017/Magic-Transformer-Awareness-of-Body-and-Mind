@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# 從 design.py 重新產生電路圖與 PCB（需要 KiCad 7 的 kicad-cli 與 pcbnew Python、Java、Freerouting）
+# 用法：FREEROUTING_JAR=/path/freerouting-1.9.0.jar bash tools/build.sh
+set -e
+T=$(cd "$(dirname "$0")" && pwd); B="$T/.."; W=$(mktemp -d)
+cd "$B"
+python3 "$T/gen_sch.py" magic_analog_board.kicad_sch
+kicad-cli sch export netlist --format kicadxml -o "$W/net.xml" magic_analog_board.kicad_sch
+python3 "$T/check.py" "$W/net.xml"
+python3 "$T/gen_pcb.py" magic_analog_board.kicad_pcb magic_analog_board.kicad_sch.uuids.json
+python3 -c "import pcbnew;b=pcbnew.LoadBoard('magic_analog_board.kicad_pcb');pcbnew.ExportSpecctraDSN(b,'$W/board.dsn')"
+(cd "$W" && xvfb-run -a java -jar "$FREEROUTING_JAR" -de board.dsn -do board.ses -mp 20 -dct 0)
+python3 "$T/ses_import.py" magic_analog_board.kicad_pcb "$W/board.ses" "$W/drc.rpt"
+grep -E "^\*\*" "$W/drc.rpt"

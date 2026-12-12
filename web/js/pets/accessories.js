@@ -1,0 +1,1490 @@
+// 配件系統：單品（ITEMS）與套裝（SETS）分開管理。所有角色都能穿戴所有單品與套裝，
+// 「推薦角色」只用來標示與排序。每件單品依角色的適配資料（fit.js）調整位置與掛法。
+//   cat：介面分類（頭飾、衣服…）
+//   zones：實際佔用的位置；位置重疊才互斥，不同位置可以混搭
+//   build(a)：a = 角色錨點＋適配資料 { surf, C, R, eyeX, eyeY, eyeR, parts, mounts, fit, top }
+//             回傳掛在 body 掛載點的群組；需要跟著角、翅膀、尾巴等部位動的零件放在 userData.extra
+
+import * as THREE from 'three';
+import { V, mat, lowBall, starGeometry, tube } from './core.js';
+
+// ---------- 柔和粉彩色票（取自參考圖） ----------
+const GOLD = '#f1d488', LAV = '#cdb7f0', LAV_D = '#b39be3', PURPLE = '#ad94e0', MINT = '#9de6cf', PINK = '#f5b3cc',
+  PEACH = '#f6cdb6', CREAM = '#fbf1e0', SAGE = '#a7b98a', MAUVE = '#c48fb8';
+const gold = () => mat(GOLD, { roughness: 0.4, metalness: 0.3 });
+const gemMat = (c) => mat(c, { roughness: 0.25, emissive: c, emissiveIntensity: 0.18 });
+const glassMat = (color, opacity) => new THREE.MeshStandardMaterial({
+  color, transparent: true, opacity, roughness: 0.08, metalness: 0.1, flatShading: true, depthWrite: false, side: THREE.DoubleSide,
+});
+const Z = V(0, 0, 1);
+const G = (name) => { const g = new THREE.Group(); g.name = name; return g; };
+const add = (parent, obj, x = 0, y = 0, z = 0) => { obj.position.set(x, y, z); parent.add(obj); return obj; };
+
+function gem(color, size = 0.03) {
+  const m = new THREE.Mesh(new THREE.OctahedronGeometry(size, 0), gemMat(color));
+  m.scale.set(1, 1.3, 0.7);
+  return m;
+}
+const star = (r, color = GOLD, depth = 0.025) => new THREE.Mesh(starGeometry(r, depth, 0.48), color === GOLD ? gold() : mat(color));
+const facing = (obj, dir) => { obj.quaternion.setFromUnitVectors(Z, dir.clone().normalize()); return obj; };
+
+// 沿曲線的扁平帶子（項鍊、頭帶、背帶、披風領口）。nrms：每點的「厚度」方向
+function ribbon(pts, nrms, w, th, material, closed = false) {
+  const n = pts.length, pos = [], idx = [];
+  for (let i = 0; i < n; i++) {
+    const a = pts[closed ? (i - 1 + n) % n : Math.max(0, i - 1)];
+    const b = pts[closed ? (i + 1) % n : Math.min(n - 1, i + 1)];
+    const t = b.clone().sub(a).normalize();
+    const nr = nrms[i].clone().normalize();
+    const bi = new THREE.Vector3().crossVectors(t, nr).normalize();
+    for (const [sw, sn] of [[1, 1], [-1, 1], [-1, -1], [1, -1]]) {
+      const p = pts[i].clone().addScaledVector(bi, (sw * w) / 2).addScaledVector(nr, (sn * th) / 2);
+      pos.push(p.x, p.y, p.z);
+    }
+  }
+  const segs = closed ? n : n - 1;
+  for (let i = 0; i < segs; i++) {
+    const j = (i + 1) % n;
+    for (let k = 0; k < 4; k++) {
+      const k2 = (k + 1) % 4;
+      idx.push(i * 4 + k, j * 4 + k, j * 4 + k2, i * 4 + k, j * 4 + k2, i * 4 + k2);
+    }
+  }
+  if (!closed) idx.push(0, 2, 1, 0, 3, 2, (n - 1) * 4, (n - 1) * 4 + 1, (n - 1) * 4 + 2, (n - 1) * 4, (n - 1) * 4 + 2, (n - 1) * 4 + 3);
+  let g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setIndex(idx);
+  g = g.toNonIndexed();
+  g.computeVertexNormals();
+  return new THREE.Mesh(g, material);
+}
+
+// 繞身體一圈（y：相對球心的高度；tilt>0 前面低後面高；θ=0 在正前方）
+function loopPoint(a, y, th, lift = 0.02, tilt = 0) {
+  const yy = y - tilt * Math.cos(th);
+  const k = Math.sqrt(Math.max(0.04, 1 - (yy / a.R.y) ** 2));
+  return V(a.C.x + (a.R.x * k + lift) * Math.sin(th), a.C.y + yy, a.C.z + (a.R.z * k + lift) * Math.cos(th));
+}
+function loop(a, y, { lift = 0.02, tilt = 0, n = 36, from = 0, to = Math.PI * 2 } = {}) {
+  const closed = to - from >= Math.PI * 2 - 1e-6;
+  const pts = [], nrms = [];
+  for (let i = 0; i < n; i++) {
+    const th = from + ((to - from) * i) / (closed ? n : n - 1);
+    pts.push(loopPoint(a, y, th, lift, tilt));
+    nrms.push(V(Math.sin(th), 0, Math.cos(th)));
+  }
+  return { pts, nrms, closed };
+}
+const loopBand = (a, y, w, th, material, o) => { const L = loop(a, y, o); return ribbon(L.pts, L.nrms, w, th, material, L.closed); };
+const outward = (th) => V(Math.sin(th), 0, Math.cos(th));
+// 貼著正面表面的曲線（x,y 是表面座標）
+function surfBand(a, xy, lift, w, th, material, back = false) {
+  const pts = xy.map(([x, y]) => a.surf.point(x, y, lift, back));
+  const nrms = xy.map(([x, y]) => a.surf.normal(x, y, back));
+  return ribbon(pts, nrms, w, th, material, false);
+}
+// 側邊背帶：在身體側面繞過「肩膀」的一圈（φ：從正前方往 +x 的角度）
+function sideStrap(a, phiFront, phiBack, yLow, yTop, lift, w, color, extraLift = () => 0) {
+  const pts = [], nrms = [];
+  const N = 22;
+  for (let i = 0; i <= N; i++) {
+    const s = i / N;
+    const phi = phiFront + (phiBack - phiFront) * s;
+    const y = yLow + (yTop - yLow) * Math.sin(Math.PI * s);
+    pts.push(loopPoint(a, y, phi, lift + extraLift(y)));
+    nrms.push(V(Math.sin(phi), (y / a.R.y) * 0.8, Math.cos(phi)));
+  }
+  return ribbon(pts, nrms, w, w * 0.45, mat(color), false);
+}
+// 往下彎、尖端下垂的圓錐（睡帽、葉帽）
+function bentCone(r, h, segs, bendX, droop, color) {
+  const g = new THREE.ConeGeometry(r, h, segs, 4, true);
+  const p = g.attributes.position;
+  for (let i = 0; i < p.count; i++) {
+    const f = (p.getY(i) + h / 2) / h;
+    p.setX(i, p.getX(i) + bendX * f * f);
+    p.setY(i, p.getY(i) - droop * f * f * f);
+  }
+  g.computeVertexNormals();
+  g.translate(0, h / 2, 0);
+  return new THREE.Mesh(g, mat(color, { side: THREE.DoubleSide }));
+}
+// 開口斗篷片：θ=0 正前方，從 th0 到 th1
+function capePanel(rTop, rBot, h, th0, th1, color, zScale = 1) {
+  const g = new THREE.CylinderGeometry(rTop, rBot, h, 9, 1, true, th0, th1 - th0);
+  g.translate(0, -h / 2, 0);
+  const m = new THREE.Mesh(g, mat(color, { side: THREE.DoubleSide }));
+  m.scale.z = zScale;
+  return m;
+}
+// 掛在項鍊上的小環
+function bail(r = 0.016, color = GOLD) {
+  const m = new THREE.Mesh(new THREE.TorusGeometry(r, r * 0.35, 4, 8), color === GOLD ? gold() : mat(color));
+  return m;
+}
+// 一支小枝珊瑚：主幹＋兩根分枝，尖端小圓球
+function coral(h, color) {
+  const g = G('coral');
+  const m = mat(color);
+  const stick = (x, y, len, rz, r) => {
+    const c = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.75, r, len, 5), m);
+    c.position.set(x - (Math.sin(rz) * len) / 2, y + (Math.cos(rz) * len) / 2, 0);
+    c.rotation.z = rz;
+    g.add(c);
+    const tip = lowBall(color, r * 1.05, 0);
+    tip.position.set(x - Math.sin(rz) * len, y + Math.cos(rz) * len, 0);
+    g.add(tip);
+  };
+  stick(0, 0, h, 0, 0.026);
+  stick(0, h * 0.45, h * 0.55, 0.85, 0.02);
+  stick(0, h * 0.55, h * 0.5, -0.85, 0.02);
+  return g;
+}
+// 小蝴蝶結（兩個三角翼＋結＋兩條尾巴），面向 +z
+function bow(size, color) {
+  const g = G('bow');
+  const m = mat(color);
+  for (const sx of [-1, 1]) {
+    const wing = new THREE.Mesh(new THREE.ConeGeometry(size * 0.55, size, 4), m);
+    wing.rotation.z = (Math.PI / 2) * sx;
+    wing.scale.set(1, 1, 0.5);
+    wing.position.x = size * 0.5 * sx;
+    g.add(wing);
+    const tail = new THREE.Mesh(new THREE.ConeGeometry(size * 0.22, size * 0.9, 4), m);
+    tail.rotation.z = Math.PI - 0.45 * sx;
+    tail.scale.z = 0.4;
+    tail.position.set(size * 0.22 * sx, -size * 0.45, -0.005);
+    g.add(tail);
+  }
+  g.add(lowBall(color, size * 0.24, 0));
+  return g;
+}
+// 髮夾（細長的扁環），沿 +x 方向
+function snapClip(len, color) {
+  const m = new THREE.Mesh(new THREE.TorusGeometry(len / 2, len * 0.055, 4, 14), mat(color));
+  m.scale.set(1, 0.36, 1);
+  return m;
+}
+
+
+// ---------- 掛載工具 ----------
+const RED = '#ef8fa6', YELLOW = '#f4d36b', DARK = '#4b3f73', CLEAR_AQUA = '#bfeef0';
+const sc = (a) => Math.max(0.75, Math.min(1.15, a.R.x / 0.4)); // 依角色身形微調大小
+
+// 掛到會動的部位上（角、觸角、翅膀、腳…）；成功回傳 true
+function onPart(g, a, spec, obj) {
+  if (!spec || !a.parts) return false;
+  let p = a.parts[spec.part];
+  if (!p) return false;
+  if (spec.child != null) p = p.children[spec.child];
+  if (!p) return false;
+  const s = spec.scale ?? 1;
+  if (spec.comp) {
+    obj.position.set(spec.pos[0] / p.scale.x, spec.pos[1] / p.scale.y, spec.pos[2] / p.scale.z);
+    obj.scale.set(s / p.scale.x, s / p.scale.y, s / p.scale.z);
+  } else {
+    obj.position.set(...spec.pos);
+    obj.scale.multiplyScalar(s);
+  }
+  if (spec.rot) obj.rotation.set(...spec.rot);
+  (g.userData.extra ||= []).push([p, obj]);
+  return true;
+}
+// 從球心往 dir 方向打到表面的點
+function surfaceHit(a, dir) {
+  const d = dir.clone().normalize();
+  const t = 1 / Math.sqrt((d.x / a.R.x) ** 2 + (d.y / a.R.y) ** 2 + (d.z / a.R.z) ** 2);
+  return a.C.clone().addScaledVector(d, t);
+}
+// 頭頂上方的支架底座（集雨傘、星盤、遮棚）
+function aboveBase(a) {
+  const f = a.fit.above;
+  return surfaceHit(a, V(0, f.y, f.z));
+}
+// 尾部配件：有尾巴的角色套在尾巴上，沒有的改掛在身體後下方的小支架
+// 配件以「Y 軸 = 尾巴方向、+Z = 朝上/朝外」建立
+function placeTail(g, a, obj) {
+  const t = a.fit.tail;
+  const m = t && a.mounts?.[t.mount];
+  if (m) {
+    if (t.axis === 'z') obj.rotation.x = -Math.PI / 2;
+    obj.scale.multiplyScalar(t.scale ?? 1);
+    (g.userData.extra ||= []).push([m, obj]);
+    return 'tail';
+  }
+  const y = Math.max(a.fit.below.y * 0.55, -0.6 * a.R.y);
+  const base = a.surf.point(0, y, 0, true);
+  const nrm = a.surf.normal(0, y, true);
+  const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.018, 0.09, 5), mat(LAV_D));
+  arm.position.copy(base).addScaledVector(nrm, 0.04);
+  facing(arm, nrm).rotateX(Math.PI / 2);
+  g.add(arm);
+  const holder = G('tail_holder');
+  holder.position.copy(base).addScaledVector(nrm, 0.1);
+  holder.rotation.y = Math.PI; // 裝飾面朝後
+  holder.add(obj);
+  obj.scale.multiplyScalar(0.85);
+  g.add(holder);
+  return 'bracket';
+}
+// 成對頭頂支架（沒有角或觸角的角色）：細頭箍＋兩根小柱
+function pairHeadband(g, a, make) {
+  const xy = [];
+  for (let i = 0; i <= 14; i++) {
+    const phi = 0.55 + ((Math.PI - 1.1) * i) / 14;
+    xy.push([Math.cos(phi) * 0.8 * a.R.x, Math.sin(phi) * 0.93 * a.R.y]);
+  }
+  g.add(surfBand(a, xy, 0.014, 0.03, 0.02, mat(LAV)));
+  for (const sx of [-1, 1]) {
+    const x = Math.cos(Math.PI / 2 - 0.62 * sx) * 0.8 * a.R.x, y = Math.sin(Math.PI / 2 - 0.62) * 0.93 * a.R.y;
+    const p = a.surf.point(x, y, 0.02);
+    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.015, 0.07, 5), mat(LAV_D));
+    post.position.copy(p).add(V(0, 0.03, 0));
+    g.add(post);
+    const o = make(sx);
+    o.position.copy(p).add(V(0, 0.07, 0));
+    o.rotation.z = -0.2 * sx;
+    g.add(o);
+  }
+}
+// 成對的小物件：有指定部位就掛在部位上，否則用 fallback(sx, obj)
+function placePair(g, a, specs, make, fallback) {
+  let ok = false;
+  if (specs && a.parts) for (const [i, sx] of [[0, -1], [1, 1]]) ok = onPart(g, a, specs[i], make(sx)) || ok;
+  if (!ok) fallback();
+  return ok;
+}
+// 側邊掛點（φ>0 右側、φ<0 左側）
+function sideSpot(a, side, lift, dy = 0) {
+  const f = a.fit.side;
+  const phi = f.phi * side;
+  return { p: loopPoint(a, f.y + dy, phi, lift), n: outward(phi), phi };
+}
+// 帶條紋的杯子（爆米花杯）
+function stripedCup(rTop, rBot, h, colA, colB, n = 10) {
+  let geo = new THREE.CylinderGeometry(rTop, rBot, h, n, 1, true).toNonIndexed();
+  const p = geo.attributes.position, cols = [];
+  const cA = new THREE.Color(colA), cB = new THREE.Color(colB);
+  for (let i = 0; i < p.count; i += 3) {
+    const x = (p.getX(i) + p.getX(i + 1) + p.getX(i + 2)) / 3, z = (p.getZ(i) + p.getZ(i + 1) + p.getZ(i + 2)) / 3;
+    const k = Math.floor(((Math.atan2(x, z) + Math.PI) / (Math.PI * 2)) * n) % 2;
+    const c = k ? cA : cB;
+    for (let j = 0; j < 3; j++) cols.push(c.r, c.g, c.b);
+  }
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(cols, 3));
+  geo.computeVertexNormals();
+  return new THREE.Mesh(geo, mat('#ffffff', { vertexColors: true, side: THREE.DoubleSide }));
+}
+const popcorn = (r = 0.028) => lowBall(CREAM, r, 0);
+// 小氣泡（虹彩透明球）
+const bubble = (r) => new THREE.Mesh(new THREE.IcosahedronGeometry(r, 1), glassMat('#dff6ff', 0.5));
+
+// ---------- 單品 ----------
+// cat：介面分類；zones：實際佔用的位置（同位置互斥），可以依角色決定；set：所屬套裝（只用來標示推薦）
+export const CATEGORIES = [
+  { id: 'all', name: '全部' },
+  { id: 'head', name: '頭飾' },
+  { id: 'face', name: '臉部飾品' },
+  { id: 'clothes', name: '衣服' },
+  { id: 'neckwaist', name: '頸部／腰部' },
+  { id: 'backside', name: '背部／側掛' },
+  { id: 'prop', name: '道具' },
+  { id: 'tail', name: '尾部／下方' },
+];
+
+export const ITEMS = [
+  // ====== 第一批：八款角色主題套裝（依參考圖，全角色適配） ======
+  {
+    id: 'rabbit_nightcap', name: '小睡帽', cat: 'head', tags: ['睡前'], zones: ['crown'],
+    build(a) {
+      const g = G(this.id), f = a.fit.crown;
+      const y = f.y;
+      g.add(loopBand(a, y, 0.06, 0.04, mat(CREAM), { lift: f.lift, tilt: f.tilt, n: 28 }));
+      const k = Math.sqrt(Math.max(0.05, 1 - (y / a.R.y) ** 2));
+      const cone = bentCone(a.R.x * k + 0.01, 0.3, 8, 0.16, 0.07, LAV);
+      cone.scale.z = a.R.z / a.R.x;
+      add(g, cone, a.C.x, a.C.y + y + 0.02, a.C.z - 0.01);
+      const s = add(g, star(0.042, GOLD, 0.02), a.C.x + 0.17, a.C.y + y + 0.25, a.C.z);
+      s.rotation.z = -0.4;
+      return g;
+    },
+  },
+  {
+    id: 'rabbit_star_necklace', name: '星星項鍊', cat: 'neckwaist', tags: ['星星'], zones: ['neck'],
+    build(a) {
+      const g = G(this.id), f = a.fit.neck;
+      g.add(loopBand(a, f.y, 0.026, 0.02, gold(), { lift: f.lift, tilt: f.tilt }));
+      add(g, new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.035, 0.03), gold()), ...loopPoint(a, f.y, Math.PI, f.lift + 0.005, f.tilt).toArray());
+      const th = f.pend, front = loopPoint(a, f.y, th, f.lift + 0.005, f.tilt);
+      const n = outward(th);
+      add(g, bail(), front.x, front.y - 0.02, front.z).rotation.y = th + Math.PI / 2;
+      const s = add(g, star(0.05, GOLD, 0.024), front.x + n.x * 0.012, front.y - 0.075, front.z + n.z * 0.012);
+      s.rotation.y = th;
+      add(g, gem(MINT, 0.018), front.x + n.x * 0.035, front.y - 0.075, front.z + n.z * 0.035);
+      return g;
+    },
+  },
+  {
+    id: 'rabbit_star_cape', name: '星紋短披風', cat: 'clothes', tags: ['星星'], zones: ['back'],
+    build(a) {
+      const g = G(this.id);
+      const zs = a.R.z / a.R.x;
+      if (a.fit.wings) return mantle(g, a, PURPLE, '#9c82d6', MINT, true);
+      const cape = G('cape');
+      const A0 = { ...a, C: V(0, 0, 0) };
+      const y = a.fit.neck.y + 0.13, h = 0.22;
+      const k = Math.sqrt(Math.max(0.05, 1 - (y / a.R.y) ** 2));
+      const rTop = a.R.x * k + 0.03;
+      add(cape, capePanel(rTop, rTop + 0.13, h, 0.42, Math.PI * 2 - 0.42, PURPLE, zs), 0, y + 0.01, 0);
+      cape.add(loopBand(A0, y + 0.015, 0.055, 0.035, mat('#9c82d6'), { lift: 0.035, n: 30 }));
+      const f = loopPoint(A0, y + 0.015, 0, 0.06);
+      add(cape, gem(MINT, 0.03), f.x, f.y, f.z);
+      for (const [th, yy] of [[1.2, -0.1], [-1.2, -0.1], [2.1, -0.07], [-2.1, -0.07], [Math.PI, -0.12], [1.7, -0.17], [-1.7, -0.17], [2.6, -0.17], [-2.6, -0.17]]) {
+        const r = rTop + ((-yy - 0.01) / h) * 0.13 + 0.014;
+        const s = add(cape, star(0.026, GOLD, 0.012), Math.sin(th) * r, y + yy, Math.cos(th) * r * zs);
+        facing(s, outward(th));
+      }
+      cape.position.copy(a.C);
+      cape.rotation.x = 0.3;
+      g.add(cape);
+      return g;
+    },
+  },
+  {
+    id: 'axolotl_bubble_helmet', name: '透明泡泡頭罩', cat: 'head', tags: ['泡泡'], zones: ['helmet'],
+    build(a) {
+      const g = G(this.id);
+      const H = a.fit.helmet || {};
+      const rho = H.rho ?? Math.max(a.R.x, a.R.y) * 1.35 + 0.02;
+      const S = a.C.clone().add(V(0, H.dy ?? 0.03, H.dz ?? 0));
+      const yOpen = -(H.open ?? 0.5) * rho; // 下方開口（相對 S）
+      const thMax = Math.acos(yOpen / rho);
+      const back = H.back; // 只罩住前半（蝸牛的殼在後面）
+      const geo = back ? new THREE.SphereGeometry(rho, 16, 10, -0.15 * Math.PI, 1.3 * Math.PI, 0, thMax)
+        : new THREE.SphereGeometry(rho, 16, 10, 0, Math.PI * 2, 0, thMax);
+      const shell = new THREE.Mesh(geo, glassMat('#dcf5ff', 0.2));
+      shell.position.copy(S);
+      shell.renderOrder = 2;
+      g.add(shell);
+      const rRing = Math.sqrt(rho * rho - yOpen * yOpen);
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(rRing, 0.026, 5, 28, back ? Math.PI * 1.3 : Math.PI * 2), mat(MINT));
+      ring.rotation.x = Math.PI / 2;
+      if (back) ring.rotation.z = -0.15 * Math.PI;
+      add(g, ring, S.x, S.y + yOpen, S.z);
+      // 角、耳朵、觸角、翅膀、鰓…從圓環孔穿出來；圓環掛在那個部位上一起動
+      // 只取部位名稱：孔的方向＝部位根部→部位中心（自動算），圓環掛在部位上一起動
+      const body = a.mounts?.body;
+      if (body && a.parts) {
+        body.updateWorldMatrix(true, false);
+        const toBody = body.matrixWorld.clone().invert();
+        for (const P of H.ports || []) {
+          const part = a.parts[P.part];
+          if (!part) continue;
+          part.updateWorldMatrix(true, true);
+          const from = new THREE.Vector3().setFromMatrixPosition(part.matrixWorld).applyMatrix4(toBody);
+          const ctr = new THREE.Box3().setFromObject(part, true).getCenter(new THREE.Vector3()).applyMatrix4(toBody);
+          const d = ctr.clone().sub(from);
+          if (d.length() < 0.02) d.copy(from).sub(S);
+          d.normalize();
+          const m = from.clone().sub(S);
+          const bq = m.dot(d), cq = m.lengthSq() - rho * rho;
+          const disc = bq * bq - cq;
+          if (disc < 0) continue;
+          const hit = from.clone().addScaledVector(d, -bq + Math.sqrt(disc));
+          const outN = hit.clone().sub(S).normalize();
+          const port = new THREE.Mesh(new THREE.TorusGeometry(P.r ?? 0.075, 0.02, 5, 12), mat(MINT));
+          if (P.oval) port.scale.set(1, P.oval, 1);
+          // 身體座標 → 部位座標
+          const M = new THREE.Matrix4().compose(hit, new THREE.Quaternion().setFromUnitVectors(Z, outN), port.scale.clone());
+          M.premultiply(body.matrixWorld).premultiply(part.matrixWorld.clone().invert());
+          M.decompose(port.position, port.quaternion, port.scale);
+          (g.userData.extra ||= []).push([part, port]);
+        }
+      }
+      const hi = lowBall('#ffffff', 0.05, 1, [1.6, 0.7, 0.3], { material: glassMat('#ffffff', 0.55) });
+      hi.position.copy(S).add(V(-0.48, 0.6, 0.5).multiplyScalar(rho));
+      hi.rotation.z = 0.6;
+      g.add(hi);
+      return g;
+    },
+  },
+  {
+    id: 'axolotl_shell_necklace', name: '貝殼項鍊', cat: 'neckwaist', tags: ['海洋'], zones: ['neck'],
+    build(a) {
+      const g = G(this.id), f = a.fit.neck;
+      g.add(loopBand(a, f.y, 0.045, 0.026, gold(), { lift: f.lift, tilt: f.tilt }));
+      for (const dx of [-0.08, 0.08]) {
+        const c = loopPoint(a, f.y, Math.PI + dx, f.lift + 0.01, f.tilt);
+        add(g, new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.05, 0.03), gold()), c.x, c.y, c.z).rotation.y = dx;
+      }
+      const th = f.pend, p = loopPoint(a, f.y, th, f.lift + 0.008, f.tilt), n = outward(th);
+      add(g, bail(0.014), p.x, p.y - 0.03, p.z).rotation.y = th + Math.PI / 2;
+      const shell = G('shell');
+      for (let i = 0; i < 5; i++) {
+        const ang = -0.75 + i * 0.375;
+        const lobe = lowBall(PINK, 1, 1, [0.024, 0.045, 0.018]);
+        lobe.position.set(Math.sin(ang) * 0.03, -Math.cos(ang) * 0.03, 0);
+        lobe.rotation.z = ang;
+        shell.add(lobe);
+      }
+      add(shell, lowBall(PINK, 0.018, 0), 0, 0.005, 0);
+      add(shell, gem(MINT, 0.014), 0, -0.03, 0.022);
+      add(g, shell, p.x + n.x * 0.02, p.y - 0.06, p.z + n.z * 0.02).rotation.y = th;
+      return g;
+    },
+  },
+  {
+    id: 'axolotl_coral', name: '珊瑚頭飾', cat: 'head', tags: ['海洋'], zones: ['crown'],
+    build(a) {
+      const g = G(this.id);
+      const X = 0.68 * a.R.x, Y = 0.96 * a.R.y;
+      const xy = [];
+      for (let i = 0; i <= 16; i++) {
+        const phi = 0.78 + ((Math.PI - 1.56) * i) / 16;
+        xy.push([Math.cos(phi) * X, Math.sin(phi) * Y]);
+      }
+      g.add(surfBand(a, xy, 0.018, 0.05, 0.03, mat(MINT)));
+      for (const [k, h, s] of [[0, 0.13, 1], [-0.5, 0.09, 0.8], [0.5, 0.09, 0.8]]) {
+        const phi = Math.PI / 2 + k * 0.6;
+        const x = Math.cos(phi) * X, y = Math.sin(phi) * Y;
+        const c = coral(h, PINK);
+        c.scale.setScalar(s);
+        c.position.copy(a.surf.point(x, y, 0.02));
+        c.rotation.z = -x * 1.6;
+        g.add(c);
+      }
+      const front = a.surf.point(0, Y * 0.96, 0.05);
+      add(g, gem(MINT, 0.026), front.x, front.y, front.z);
+      return g;
+    },
+  },
+  {
+    id: 'dragon_crown', name: '小皇冠', cat: 'head', tags: ['冒險'], zones: ['crown'],
+    build(a) {
+      const g = G(this.id);
+      const N = 10, R = 0.112, H = 0.08;
+      const geo = new THREE.CylinderGeometry(R, R * 1.06, H, N, 1, true);
+      const p = geo.attributes.position;
+      for (let i = 0; i < p.count; i++) if (p.getY(i) > 0 && (i % (N + 1)) % 2 === 0) p.setY(i, p.getY(i) + 0.065);
+      geo.computeVertexNormals();
+      const crown = G('crown_body');
+      crown.add(new THREE.Mesh(geo, mat(GOLD, { roughness: 0.4, metalness: 0.3, side: THREE.DoubleSide })));
+      add(crown, gem('#f39ac6', 0.03), 0, 0.01, R + 0.012);
+      for (let i = 0; i < 4; i++) {
+        const th = Math.PI / 4 + (i * Math.PI) / 2;
+        const arch = new THREE.Mesh(new THREE.TorusGeometry(0.018, 0.008, 4, 8, Math.PI), mat('#e3be62'));
+        arch.position.set(Math.sin(th) * R * 1.03, -H / 2 + 0.002, Math.cos(th) * R * 1.03);
+        arch.rotation.y = th;
+        crown.add(arch);
+      }
+      crown.position.copy(surfaceHit(a, V(0, 1, 0.3))).add(V(0, 0.005, 0));
+      crown.rotation.x = 0.32;
+      g.add(crown);
+      return g;
+    },
+  },
+  {
+    id: 'dragon_cape', name: '冒險短披風', cat: 'clothes', tags: ['冒險'], zones: ['back'],
+    build(a) { return mantle(G(this.id), a, MAUVE, '#b47ea8', GOLD, false); },
+  },
+  {
+    id: 'dragon_bag', name: '斜背小包', cat: 'backside', tags: ['冒險'], zones: ['side_r'],
+    build(a) {
+      const g = G(this.id), f = a.fit.side;
+      g.add(sideStrap(a, f.phiFront, f.phiBack, f.y + 0.04, 0.75 * a.R.y, 0.035, 0.04, LAV, (y) => (y < f.y + 0.2 ? (f.y + 0.2 - y) * 0.4 : 0)));
+      const phi = (f.phiFront + f.phiBack) / 2, y = f.y - 0.07;
+      const c = loopPoint(a, y, phi, 0.1);
+      const bag = G('bag');
+      bag.scale.setScalar(1.25);
+      const hex = new THREE.Mesh(new THREE.CylinderGeometry(0.105, 0.105, 0.075, 6), mat(PEACH));
+      hex.rotation.set(Math.PI / 2, 0, Math.PI / 6);
+      bag.add(hex);
+      const flap = new THREE.Mesh(new THREE.CylinderGeometry(0.108, 0.108, 0.082, 6, 1, false, -Math.PI / 2, Math.PI), mat(LAV));
+      flap.rotation.set(Math.PI / 2, 0, Math.PI / 6 + Math.PI / 2);
+      flap.scale.set(1, 1, 0.55);
+      flap.position.y = 0.03;
+      bag.add(flap);
+      add(bag, gem(MINT, 0.024), 0, 0.03, 0.05);
+      for (const sx of [-1, 1]) add(bag, new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.03, 0.03), gold()), 0.085 * sx, 0.075, 0);
+      bag.position.copy(c);
+      facing(bag, outward(phi));
+      g.add(bag);
+      return g;
+    },
+  },
+  {
+    id: 'jelly_star_clip', name: '星形髮夾', cat: 'head', tags: ['星星'], zones: ['head_r'],
+    build(a) {
+      const g = G(this.id);
+      const clip = G('clip');
+      add(clip, snapClip(0.15, LAV), 0.05, 0, 0);
+      add(clip, star(0.07, GOLD, 0.03), -0.01, 0, 0.025);
+      const x = 0.58 * a.R.x, y = 0.66 * a.R.y;
+      clip.position.copy(a.surf.point(x, y, 0.012));
+      a.surf.orient(clip, x, y);
+      clip.rotateZ(0.5);
+      g.add(clip);
+      return g;
+    },
+  },
+  {
+    id: 'jelly_pearls', name: '珍珠環', cat: 'neckwaist', tags: ['海洋'], zones: ['neck'],
+    build(a) {
+      const g = G(this.id), f = a.fit.neck;
+      g.add(loopBand(a, f.y, 0.022, 0.018, mat(LAV), { lift: f.lift, tilt: f.tilt }));
+      for (const d of [0, -0.3, 0.3, -0.6, 0.6]) {
+        const p = loopPoint(a, f.y, f.pend + d, f.lift + 0.02, f.tilt);
+        add(g, lowBall(CREAM, 0.036, 1), p.x, p.y, p.z);
+      }
+      const back = loopPoint(a, f.y, Math.PI, f.lift + 0.01, f.tilt);
+      add(g, new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.035, 0.03), mat(LAV_D)), back.x, back.y, back.z);
+      return g;
+    },
+  },
+  {
+    id: 'jelly_clear_hat', name: '透明小圓帽', cat: 'head', tags: ['海洋'], zones: ['crown'],
+    build(a) {
+      const g = G(this.id);
+      const hat = G('hat');
+      hat.add(new THREE.Mesh(new THREE.SphereGeometry(0.16, 12, 5, 0, Math.PI * 2, 0, Math.PI / 2), glassMat('#d9ccff', 0.42)));
+      hat.add(new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.26, 0.022, 16), glassMat('#d2c4fb', 0.55)));
+      add(hat, gem(MINT, 0.03), 0.2, 0.035, 0.1);
+      hat.scale.setScalar(Math.max(0.7, Math.min(1, a.R.x / 0.5)));
+      hat.position.copy(surfaceHit(a, V(0.08, 1, 0))).add(V(0, -0.02, 0));
+      hat.rotation.z = -0.12;
+      g.add(hat);
+      return g;
+    },
+  },
+  {
+    id: 'sprout_flower', name: '小花頭飾', cat: 'head', tags: ['花'], zones: ['head_r'],
+    build(a) {
+      const g = G(this.id);
+      const clip = G('clip');
+      add(clip, snapClip(0.15, MINT), 0.06, 0, 0);
+      const flower = G('flower');
+      for (let i = 0; i < 5; i++) {
+        const ang = (i / 5) * Math.PI * 2 + Math.PI / 2;
+        const petal = lowBall(PEACH, 1, 1, [0.055, 0.062, 0.024]);
+        petal.position.set(Math.cos(ang) * 0.064, Math.sin(ang) * 0.064, 0);
+        petal.rotation.z = ang - Math.PI / 2;
+        flower.add(petal);
+      }
+      add(flower, gem(GOLD, 0.03), 0, 0, 0.024).material = gold();
+      add(clip, flower, 0, 0, 0.022);
+      const x = 0.6 * a.R.x, y = 0.64 * a.R.y;
+      clip.position.copy(a.surf.point(x, y, 0.012));
+      a.surf.orient(clip, x, y);
+      clip.rotateZ(0.6);
+      g.add(clip);
+      return g;
+    },
+  },
+  {
+    id: 'sprout_acorn_bag', name: '橡實斜背包', cat: 'backside', tags: ['森林'], zones: ['side_r'],
+    build(a) {
+      const g = G(this.id), f = a.fit.side;
+      const collar = a.pet === 'sprout' ? (y) => (y < 0.02 && y > -0.24 ? 0.06 : 0) : () => 0;
+      g.add(sideStrap(a, f.phiFront, f.phiBack, f.y + 0.02, 0.77 * a.R.y, 0.03, 0.042, SAGE, collar));
+      const phi = (f.phiFront + f.phiBack) / 2, y = f.y - 0.08;
+      const c = loopPoint(a, y, phi, 0.15);
+      const bag = G('acorn');
+      bag.scale.setScalar(1.3);
+      add(bag, lowBall('#efd8b8', 0.09, 1, [1, 1.08, 0.95]), 0, -0.02, 0);
+      add(bag, lowBall(SAGE, 0.1, 1, [1.02, 0.55, 1]), 0, 0.045, 0);
+      add(bag, new THREE.Mesh(new THREE.ConeGeometry(0.018, 0.05, 5), mat('#93a777')), 0.005, 0.1, 0).rotation.z = -0.3;
+      add(bag, gem(GOLD, 0.02), 0, 0.04, 0.095).material = gold();
+      bag.position.copy(c);
+      facing(bag, outward(phi));
+      g.add(bag);
+      return g;
+    },
+  },
+  {
+    id: 'sprout_dew_necklace', name: '露珠項鍊', cat: 'neckwaist', tags: ['露水'], zones: ['neck'],
+    build(a) {
+      const g = G(this.id), f = a.fit.neck;
+      g.add(loopBand(a, f.y, 0.02, 0.016, gold(), { lift: f.lift, tilt: f.tilt }));
+      add(g, new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.03, 0.025), gold()), ...loopPoint(a, f.y, Math.PI, f.lift + 0.003, f.tilt).toArray());
+      const th = f.pend, p = loopPoint(a, f.y, th, f.lift + 0.008, f.tilt);
+      add(g, bail(0.013), p.x, p.y - 0.022, p.z).rotation.y = th + Math.PI / 2;
+      const m = glassMat(CLEAR_AQUA, 0.85);
+      m.depthWrite = true;
+      const tear = G('dewdrop');
+      add(tear, new THREE.Mesh(new THREE.ConeGeometry(0.038, 0.065, 6), m), 0, 0.03, 0);
+      tear.add(lowBall(CLEAR_AQUA, 0.038, 1, [1, 1, 1], { material: m }));
+      add(g, tear, p.x + Math.sin(th) * 0.03, p.y - 0.08, p.z + Math.cos(th) * 0.03);
+      return g;
+    },
+  },
+  {
+    id: 'moth_moon_clip', name: '月牙髮飾', cat: 'head', tags: ['月亮'], zones: ['crown'],
+    build(a) {
+      const g = G(this.id);
+      const X = 0.92 * a.R.x, Y = 0.89 * a.R.y;
+      const xy = [];
+      for (let i = 0; i <= 18; i++) {
+        const phi = 0.25 + ((Math.PI - 0.5) * i) / 18;
+        xy.push([Math.cos(phi) * X, Math.sin(phi) * Y]);
+      }
+      g.add(surfBand(a, xy, 0.016, 0.05, 0.028, mat(LAV)));
+      for (const sx of [-1, 1]) for (const k of [0.6, 0.9]) {
+        const x = Math.cos(Math.PI / 2 - k * sx) * X, y = Math.sin(Math.PI / 2 - k * sx) * Y;
+        const hole = lowBall(LAV_D, 0.013, 0, [1.5, 0.7, 0.5]);
+        hole.position.copy(a.surf.point(x, y, 0.031));
+        a.surf.orient(hole, x, y);
+        g.add(hole);
+      }
+      const top = a.surf.point(0, Y, 0.03);
+      const moon = new THREE.Mesh(new THREE.TorusGeometry(0.066, 0.022, 4, 12, Math.PI * 1.15), gold());
+      moon.position.copy(top).add(V(0, 0.06, 0.012));
+      moon.rotation.set(-0.25, 0, Math.PI - Math.PI * 0.075);
+      g.add(moon);
+      add(g, lowBall(MINT, 0.021, 1), top.x, top.y, top.z + 0.014);
+      return g;
+    },
+  },
+  {
+    id: 'moth_scarf', name: '小圍巾', cat: 'clothes', tags: ['暮色'], zones: ['neck'],
+    build(a) {
+      const g = G(this.id), f = a.fit.neck;
+      g.add(loopBand(a, f.y, 0.075, 0.04, mat('#e7b6dc'), { lift: f.lift + 0.012, tilt: f.tilt }));
+      const th = f.pend + 0.5, k = loopPoint(a, f.y, th, f.lift + 0.047, f.tilt);
+      add(g, lowBall('#e7b6dc', 0.045, 1), k.x, k.y, k.z);
+      for (const [rz, dx] of [[0.25, -0.02], [-0.35, 0.03]]) {
+        const tail = lowBall('#e7b6dc', 1, 1, [0.04, 0.085, 0.015]);
+        tail.position.set(k.x + dx, k.y - 0.08, k.z + 0.01);
+        tail.rotation.set(0, th, rz);
+        g.add(tail);
+      }
+      return g;
+    },
+  },
+  {
+    id: 'moth_stardust_belt', name: '星塵腰環', cat: 'neckwaist', tags: ['星星'], zones: ['waist'],
+    build(a) {
+      const g = G(this.id), f = a.fit.waist;
+      g.add(loopBand(a, f.y, 0.024, 0.02, gold(), { lift: f.lift + 0.005, tilt: f.tilt }));
+      add(g, new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.034, 0.03), gold()), ...loopPoint(a, f.y, Math.PI, f.lift + 0.01, f.tilt).toArray());
+      for (const [th, c] of [[-0.65, PINK], [0, MINT], [0.65, PINK]]) {
+        const p = loopPoint(a, f.y, th, f.lift + 0.01, f.tilt);
+        add(g, bail(0.011), p.x, p.y - 0.018, p.z).rotation.y = th + Math.PI / 2;
+        add(g, gem(c, 0.03), p.x, p.y - 0.065, p.z + 0.004);
+      }
+      return g;
+    },
+  },
+  {
+    id: 'ray_wave_band', name: '波浪額飾', cat: 'face', tags: ['海洋'], zones: ['brow'],
+    build(a) {
+      const g = G(this.id), f = a.fit.brow;
+      const y = f.y, k = Math.sqrt(Math.max(0.05, 1 - (y / a.R.y) ** 2));
+      const rx = f.rx ?? a.R.x * k + 0.03, rz = f.rz ?? a.R.z * k + 0.03;
+      const pts = [], nrms = [];
+      for (let i = 0; i <= 18; i++) {
+        const th = -1.45 + (2.9 * i) / 18;
+        pts.push(V(a.C.x + Math.sin(th) * rx, a.C.y + y - (1 - Math.cos(th)) * 0.025, a.C.z + Math.cos(th) * rz));
+        nrms.push(V(Math.sin(th) / rx, 0, Math.cos(th) / rz));
+      }
+      g.add(ribbon(pts, nrms, 0.042, 0.026, mat('#dccbf7')));
+      const wave = G('wave');
+      for (const sx of [-1, 1]) {
+        const lobe = lowBall(MINT, 1, 1, [0.085, 0.04, 0.025]);
+        lobe.position.set(0.065 * sx, 0.012, 0);
+        lobe.rotation.z = -0.22 * sx;
+        wave.add(lobe);
+        const curl = lowBall(MINT, 1, 1, [0.035, 0.028, 0.02]);
+        curl.position.set(0.145 * sx, -0.005, -0.008);
+        curl.rotation.z = 0.5 * sx;
+        wave.add(curl);
+      }
+      wave.scale.setScalar(1.25);
+      wave.position.set(a.C.x, a.C.y + y + 0.035, a.C.z + rz + 0.008);
+      wave.rotation.x = -0.25;
+      g.add(wave);
+      return g;
+    },
+  },
+  {
+    id: 'ray_star_back', name: '星形背飾', cat: 'backside', tags: ['星星'], zones: ['back'],
+    build(a) {
+      const g = G(this.id), y = a.fit.back.y;
+      g.add(loopBand(a, y, 0.045, 0.022, mat(LAV), { lift: 0.012, from: Math.PI - 0.9, to: Math.PI + 0.9, n: 14 }));
+      const p = loopPoint(a, y, Math.PI, 0.03);
+      add(g, star(0.085, '#f6dc86', 0.035), p.x, p.y, p.z).rotation.y = Math.PI;
+      add(g, gem(MINT, 0.022), p.x, p.y, p.z - 0.03);
+      return g;
+    },
+  },
+  {
+    id: 'ray_tail_ribbon', name: '尾部小緞帶', cat: 'tail', tags: ['緞帶'], zones: ['tail'],
+    build(a) {
+      const g = G(this.id), o = G('ribbon');
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.048, 0.013, 5, 14), mat(LAV));
+      ring.rotation.x = Math.PI / 2;
+      add(o, ring, 0, -0.05, 0);
+      add(o, bow(0.095, '#f2a7c3'), 0, -0.035, 0.06);
+      placeTail(g, a, o);
+      return g;
+    },
+  },
+  {
+    id: 'snail_leaf_cap', name: '葉子小帽', cat: 'head', tags: ['森林'], zones: ['crown'],
+    build(a) {
+      const g = G(this.id), y = a.fit.crown.y;
+      const k = Math.sqrt(Math.max(0.05, 1 - (y / a.R.y) ** 2));
+      const cap = G('leaf_cap');
+      const r = a.R.x * k + 0.045;
+      const cone = new THREE.Mesh(new THREE.ConeGeometry(r, 0.19, 8, 2, true), mat('#a9e2c4', { side: THREE.DoubleSide }));
+      cone.position.y = 0.095;
+      cone.scale.z = (a.R.z * k + 0.045) / r;
+      cap.add(cone);
+      const stem = new THREE.Mesh(new THREE.TorusGeometry(0.03, 0.009, 4, 8, Math.PI * 1.1), mat('#cfe9c8'));
+      stem.position.set(0, 0.2, -0.03);
+      stem.rotation.y = Math.PI / 2;
+      cap.add(stem);
+      cap.position.set(a.C.x, a.C.y + y, a.C.z - 0.01);
+      cap.rotation.x = -0.08;
+      g.add(cap);
+      return g;
+    },
+  },
+  {
+    id: 'snail_star_charm', name: '殼側星形吊飾', cat: 'backside', tags: ['星星'], zones: ['charm'],
+    build(a) {
+      const g = G(this.id), o = G('charm');
+      const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.025, 8), mat(LAV));
+      cap.rotation.z = Math.PI / 2;
+      o.add(cap);
+      add(o, new THREE.Mesh(new THREE.TorusGeometry(0.02, 0.007, 4, 8), mat(LAV)), 0.02, -0.035, 0).rotation.y = Math.PI / 2;
+      add(o, new THREE.Mesh(new THREE.TorusGeometry(0.02, 0.007, 4, 8), mat(LAV)), 0.02, -0.065, 0);
+      add(o, star(0.066, GOLD, 0.028), 0.022, -0.135, 0).rotation.y = Math.PI / 2;
+      // 晶殼蝸掛在殼側；其他角色掛在腰側
+      if (!onPart(g, a, a.fit.shellSide, o)) {
+        const f = a.fit.waist, phi = 1.25;
+        const p = loopPoint(a, f.y, phi, f.lift + 0.02);
+        o.position.copy(p);
+        o.rotation.y = phi - Math.PI / 2;
+        g.add(o);
+      }
+      return g;
+    },
+  },
+  {
+    id: 'snail_mail_bag', name: '小郵差包', cat: 'backside', tags: ['郵差'], zones: ['waist', 'side_l'],
+    build(a) {
+      const g = G(this.id), f = a.fit.waist;
+      g.add(loopBand(a, f.y, 0.045, 0.026, mat(LAV), { lift: f.lift, tilt: f.tilt }));
+      const th = -Math.PI / 2, p = loopPoint(a, f.y, th, f.lift + 0.04, f.tilt);
+      const bag = G('mail_bag');
+      bag.scale.setScalar(1.15);
+      add(bag, new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.15, 0.07), mat(PEACH)), 0, -0.07, 0);
+      const flap = new THREE.Mesh(new THREE.CylinderGeometry(0.115, 0.115, 0.012, 3), mat('#f9dccb'));
+      flap.rotation.set(Math.PI / 2, 0, 0);
+      flap.scale.set(1, 1, 0.62);
+      add(bag, flap, 0, -0.03, 0.037);
+      add(bag, gem(MINT, 0.022), 0, -0.068, 0.045);
+      for (const sx of [-1, 1]) add(bag, new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.06, 0.09), mat(LAV)), 0.055 * sx, 0.0, -0.005);
+      bag.position.copy(p);
+      facing(bag, outward(th));
+      g.add(bag);
+      return g;
+    },
+  },
+
+  // ====== 第二批：八套職人主題配件（依新參考圖，全角色適配） ======
+  // ---- 月亮維修員 ----
+  {
+    id: 'moon_headlamp', name: '星星工作燈', cat: 'head', tags: ['維修', '星星'], zones: ['crown'],
+    build(a) {
+      const g = G(this.id);
+      const X = 0.86 * a.R.x, Y = 0.92 * a.R.y;
+      const xy = [];
+      for (let i = 0; i <= 18; i++) {
+        const phi = 0.3 + ((Math.PI - 0.6) * i) / 18;
+        xy.push([Math.cos(phi) * X, Math.sin(phi) * Y]);
+      }
+      g.add(surfBand(a, xy, 0.016, 0.045, 0.03, mat(LAV_D)));
+      for (const sx of [-1, 1]) {
+        const x = Math.cos(Math.PI / 2 - 1.15 * sx) * X, y = Math.sin(Math.PI / 2 - 1.15) * Y;
+        const pad = lowBall('#d9c6f5', 0.035, 1, [1, 1.2, 0.7]);
+        pad.position.copy(a.surf.point(x, y, 0.03));
+        a.surf.orient(pad, x, y);
+        g.add(pad);
+      }
+      // 燈：從頭箍右上方伸出的小支架＋金色星星燈罩＋發光燈面
+      const px = Math.cos(Math.PI / 2 - 0.45) * X, py = Math.sin(Math.PI / 2 - 0.45) * Y;
+      const base = a.surf.point(px, py, 0.03);
+      const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.08, 5), mat('#e9e4f2', { metalness: 0.3 }));
+      arm.position.copy(base).add(V(0.01, 0.035, 0));
+      arm.rotation.z = -0.3;
+      g.add(arm);
+      const lamp = G('lamp');
+      lamp.add(star(0.07, GOLD, 0.045));
+      const glow = new THREE.Mesh(new THREE.CylinderGeometry(0.034, 0.034, 0.012, 12), mat('#fff6cf', { emissive: '#fff1a8', emissiveIntensity: 1.1, flatShading: false }));
+      glow.rotation.x = Math.PI / 2;
+      glow.position.z = 0.03;
+      lamp.add(glow);
+      lamp.position.copy(base).add(V(0.035, 0.09, 0.01));
+      lamp.rotation.set(-0.15, 0.25, -0.2);
+      g.add(lamp);
+      return g;
+    },
+  },
+  {
+    id: 'moon_tool_bib', name: '工具圍兜', cat: 'clothes', tags: ['維修'], zones: ['chest'],
+    build(a) {
+      const g = G(this.id);
+      const top = a.fit.neck.y + 0.03, h = Math.min(0.2, top + 0.92 * a.R.y), lift = a.fit.chest.lift;
+      const NU = 8, NV = 4, pos = [], idx = [], edge = [];
+      const P = (u, v) => {
+        const y = top - v * h - 0.05 * (1 - Math.abs(u)) * (v === 0 ? 1 : 1 - v); // 上緣 V 領
+        const k = Math.sqrt(Math.max(0.05, 1 - (y / a.R.y) ** 2));
+        const x = u * a.R.x * k * 0.66 * (1 - 0.18 * v);
+        return a.surf.point(x, y, lift);
+      };
+      for (let j = 0; j <= NV; j++) for (let i = 0; i <= NU; i++) { const p = P(-1 + (2 * i) / NU, j / NV); pos.push(p.x, p.y, p.z); }
+      for (let j = 0; j < NV; j++) for (let i = 0; i < NU; i++) {
+        const q = j * (NU + 1) + i;
+        idx.push(q, q + NU + 1, q + 1, q + 1, q + NU + 1, q + NU + 2);
+      }
+      let geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      geo.setIndex(idx);
+      geo = geo.toNonIndexed();
+      geo.computeVertexNormals();
+      g.add(new THREE.Mesh(geo, mat('#a8e3cf', { side: THREE.DoubleSide })));
+      // 奶油色滾邊
+      for (let i = 0; i <= NU; i++) edge.push(P(-1 + (2 * i) / NU, 0));
+      for (let j = 1; j <= NV; j++) edge.push(P(1, j / NV));
+      for (let i = NU - 1; i >= 0; i--) edge.push(P(-1 + (2 * i) / NU, 1));
+      for (let j = NV - 1; j >= 1; j--) edge.push(P(-1, j / NV));
+      const nrms = edge.map((p) => p.clone().sub(a.C).normalize());
+      g.add(ribbon(edge, nrms, 0.026, 0.02, mat(CREAM), true));
+      for (const u of [-0.85, 0.85]) {
+        const b = P(u, 0.12);
+        const btn = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.012, 8), gold());
+        btn.position.copy(b).addScaledVector(b.clone().sub(a.C).normalize(), 0.015);
+        facing(btn, b.clone().sub(a.C)).rotateX(Math.PI / 2);
+        g.add(btn);
+      }
+      // 金色扳手＋薄荷扣環
+      const c = P(0, 0.62), n = c.clone().sub(a.C).normalize();
+      const wrench = G('wrench');
+      add(wrench, new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.024, 0.016), gold()));
+      const head = new THREE.Mesh(new THREE.TorusGeometry(0.026, 0.011, 4, 8, Math.PI * 1.4), gold());
+      head.rotation.z = -Math.PI * 0.7 + Math.PI;
+      add(wrench, head, 0.085, 0, 0);
+      add(wrench, lowBall(GOLD, 0.017, 0), -0.08, 0, 0).material = gold();
+      add(wrench, new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.045, 0.024), mat(MINT)), 0, 0, 0.002);
+      wrench.position.copy(c).addScaledVector(n, 0.02);
+      facing(wrench, n);
+      g.add(wrench);
+      return g;
+    },
+  },
+  {
+    id: 'moon_repair_clamp', name: '月牙維修夾', cat: 'prop', tags: ['維修', '月亮'], zones: ['side_r'],
+    build(a) {
+      const g = G(this.id);
+      const clamp = G('clamp');
+      const c = new THREE.Mesh(new THREE.TorusGeometry(0.065, 0.03, 4, 10, Math.PI * 1.25), mat('#a8e3cf'));
+      c.rotation.set(Math.PI / 2, 0, -Math.PI * 0.62);
+      clamp.add(c);
+      const axle = add(clamp, new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.06, 6), gold()), 0.09, 0, 0);
+      axle.rotation.z = Math.PI / 2;
+      add(clamp, new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.05, 0.012), gold()), 0.12, 0.022, 0);
+      add(clamp, lowBall(GOLD, 0.016, 0), 0.12, 0.05, 0).material = gold();
+      add(clamp, gem(GOLD, 0.016), 0.07, 0, 0).material = gold();
+      const st = add(clamp, star(0.04, '#b79be6', 0.02), -0.02, -0.08, 0.06);
+      st.rotation.z = 0.3;
+      // 月眠兔：夾在月牙右下的邊緣；其他角色：側邊小支架
+      if (!onPart(g, a, a.fit.clamp, clamp)) {
+        const s = sideSpot(a, 1, 0.02, -0.02);
+        const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.12, 5), mat(LAV_D));
+        arm.position.copy(s.p).addScaledVector(s.n, 0.05);
+        facing(arm, s.n).rotateX(Math.PI / 2);
+        g.add(arm);
+        clamp.position.copy(s.p).addScaledVector(s.n, 0.1);
+        clamp.rotation.y = s.phi - Math.PI / 2;
+        g.add(clamp);
+      }
+      return g;
+    },
+  },
+  // ---- 泡泡汽水師 ----
+  {
+    id: 'soda_spiral_straw', name: '螺旋吸管夾', cat: 'head', tags: ['汽水', '泡泡'], zones: ['head_r'],
+    build(a) {
+      const g = G(this.id);
+      const o = G('straw');
+      const clip = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.04, 8, 1, true), mat('#a8e3cf', { side: THREE.DoubleSide }));
+      o.add(clip);
+      for (const sx of [-1, 1]) add(o, new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.05, 0.02), mat('#a8e3cf')), 0.03 * sx, -0.04, 0);
+      const pts = [];
+      for (let i = 0; i <= 28; i++) {
+        const t = i / 28;
+        pts.push(V(Math.sin(t * Math.PI * 3.2) * 0.05 * (1 - t * 0.3), 0.02 + t * 0.32, Math.cos(t * Math.PI * 3.2) * 0.03));
+      }
+      o.add(tube(pts, 0.022, PINK));
+      const tip = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.024, 0.03, 6, 1, true), mat(PINK, { side: THREE.DoubleSide }));
+      tip.position.copy(pts[pts.length - 1]).add(V(0, 0.01, 0));
+      o.add(tip);
+      // 泡泡螈：夾在右上方的鰓上；其他角色：夾在頭頂右側
+      if (!onPart(g, a, a.fit.straw, o)) {
+        o.position.copy(a.surf.point(0.55 * a.R.x, 0.72 * a.R.y, 0.03));
+        o.rotation.z = -0.25;
+        g.add(o);
+      }
+      return g;
+    },
+  },
+  {
+    id: 'soda_bubble_tank', name: '汽水氣泡罐', cat: 'backside', tags: ['汽水', '泡泡'], zones: ['side_l'],
+    build(a) {
+      const g = G(this.id);
+      const f = a.fit.side;
+      // 斜掛的薰衣草色背帶（只繞身體左半邊，不擋正面）
+      g.add(loopBand(a, f.y + 0.06, 0.04, 0.022, mat(LAV), { lift: 0.025, from: -Math.PI + 0.4, to: -0.35, n: 16 }));
+      const s = sideSpot(a, -1, 0.1, 0.02);
+      const tank = G('tank');
+      const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.06, 0.13, 3, 8), mat('#a8e3cf'));
+      tank.add(body);
+      const win = new THREE.Mesh(new THREE.CapsuleGeometry(0.048, 0.12, 3, 8), glassMat('#dffaf3', 0.45));
+      win.scale.z = 0.6;
+      add(tank, win, 0, 0, 0.03);
+      for (const y of [-0.065, 0, 0.065]) add(tank, lowBall('#86d9b4', 0.03, 1), 0, y, 0.035);
+      const capk = add(tank, new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.028, 0.025, 8), gold()), 0.068, 0.0, 0);
+      capk.rotation.z = Math.PI / 2;
+      for (const y of [-0.07, 0.07]) add(tank, new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.025, 0.13), mat(LAV)), -0.04, y, -0.01);
+      tank.position.copy(s.p);
+      tank.rotation.y = s.phi;
+      g.add(tank);
+      return g;
+    },
+  },
+  {
+    id: 'soda_bubble_wheel', name: '尾部泡泡輪', cat: 'tail', tags: ['汽水', '泡泡'], zones: ['tail'],
+    build(a) {
+      const g = G(this.id), o = G('wheel');
+      const clip = new THREE.Mesh(new THREE.TorusGeometry(0.05, 0.016, 4, 10, Math.PI * 1.6), mat(CREAM));
+      clip.rotation.set(Math.PI / 2, 0, Math.PI * 0.7);
+      o.add(clip);
+      add(o, new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.02, 0.07), mat(CREAM)), 0, 0, 0.08);
+      const ring = add(o, new THREE.Mesh(new THREE.TorusGeometry(0.1, 0.014, 4, 16), mat(CREAM)), 0, 0, 0.21);
+      ring.rotation.y = Math.PI / 2;
+      for (let i = 0; i < 3; i++) {
+        const ang = (i / 3) * Math.PI * 2 + Math.PI / 2;
+        add(o, bubble(0.042), 0, Math.cos(ang) * 0.05, 0.21 + Math.sin(ang) * 0.05);
+      }
+      add(o, gem(MINT, 0.02), 0, 0, 0.21).rotation.y = Math.PI / 2;
+      placeTail(g, a, o);
+      return g;
+    },
+  },
+  // ---- 焦糖爆米花師 ----
+  {
+    id: 'popcorn_horn_cups', name: '爆米花角套', cat: 'head', tags: ['點心'],
+    zones: (a) => (a.fit.pairTop ? ['pair_top'] : ['crown']),
+    build(a) {
+      const g = G(this.id);
+      const cup = (horn) => {
+        const o = G('popcorn_cup');
+        add(o, stripedCup(0.085, 0.068, 0.1, RED, CREAM), 0, 0, 0);
+        const rim = new THREE.Mesh(new THREE.TorusGeometry(0.085, 0.012, 4, 12), mat(CREAM));
+        rim.rotation.x = Math.PI / 2;
+        add(o, rim, 0, 0.05, 0);
+        for (let i = 0; i < 7; i++) {
+          const ang = (i / 7) * Math.PI * 2;
+          add(o, popcorn(0.03), Math.sin(ang) * 0.055, 0.065 + (i % 2) * 0.012, Math.cos(ang) * 0.055);
+        }
+        if (!horn) add(o, new THREE.Mesh(new THREE.ConeGeometry(0.045, 0.15, 6), mat('#f4e9de')), 0, 0.12, 0); // 沒有角的角色：附一個小角造型
+        return o;
+      };
+      placePair(g, a, a.fit.pairTop, () => cup(true), () => pairHeadband(g, a, () => { const c = cup(false); c.scale.setScalar(0.8); return c; }));
+      return g;
+    },
+  },
+  {
+    id: 'popcorn_tray_apron', name: '點心托盤圍裙', cat: 'clothes', tags: ['點心'], zones: ['waist'],
+    build(a) {
+      const g = G(this.id), f = a.fit.waist;
+      g.add(loopBand(a, f.y, 0.05, 0.03, mat('#b9a3e6'), { lift: f.lift + 0.012, tilt: f.tilt }));
+      const k = Math.sqrt(Math.max(0.05, 1 - (f.y / a.R.y) ** 2));
+      const r = a.R.x * k + f.lift + 0.02, zs = a.R.z / a.R.x;
+      // 裙片：一片一片，中間留縫
+      for (let i = 0; i < 9; i++) {
+        const t0 = (i / 9) * Math.PI * 2 + 0.04, t1 = ((i + 1) / 9) * Math.PI * 2 - 0.04;
+        const p = capePanel(r, r + 0.06, 0.13, t0, t1, '#c4b0ec', zs);
+        p.position.set(a.C.x, a.C.y + f.y - 0.01, a.C.z);
+        g.add(p);
+      }
+      const gp = loopPoint(a, f.y, 0.9, f.lift + 0.04, f.tilt);
+      add(g, gem(MINT, 0.026), gp.x, gp.y, gp.z);
+      // 前面的奶油色托盤＋爆米花
+      const fp = loopPoint(a, f.y - 0.03, 0, f.lift + 0.05, f.tilt);
+      const tray = G('tray');
+      const plate = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.11, 0.03, 10, 1, false, -Math.PI / 2, Math.PI), mat(CREAM));
+      tray.add(plate);
+      for (const [x, z, s] of [[0, 0.04, 1.2], [-0.05, 0.03, 1], [0.05, 0.03, 1], [-0.025, 0.07, 0.9], [0.03, 0.075, 0.9], [-0.075, 0.06, 0.8], [0.08, 0.06, 0.8]]) add(tray, popcorn(0.03 * s), x, 0.03, z);
+      tray.position.copy(fp);
+      g.add(tray);
+      return g;
+    },
+  },
+  {
+    id: 'popcorn_tail_spoon', name: '尾部攪糖匙', cat: 'tail', tags: ['點心'], zones: ['tail'],
+    build(a) {
+      const g = G(this.id), o = G('spoon');
+      const cuff = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.05, 8, 1, true), mat('#b9a3e6', { side: THREE.DoubleSide }));
+      o.add(cuff);
+      const holder = add(o, new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.045, 8, 1, true), mat('#b9a3e6', { side: THREE.DoubleSide })), 0, 0, 0.075);
+      holder.rotation.x = 0.4;
+      const spoon = G('spoon_body');
+      add(spoon, new THREE.Mesh(new THREE.CylinderGeometry(0.009, 0.011, 0.2, 5), gold()), 0, 0.02, 0);
+      const bowl = new THREE.Mesh(new THREE.SphereGeometry(0.04, 8, 4, 0, Math.PI * 2, 0, Math.PI / 2), mat(GOLD, { roughness: 0.4, metalness: 0.3, side: THREE.DoubleSide }));
+      bowl.scale.set(1, 0.45, 1.25);
+      bowl.rotation.x = Math.PI / 2;
+      add(spoon, bowl, 0, 0.13, 0.0);
+      spoon.position.set(0, 0, 0.075);
+      spoon.rotation.x = 0.4 - Math.PI / 2 + Math.PI;
+      o.add(spoon);
+      placeTail(g, a, o);
+      return g;
+    },
+  },
+  // ---- 深海廣播員 ----
+  {
+    id: 'radio_antenna', name: '訊號天線', cat: 'head', tags: ['廣播'], zones: ['head_r'],
+    build(a) {
+      const g = G(this.id), o = G('antenna');
+      add(o, new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.065, 0.025, 8), mat('#b9a3e6')));
+      o.add(tube([V(0, 0, 0), V(-0.01, 0.08, 0), V(-0.02, 0.17, 0)], 0.014, '#b9a3e6'));
+      o.add(tube([V(0, 0.05, 0), V(0.04, 0.09, 0), V(0.07, 0.11, 0)], 0.012, '#b9a3e6'));
+      add(o, lowBall('#a8e3cf', 0.036, 1), -0.02, 0.19, 0);
+      add(o, lowBall('#a8e3cf', 0.028, 1), 0.075, 0.125, 0);
+      const x = 0.42 * a.R.x, y = 0.86 * a.R.y;
+      o.position.copy(a.surf.point(x, y, 0.005, false));
+      const n = a.surf.normal(x, y);
+      o.quaternion.setFromUnitVectors(V(0, 1, 0), n.clone().lerp(V(0, 1, 0), 0.5).normalize());
+      g.add(o);
+      return g;
+    },
+  },
+  {
+    id: 'radio_tuning_ring', name: '收音調頻環', cat: 'neckwaist', tags: ['廣播'], zones: ['waist'],
+    build(a) {
+      const g = G(this.id), f = a.fit.waist;
+      g.add(loopBand(a, f.y, 0.04, 0.024, mat('#a8e3cf'), { lift: f.lift, tilt: f.tilt }));
+      const gp = loopPoint(a, f.y, -0.85, f.lift + 0.03, f.tilt);
+      add(g, gem(MINT, 0.032), gp.x, gp.y, gp.z);
+      const th = 0.5, p = loopPoint(a, f.y, th, f.lift + 0.035, f.tilt);
+      const panel = G('panel');
+      add(panel, new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.065, 0.03), mat(CREAM)));
+      for (let i = 0; i < 3; i++) add(panel, lowBall('#a993e0', 0.02, 0), -0.07 + i * 0.045, 0, 0.022);
+      for (let i = 0; i < 4; i++) add(panel, new THREE.Mesh(new THREE.BoxGeometry(0.009, 0.012 + i * 0.008, 0.01), gold()), 0.05 + i * 0.013, -0.01 + i * 0.004, 0.02);
+      panel.position.copy(p);
+      panel.rotation.y = th;
+      g.add(panel);
+      return g;
+    },
+  },
+  {
+    id: 'radio_tentacle_mic', name: '觸手麥克風', cat: 'prop', tags: ['廣播'],
+    zones: (a) => (a.fit.mic ? ['tentacle'] : a.fit.tail ? ['tail'] : ['side_r']),
+    build(a) {
+      const g = G(this.id), o = G('mic');
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.072, 0.018, 5, 14), mat('#a8e3cf'));
+      ring.rotation.x = Math.PI / 2;
+      o.add(ring);
+      add(o, lowBall('#b9a3e6', 0.018, 0), 0.09, 0, 0);
+      o.add(tube([V(0.09, 0, 0), V(0.11, 0.05, 0), V(0.12, 0.1, 0)], 0.012, '#b9a3e6'));
+      const head = G('mic_head');
+      const disc = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 0.035, 10), gold());
+      disc.rotation.x = Math.PI / 2;
+      head.add(disc);
+      for (let i = 0; i < 3; i++) add(head, new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.011, 0.01), mat(DARK)), 0, -0.02 + i * 0.02, 0.02);
+      head.position.set(0.12, 0.15, 0);
+      o.add(head);
+      if (onPart(g, a, a.fit.mic, o)) return g;
+      if (a.fit.tail) { placeTail(g, a, o); return g; }
+      const s = sideSpot(a, 1, 0.02, -0.04);
+      o.position.copy(s.p).addScaledVector(s.n, -0.02);
+      o.rotation.y = s.phi - Math.PI / 2;
+      o.scale.setScalar(0.85);
+      g.add(o);
+      return g;
+    },
+  },
+  // ---- 雨滴收集員 ----
+  {
+    id: 'dew_umbrella', name: '透明集雨傘', cat: 'head', tags: ['雨滴', '露水'], zones: ['above'],
+    build(a) {
+      const g = G(this.id);
+      const base = aboveBase(a);
+      const topY = Math.max(a.top + 0.13, base.y + 0.28);
+      const R = Math.max(0.46, a.R.x * 1.35), TH = 1.15, SY = 0.62; // 圓頂透明傘
+      const rimY = topY - R * SY * (1 - Math.cos(TH)) * 0.35;
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.02, topY + R * SY * 0.6 - base.y, 6), mat('#b9a3e6'));
+      pole.position.set(base.x, (base.y + topY + R * SY * 0.6) / 2, base.z);
+      g.add(pole);
+      // Y 字支架
+      for (const sx of [-1, 1]) g.add(tube([V(base.x, topY - 0.1, base.z), V(base.x + 0.06 * sx, topY - 0.04, base.z), V(base.x + 0.12 * sx, topY + 0.02, base.z)], 0.014, '#b9a3e6'));
+      const canopy = new THREE.Mesh(new THREE.SphereGeometry(R, 10, 4, 0, Math.PI * 2, 0, TH), glassMat('#bff0f0', 0.38));
+      canopy.scale.y = SY;
+      const cy = rimY - R * SY * Math.cos(TH);
+      canopy.position.set(base.x, cy, base.z);
+      canopy.renderOrder = 2;
+      g.add(canopy);
+      // 傘骨
+      for (let i = 0; i < 10; i++) {
+        const th = (i / 10) * Math.PI * 2, pts = [];
+        for (let k = 0; k <= 5; k++) {
+          const ph = (TH * k) / 5;
+          pts.push(V(base.x + Math.sin(th) * Math.sin(ph) * (R + 0.006), cy + Math.cos(ph) * R * SY, base.z + Math.cos(th) * Math.sin(ph) * (R + 0.006)));
+        }
+        g.add(tube(pts, 0.006, '#c9b3f0'));
+        add(g, lowBall('#c9b3f0', 0.022, 0), pts[5].x, pts[5].y - 0.01, pts[5].z);
+      }
+      add(g, gem(MINT, 0.035), base.x, cy + R * SY + 0.03, base.z);
+      return g;
+    },
+  },
+  {
+    id: 'dew_side_bottles', name: '雙側露水瓶', cat: 'backside', tags: ['雨滴', '露水'], zones: ['waist', 'side_l', 'side_r'],
+    build(a) {
+      const g = G(this.id), f = a.fit.waist;
+      g.add(loopBand(a, f.y, 0.03, 0.02, mat('#9fc48a'), { lift: f.lift, tilt: f.tilt }));
+      for (const sx of [-1, 1]) {
+        const th = (Math.PI / 2) * sx, p = loopPoint(a, f.y, th, f.lift + 0.075, f.tilt);
+        const b = G('bottle');
+        const glass = glassMat('#e6fbff', 0.45);
+        add(b, new THREE.Mesh(new THREE.IcosahedronGeometry(0.065, 1), glass), 0, -0.07, 0);
+        add(b, new THREE.Mesh(new THREE.ConeGeometry(0.045, 0.06, 6), glass), 0, -0.01, 0);
+        add(b, new THREE.Mesh(new THREE.ConeGeometry(0.03, 0.05, 6), mat('#4fd3d9', { emissive: '#4fd3d9', emissiveIntensity: 0.2 })), 0, -0.06, 0);
+        add(b, lowBall('#4fd3d9', 0.03, 1), 0, -0.085, 0);
+        add(b, new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.035, 0.03, 8), mat('#c9b3f0')), 0, 0.025, 0);
+        add(b, new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.04, 0.03), mat('#9fc48a')), 0, 0.055, -0.02);
+        b.add(tube([V(0, 0.04, 0), V(0.02, 0.12, 0.0), V(0.0, 0.2, -0.01), V(-0.025, 0.24, -0.01)], 0.011, '#cfeff2', { material: glassMat('#cfeff2', 0.7) }));
+        b.position.copy(p);
+        b.rotation.y = th + (sx > 0 ? Math.PI : 0) - Math.PI / 2 * sx + (sx > 0 ? 0 : Math.PI);
+        g.add(b);
+      }
+      return g;
+    },
+  },
+  {
+    id: 'dew_rain_boots', name: '小雨靴', cat: 'tail', tags: ['雨滴'], zones: ['feet'],
+    build(a) {
+      const g = G(this.id);
+      const boot = () => {
+        const o = G('boot');
+        add(o, new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.065, 0.08, 8, 1, true), mat(YELLOW, { side: THREE.DoubleSide })), 0, 0.0, 0);
+        add(o, lowBall(YELLOW, 1, 1, [0.07, 0.035, 0.09]), 0, -0.045, 0.02);
+        const cuff = new THREE.Mesh(new THREE.TorusGeometry(0.062, 0.016, 4, 10), mat('#a8e3cf'));
+        cuff.rotation.x = Math.PI / 2;
+        add(o, cuff, 0, 0.04, 0);
+        return o;
+      };
+      placePair(g, a, a.fit.feet, () => boot(), () => {
+        // 沒有腳的角色：一雙小雨靴用細繩掛在身體下方
+        for (const sx of [-1, 1]) {
+          const top = a.surf.point(0.12 * sx, Math.max(a.fit.below.y, -a.R.y) * 0.92, 0);
+          const len = 0.1;
+          const thread = new THREE.Mesh(new THREE.CylinderGeometry(0.005, 0.005, len, 4), mat('#b9a3e6'));
+          thread.position.copy(top).add(V(0, -len / 2, 0));
+          g.add(thread);
+          const b = boot();
+          b.scale.setScalar(0.8);
+          b.position.copy(top).add(V(0, -len - 0.03, 0));
+          g.add(b);
+        }
+      });
+      return g;
+    },
+  },
+  // ---- 夢境裁縫師 ----
+  {
+    id: 'tailor_spools', name: '觸角線軸套', cat: 'head', tags: ['裁縫'],
+    zones: (a) => (a.fit.pairTop ? ['pair_top'] : ['crown']),
+    build(a) {
+      const g = G(this.id);
+      const spool = (sx) => {
+        const o = G('spool');
+        add(o, new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.065, 10), mat('#e59ab3')));
+        for (const y of [-0.04, 0.04]) add(o, new THREE.Mesh(new THREE.CylinderGeometry(0.062, 0.062, 0.016, 10), mat(CREAM)), 0, y, 0);
+        if (sx > 0) o.add(tube([V(0.045, 0.0, 0), V(0.1, 0.0, 0.01), V(0.12, 0.05, 0), V(0.09, 0.07, 0), V(0.085, 0.045, 0)], 0.009, '#b18ee0'));
+        return o;
+      };
+      placePair(g, a, a.fit.pairTop, spool, () => pairHeadband(g, a, spool));
+      return g;
+    },
+  },
+  {
+    id: 'tailor_tool_belt', name: '裁縫工具腰帶', cat: 'neckwaist', tags: ['裁縫'], zones: ['waist'],
+    build(a) {
+      const g = G(this.id), f = a.fit.waist;
+      g.add(loopBand(a, f.y, 0.045, 0.026, mat(CREAM), { lift: f.lift, tilt: f.tilt }));
+      // 金色剪刀
+      const th1 = -0.6, p1 = loopPoint(a, f.y, th1, f.lift + 0.03, f.tilt);
+      const sc1 = G('scissors');
+      for (const sx of [-1, 1]) {
+        const ring = add(sc1, new THREE.Mesh(new THREE.TorusGeometry(0.022, 0.008, 4, 10), gold()), 0.025 * sx, 0.03, 0);
+        ring.rotation.z = 0.3 * sx;
+        const blade = add(sc1, new THREE.Mesh(new THREE.ConeGeometry(0.014, 0.1, 4), gold()), 0.012 * sx, -0.035, 0);
+        blade.rotation.z = Math.PI + 0.2 * sx;
+      }
+      sc1.position.copy(p1);
+      sc1.rotation.set(0, th1, 0.4);
+      g.add(sc1);
+      // 薄荷色頂針
+      const th2 = 0.6, p2 = loopPoint(a, f.y - 0.02, th2, f.lift + 0.05, f.tilt);
+      const th = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.05, 0.08, 8), mat('#a8e3cf'));
+      add(g, th, p2.x, p2.y, p2.z);
+      add(g, lowBall('#a8e3cf', 0.035, 1, [1, 0.6, 1]), p2.x, p2.y + 0.04, p2.z);
+      return g;
+    },
+  },
+  {
+    id: 'tailor_ruler_clips', name: '翅膀量尺夾', cat: 'prop', tags: ['裁縫'], zones: ['wingclip'],
+    build(a) {
+      const g = G(this.id);
+      const clip = () => {
+        const o = G('ruler_clip');
+        add(o, new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.055, 0.05), mat('#a8e3cf')));
+        for (let i = 0; i < 3; i++) add(o, new THREE.Mesh(new THREE.BoxGeometry(0.006, 0.025, 0.006), gold()), -0.02 + i * 0.018, 0.005, 0.027);
+        add(o, new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.065, 0.065), mat('#b9a3e6')), 0.06, 0, 0);
+        return o;
+      };
+      placePair(g, a, a.fit.clips, clip, () => {
+        for (const sx of [-1, 1]) {
+          const s = sideSpot(a, sx, 0.03, 0.05);
+          const c = clip();
+          c.position.copy(s.p);
+          c.rotation.y = s.phi - Math.PI / 2;
+          g.add(c);
+        }
+      });
+      return g;
+    },
+  },
+  // ---- 星圖測繪員 ----
+  {
+    id: 'chart_astrolabe', name: '背部星盤', cat: 'backside', tags: ['星星', '測繪'], zones: ['above'],
+    build(a) {
+      const g = G(this.id), o = G('astrolabe');
+      add(o, new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.11, 0.04, 8), mat('#b9a3e6')));
+      for (const sx of [-1, 1]) add(o, lowBall(GOLD, 0.014, 0), 0.085 * sx, 0.02, 0.03).material = gold();
+      add(o, new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.32, 5), mat('#9f8fc8')), 0, 0.17, 0);
+      const ringG = add(o, new THREE.Mesh(new THREE.TorusGeometry(0.11, 0.014, 4, 16), gold()), 0, 0.17, 0);
+      ringG.rotation.y = 0.5;
+      const ringM = add(o, new THREE.Mesh(new THREE.TorusGeometry(0.11, 0.014, 4, 16), mat('#a8e3cf')), 0, 0.17, 0);
+      ringM.rotation.y = -0.9;
+      add(o, new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.006, 0.22, 4), mat('#9f8fc8')), 0, 0.17, 0).rotation.z = Math.PI / 2;
+      const st = add(o, new THREE.Mesh(new THREE.OctahedronGeometry(0.045, 0), gold()), 0, 0.17, 0);
+      st.scale.set(0.75, 1.3, 0.5);
+      add(o, gem(GOLD, 0.03), 0, 0.33, 0).material = gold();
+      for (const sx of [-1, 1]) add(o, gem(MINT, 0.022), Math.cos(-0.9) * 0.125 * sx, 0.17, Math.sin(0.9) * 0.125 * sx).rotation.z = Math.PI / 2;
+      if (!onPart(g, a, a.fit.shellTop, o)) {
+        o.position.copy(aboveBase(a)).add(V(0, 0.01, 0));
+        o.scale.setScalar(sc(a));
+        g.add(o);
+      }
+      return g;
+    },
+  },
+  {
+    id: 'chart_star_map', name: '折疊星圖', cat: 'prop', tags: ['星星', '測繪'], zones: ['side_r'],
+    build(a) {
+      const g = G(this.id), o = G('star_map');
+      for (const sx of [-1, 1]) {
+        const page = G('page');
+        add(page, new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.17, 0.012), mat('#b9a3e6')));
+        add(page, new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.15, 0.006), mat(DARK)), 0, 0, 0.008);
+        page.position.x = 0.065 * sx;
+        const hinge = G('hinge');
+        hinge.rotation.y = -0.3 * sx;
+        hinge.add(page);
+        o.add(hinge);
+      }
+      // 星星與連線（在右頁）
+      const pts = [V(-0.09, 0.04, 0.02), V(0.04, 0.0, 0.03), V(-0.05, -0.05, 0.02)];
+      for (const p of pts) add(o, star(0.022, GOLD, 0.01), p.x, p.y, p.z + 0.012);
+      for (let i = 0; i < 2; i++) {
+        const A = pts[i], B = pts[i + 1], len = A.distanceTo(B);
+        const ln = new THREE.Mesh(new THREE.CylinderGeometry(0.004, 0.004, len, 4), mat(MINT));
+        ln.position.copy(A).add(B).multiplyScalar(0.5).add(V(0, 0, 0.01));
+        ln.quaternion.setFromUnitVectors(V(0, 1, 0), B.clone().sub(A).normalize());
+        o.add(ln);
+      }
+      add(o, new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.19, 8), mat(CREAM)), -0.14, 0, -0.02);
+      const s = sideSpot(a, 1, 0.12, 0.04);
+      o.position.copy(s.p);
+      o.rotation.y = s.phi - 0.5;
+      o.scale.setScalar(0.95);
+      g.add(o);
+      return g;
+    },
+  },
+  {
+    id: 'chart_tail_compass', name: '尾部指南針', cat: 'tail', tags: ['測繪'], zones: ['tail'],
+    build(a) {
+      const g = G(this.id), o = G('compass');
+      o.add(new THREE.Mesh(new THREE.CylinderGeometry(0.058, 0.058, 0.055, 8, 1, true), mat('#b9a3e6', { side: THREE.DoubleSide })));
+      const disc = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.022, 10), gold());
+      disc.rotation.x = Math.PI / 2;
+      add(o, disc, 0, 0, 0.065);
+      const needle = add(o, new THREE.Mesh(new THREE.OctahedronGeometry(0.03, 0), mat(MINT, { emissive: MINT, emissiveIntensity: 0.15 })), 0, 0, 0.08);
+      needle.scale.set(0.45, 1.1, 0.3);
+      needle.rotation.z = 0.6;
+      for (const sx of [-1, 1]) add(o, lowBall(GOLD, 0.012, 0), 0.062 * sx, 0, 0.04).material = gold();
+      placeTail(g, a, o);
+      return g;
+    },
+  },
+  // ---- 移動點心屋 ----
+  {
+    id: 'bakery_awning', name: '螺殼遮棚', cat: 'backside', tags: ['點心', '麵包'], zones: ['above'],
+    build(a) {
+      const g = G(this.id), o = G('awning');
+      const W = 0.5, D = 0.3, NX = 8;
+      let geo = new THREE.PlaneGeometry(W, D, NX, 3);
+      geo.rotateX(-Math.PI / 2);
+      const p = geo.attributes.position;
+      for (let i = 0; i < p.count; i++) {
+        const z = p.getZ(i), x = p.getX(i);
+        p.setY(i, 0.08 - Math.abs(z) * 0.45 - (x / W) ** 2 * 0.06);
+      }
+      geo = geo.toNonIndexed();
+      const cols = [], cM = new THREE.Color('#9fe0c6'), cC = new THREE.Color('#fbf3dc');
+      for (let i = 0; i < geo.attributes.position.count; i += 3) {
+        const x = (geo.attributes.position.getX(i) + geo.attributes.position.getX(i + 1) + geo.attributes.position.getX(i + 2)) / 3;
+        const c = Math.floor(((x + W / 2) / W) * NX) % 2 ? cC : cM;
+        for (let j = 0; j < 3; j++) cols.push(c.r, c.g, c.b);
+      }
+      geo.setAttribute('color', new THREE.Float32BufferAttribute(cols, 3));
+      geo.computeVertexNormals();
+      add(o, new THREE.Mesh(geo, mat('#ffffff', { vertexColors: true, side: THREE.DoubleSide })), 0, 0.2, 0);
+      // 前後的波浪邊
+      for (const sz of [-1, 1]) for (let i = 0; i < NX; i++) {
+        const x = -W / 2 + (i + 0.5) * (W / NX);
+        const sc2 = lowBall(i % 2 ? '#fbf3dc' : '#9fe0c6', 1, 0, [W / NX / 2, 0.03, 0.012]);
+        sc2.position.set(x, 0.2 + 0.08 - (D / 2) * 0.45 - (x / W) ** 2 * 0.06 - 0.025, (sz * D) / 2);
+        o.add(sc2);
+      }
+      for (const sx of [-1, 1]) {
+        add(o, new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.22, 0.035), mat('#a993e0')), 0.17 * sx, 0.09, 0);
+        add(o, gem('#f2d9f5', 0.02), 0.17 * sx, 0.0, 0.025);
+      }
+      if (!onPart(g, a, a.fit.shellTop, o)) {
+        const base = aboveBase(a);
+        const lift = Math.max(0, a.top - base.y - 0.12);
+        o.position.copy(base);
+        o.children.forEach((c) => { c.position.y += lift; });
+        if (lift > 0) for (const sx of [-1, 1]) add(o, new THREE.Mesh(new THREE.BoxGeometry(0.03, lift + 0.02, 0.03), mat('#a993e0')), 0.17 * sx, lift / 2, 0);
+        o.scale.setScalar(sc(a));
+        g.add(o);
+      }
+      return g;
+    },
+  },
+  {
+    id: 'bakery_croissant_case', name: '可頌展示櫃', cat: 'prop', tags: ['點心', '麵包'], zones: ['side_l'],
+    build(a) {
+      const g = G(this.id), o = G('case');
+      add(o, new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.025, 0.13), mat(CREAM)));
+      const dome = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.24, 6, 1, false, 0, Math.PI), glassMat('#e2d8ff', 0.35));
+      dome.rotation.z = Math.PI / 2;
+      dome.scale.set(1, 1, 1.05);
+      add(o, dome, 0, 0.012, 0);
+      for (const x of [-0.055, 0.055]) {
+        const cr = new THREE.Mesh(new THREE.TorusGeometry(0.03, 0.017, 5, 8, Math.PI * 1.2), mat('#f0c766'));
+        cr.rotation.set(Math.PI / 2, 0, -Math.PI * 0.1);
+        add(o, cr, x, 0.03, 0);
+      }
+      for (const sx of [-1, 1]) {
+        add(o, new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.07, 0.03), mat('#a993e0')), 0.09 * sx, -0.045, -0.04);
+        add(o, gem('#f2d9f5', 0.014), 0.09 * sx, -0.07, -0.02);
+      }
+      const s = sideSpot(a, -1, 0.1, 0.02);
+      o.position.copy(s.p);
+      o.rotation.y = s.phi - Math.PI / 2 + Math.PI;
+      g.add(o);
+      return g;
+    },
+  },
+  {
+    id: 'bakery_oven_door', name: '迷你烤箱門', cat: 'backside', tags: ['點心', '麵包'], zones: ['back'],
+    build(a) {
+      const g = G(this.id), o = G('oven_door');
+      add(o, new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.19, 0.04), mat('#f3b8c8')));
+      add(o, new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.09, 0.02), mat('#f6d77a', { emissive: '#f6c94a', emissiveIntensity: 0.25 })), 0, 0.025, 0.018);
+      const handle = add(o, new THREE.Mesh(new THREE.CylinderGeometry(0.01, 0.01, 0.11, 6), gold()), 0, -0.055, 0.04);
+      handle.rotation.z = Math.PI / 2;
+      for (const sx of [-1, 1]) add(o, new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.012, 0.025), gold()), 0.05 * sx, -0.055, 0.028);
+      for (const y of [-0.05, 0.05]) add(o, gem(GOLD, 0.016), -0.092, y, 0).material = gold();
+      if (!onPart(g, a, a.fit.shellBack, o)) {
+        const y = a.fit.back.y;
+        o.position.copy(a.surf.point(0, y, 0.035, true));
+        o.quaternion.setFromUnitVectors(Z, a.surf.normal(0, y, true));
+        g.add(o);
+      }
+      return g;
+    },
+  },
+];
+
+// 有翅膀（或大鰭）的角色：披風改成披在肩上、背後留開口
+function mantle(g, a, color, collarColor, claspColor, stars) {
+  const f = a.fit.neck, y = f.y, h = 0.22, tilt = a.fit.wings ? -0.07 : -0.04;
+  const k = Math.sqrt(Math.max(0.05, 1 - (y / a.R.y) ** 2));
+  const rTop = a.R.x * k + 0.04, zs = a.R.z / a.R.x;
+  const back = a.fit.wings ? 2.0 : 2.6;
+  for (const [t0, t1] of [[0.5, back], [Math.PI * 2 - back, Math.PI * 2 - 0.5]]) {
+    const pnl = capePanel(rTop, rTop + 0.12, h, t0, t1, color, zs);
+    pnl.position.set(a.C.x, a.C.y + y + 0.01, a.C.z);
+    pnl.rotation.x = -0.12;
+    g.add(pnl);
+    if (stars) for (const t of [t0 + 0.4, (t0 + t1) / 2 + 0.1, t1 - 0.4]) {
+      const r = rTop + 0.06 + 0.012;
+      const s = star(0.026, GOLD, 0.012);
+      s.position.set(a.C.x + Math.sin(t) * r, a.C.y + y - 0.1, a.C.z + Math.cos(t) * r * zs);
+      facing(s, outward(t));
+      g.add(s);
+    }
+  }
+  g.add(loopBand(a, y + 0.02, 0.06, 0.04, mat(collarColor), { lift: 0.045, n: 30, tilt }));
+  const fp = loopPoint(a, y + 0.02, 0, 0.075, tilt);
+  const clasp = add(g, gem(claspColor, 0.034), fp.x, fp.y, fp.z);
+  if (claspColor === GOLD) clasp.material = gold();
+  return g;
+}
+
+// ---------- 套裝：推薦搭配（任何角色都能套用，套裝只是多款單品的預設組合） ----------
+export const SETS = [
+  { id: 'set_rabbit_dream', name: '星夜好眠', pet: 'rabbit', items: ['rabbit_nightcap', 'rabbit_star_necklace', 'rabbit_star_cape'] },
+  { id: 'set_axolotl_bubble', name: '泡泡潛水', pet: 'axolotl', items: ['axolotl_bubble_helmet', 'axolotl_shell_necklace', 'axolotl_coral'] },
+  { id: 'set_dragon_adventure', name: '小小冒險家', pet: 'dragon', items: ['dragon_crown', 'dragon_cape', 'dragon_bag'] },
+  { id: 'set_jelly_starlight', name: '星光小禮帽', pet: 'jelly', items: ['jelly_star_clip', 'jelly_pearls', 'jelly_clear_hat'] },
+  { id: 'set_sprout_garden', name: '晨露花園', pet: 'sprout', items: ['sprout_flower', 'sprout_acorn_bag', 'sprout_dew_necklace'] },
+  { id: 'set_moth_dusk', name: '暮色月光', pet: 'moth', items: ['moth_moon_clip', 'moth_scarf', 'moth_stardust_belt'] },
+  { id: 'set_ray_river', name: '星河漫遊', pet: 'ray', items: ['ray_wave_band', 'ray_star_back', 'ray_tail_ribbon'] },
+  { id: 'set_snail_post', name: '苔蘚郵差', pet: 'snail', items: ['snail_leaf_cap', 'snail_star_charm', 'snail_mail_bag'] },
+  { id: 'set_moon_mechanic', name: '月亮維修員', pet: 'rabbit', items: ['moon_headlamp', 'moon_tool_bib', 'moon_repair_clamp'] },
+  { id: 'set_bubble_soda', name: '泡泡汽水師', pet: 'axolotl', items: ['soda_spiral_straw', 'soda_bubble_tank', 'soda_bubble_wheel'] },
+  { id: 'set_popcorn_chef', name: '焦糖爆米花師', pet: 'dragon', items: ['popcorn_horn_cups', 'popcorn_tray_apron', 'popcorn_tail_spoon'] },
+  { id: 'set_deep_sea_radio', name: '深海廣播員', pet: 'jelly', items: ['radio_antenna', 'radio_tuning_ring', 'radio_tentacle_mic'] },
+  { id: 'set_dew_collector', name: '雨滴收集員', pet: 'sprout', items: ['dew_umbrella', 'dew_side_bottles', 'dew_rain_boots'] },
+  { id: 'set_dream_tailor', name: '夢境裁縫師', pet: 'moth', items: ['tailor_spools', 'tailor_tool_belt', 'tailor_ruler_clips'] },
+  { id: 'set_star_cartographer', name: '星圖測繪員', pet: 'ray', items: ['chart_astrolabe', 'chart_star_map', 'chart_tail_compass'] },
+  { id: 'set_snail_bakery', name: '移動點心屋', pet: 'snail', items: ['bakery_awning', 'bakery_croissant_case', 'bakery_oven_door'] },
+];
+for (const s of SETS) for (const id of s.items) { const it = ITEMS.find((x) => x.id === id); it.set = s.id; it.pet = s.pet; }
+
+export const itemById = (id) => ITEMS.find((x) => x.id === id);
+export const setById = (id) => SETS.find((x) => x.id === id);
+// 這件單品在這隻角色身上佔用的位置（含角色的位置別名，例如水母的腰與傘緣是同一圈）
+export function zonesFor(item, a) {
+  const z = typeof item.zones === 'function' ? item.zones(a) : item.zones;
+  return [...new Set(z.map((k) => a.fit.alias?.[k] || k))];
+}
