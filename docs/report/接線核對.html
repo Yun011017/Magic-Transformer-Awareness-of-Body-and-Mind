@@ -149,7 +149,7 @@ const STEPS = {
  17:{t:'接上實體 GSR 感測器',d:'拔掉 ADALM2000 W2，改由 Grove GSR 感測器提供 GSR。SIG 直接接 GSR_RAW（A 右 49），VCC 接 A 板右正軌 5 V、GND 接右地軌；NC（白線）不接。輸出 0～5 V 範圍內，後面 100 kΩ／10 µF 低通與緩衝器照舊。',ph:[],dg:[],chk:'不碰電極時 SIG 約 2.5 V（用模組上的可變電阻調），手指戴上後電壓下降，網頁 GSR 曲線會變化'},
  18:{t:'接上 1.44 吋 TFT 螢幕（測試用）',d:'1.44 吋 128×128 SPI TFT（ST7735S）以杜邦線接 ESP32，模組 8 腳由左到右為 GND、VCC、SCL、SDA、RES、DC、CS、BLK：GND→GND、VCC→3V3、SCL→GPIO12、SDA→GPIO11、RES→GPIO3、DC→GPIO13、CS→GPIO10、BLK（背光）→GPIO1。最終成品改用 GC9A01 圓形螢幕，這組 SPI 腳位可沿用。',ph:[],dg:[],chk:'燒 STEP 18 測試程式後螢幕亮起並顯示 BPM 與 GSR'},
  19:{t:'電源 RC 濾波與 PPG 穩定',d:'(1) 電源：升壓 5 V 先進 C 板右正軌（ESP32 與回饋模組），再經 10 Ω 送到 B 板左正軌（A、B 板類比電路），B 板正軌與地軌間加 100 µF；類比電路總電流約十幾 mA，10 Ω 只掉約 0.15 V，VREF、VTH 為分壓，比例不變。(2) PPG 感測器 ＋ 從 A 板 5 V 改接 ESP32 3V3（C 板第 1 排），旁邊加 100 nF 與 10 µF 去耦，避免升壓模組的漣波混進 PPG_RAW 再被放大 11 倍。(3) LM393 Pin 1（PULSE_OUT）與 Pin 3（PPG_OUT）間加 1 MΩ，約 0.1 V 遲滯，PPG_OUT 在門檻附近抖動時不會連續觸發。(4) 用 Scopy 看 PPG_OUT 的最低與最高點，把 VTH 調到兩者中間偏上（例如 0.7～1.0 V 就調到約 0.9 V）。',ph:[],dg:[],chk:'B 板正軌對地約 4.8～5 V；感測器 ＋ 對地約 3.3 V；手指放好時 PULSE_OUT 一拍一個方波，馬達震動、燈環亮起時也不會多跳'},
- 20:{t:'圓形 AMOLED 螢幕整合（Waveshare 1.43C）',d:'顯示與聲音改由 Waveshare ESP32-S3-Touch-AMOLED-1.43C 圓形觸控螢幕板負責（firmware/amoled_beibei），麵包板不用加線。螢幕板用 Wi-Fi 連感測器板的熱點 MagicTransformer，經 WebSocket ws://192.168.4.1/ws 接收和網頁相同的 PPG／GSR／心跳資料；感測器板（ESP32-S3 SuperMini）的回饋保留燈環與震動。螢幕板本身內建喇叭，所以拆掉 STEP 13 的整組音效電路：GPIO8 引線、1 kΩ／100 nF 低通、33 kΩ／1 kΩ 衰減、1 µF 耦合電容、PAM8403 及其電源／地線、喇叭線，GPIO8 改為不使用。',ph:[],dg:[],chk:'C 板左半 STEP 13 的元件與線都已拔除；兩塊板都開機後，螢幕上的貝貝隨心跳閃光、聲音由螢幕板發出；手指放上 3 秒自動建立基準；網頁「螢幕設定」按同步後螢幕顯示「收到新的設定囉！」'},
+ 20:{t:'圓形 AMOLED 螢幕整合（Waveshare 1.43C）',d:'顯示與聲音改由 Waveshare ESP32-S3-Touch-AMOLED-1.43C 圓形觸控螢幕板負責（firmware/amoled_beibei），麵包板不用加線。螢幕板用 Wi-Fi 連感測器板的熱點 MagicTransformer，經 WebSocket ws://192.168.4.1/ws 接收和網頁相同的 PPG／GSR／心跳資料；感測器板（ESP32-S3 SuperMini）的回饋保留燈環與震動。螢幕板本身內建喇叭，所以拆掉 STEP 13 的整組音效電路：GPIO8 引線、1 kΩ／100 nF 低通、33 kΩ／1 kΩ 衰減、1 µF 耦合電容、PAM8403 及其電源／地線、喇叭線，GPIO8 改為不使用。另外拆掉 STEP 8 的 LED 小燈支路（STEP 10 已拔 10 kΩ 基極電阻，之後就沒再用）：PULSE_OUT 綠線（A 左 C13 → 右 I38）、H9013（右 G40–G42）、射極地線（右 J40 → 右地軌）、LED（右 I42–I46）、1 kΩ 限流（右 J46 → 右正軌）；PULSE_OUT 仍由 A 左 D13 的綠線送到 B 板與 GPIO6，不受影響。',ph:[],dg:[],chk:'C 板左半 STEP 13 的元件與線、A 板右 38–46 的 LED 小燈支路都已拔除；GPIO6 仍收得到 PULSE_OUT；兩塊板都開機後，螢幕上的貝貝隨心跳閃光、聲音由螢幕板發出；手指放上 3 秒自動建立基準；網頁「螢幕設定」按同步後螢幕顯示「收到新的設定囉！」'},
 };
 const PHOTO_NAMES={p04:'STEP04 實體接線',p05:'STEP05 實體接線',p06:'STEP06 實體接線',p07:'STEP07 實體接線',p08:'STEP08 實體接線',p09:'STEP09 實體接線與節點便條',p10:'STEP10 整合接線與 ADC 便條',p11:'STEP11 WS2812B 實體接線',d04:'STEP04 電路圖',d05:'STEP05 電路圖',d06:'STEP06 電路圖',d07:'STEP07 電路圖',d08:'STEP08 電路圖',d09a:'STEP09 GSR 低通電路圖',d09b:'STEP09 緩衝器電路圖',d10:'STEP10 ADC 分壓電路圖',d11:'STEP11 電路圖',d12:'STEP12 電路圖',d13:'STEP13 電路圖',d14:'STEP14 電源規劃圖'};
 
@@ -239,12 +239,12 @@ const ITEMS = [
  W('potv',7,'A:+@60','A:A60','+5V_A','#d0342c','可變電阻 5 V',{ph:'ok',phn:'可變電阻 5 V 腳在 C60，第 60 排接紅線到 5 V。'}),
  C2('pu47',7,'res','A:+@13','+5V_A','A:A13','PULSE_OUT','上拉電阻（直接插電源軌）','4.7 kΩ',{until:10,ph:'ok',phn:'照片（STEP 7、9）：從左側正軌橫插到左 13。'}),
  // STEP 8
- W('basej',8,'A:I38','A:C13','PULSE_OUT','#2aa84a','PULSE_OUT 綠線 → 基極電阻',{ph:'ok',phn:'綠線從左 C13（LM393 Pin 1）繞到右側，接到右 I38。'}),
+ W('basej',8,'A:I38','A:C13','PULSE_OUT','#2aa84a','PULSE_OUT 綠線 → 基極電阻',{until:20,ph:'ok',phn:'綠線從左 C13（LM393 Pin 1）繞到右側，接到右 I38。'}),
  C2('rbase',8,'res','A:H38','PULSE_OUT','A:H41','LED_B','基極電阻','10 kΩ',{until:10,ph:'ok',phn:'STEP 10 拔掉這顆，讓 LED 支路不通（綠線留著）。'}),
- {id:'q1',step:8,kind:'bjt',label:'H9013',ends:[{at:'A:G40',net:'GND',pin:'E'},{at:'A:G41',net:'LED_B',pin:'B'},{at:'A:G42',net:'LED_C',pin:'C'}],ph:'ok',phn:'便條：E 右 40、B 右 41、C 右 42 ✓'},
- W('qe',8,'A:J40','A:R-@40','GND','#222','射極地線（右側地軌）',{ph:'ok'}),
- {id:'led',step:8,kind:'led',label:'LED',ends:[{at:'A:I42',net:'LED_C',pin:'K'},{at:'A:I46',net:'LED_ANODE',pin:'A'}],ph:'ok',phn:'便條：LED_ANODE 右 46 ✓'},
- C2('rled',8,'res','A:J46','LED_ANODE','A:R+@46','+5V_A','LED 限流（接右側正軌）','1 kΩ',{ph:'ok'}),
+ {id:'q1',step:8,until:20,kind:'bjt',label:'H9013',ends:[{at:'A:G40',net:'GND',pin:'E'},{at:'A:G41',net:'LED_B',pin:'B'},{at:'A:G42',net:'LED_C',pin:'C'}],ph:'ok',phn:'便條：E 右 40、B 右 41、C 右 42 ✓'},
+ W('qe',8,'A:J40','A:R-@40','GND','#222','射極地線（右側地軌）',{until:20,ph:'ok'}),
+ {id:'led',step:8,until:20,kind:'led',label:'LED',ends:[{at:'A:I42',net:'LED_C',pin:'K'},{at:'A:I46',net:'LED_ANODE',pin:'A'}],ph:'ok',phn:'便條：LED_ANODE 右 46 ✓'},
+ C2('rled',8,'res','A:J46','LED_ANODE','A:R+@46','+5V_A','LED 限流（接右側正軌）','1 kΩ',{until:20,ph:'ok'}),
  // STEP 9
  W('ppgs',16,'X:PPGS.S','A:C40','PPG_RAW','#8e44ad','PPG 感測器 S（訊號）→ PPG_RAW',{ph:'ok'}),
  W('ppgv',16,'X:PPGS.+','A:+@39','+5V_A','#d0342c','PPG 感測器 ＋（5 V）',{until:19,ph:'plan'}),
