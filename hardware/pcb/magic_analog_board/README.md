@@ -28,7 +28,8 @@
 | 最小間距 | 0.25 mm |
 | 過孔 | 一般 0.4 / 0.8 mm（鑽孔／外徑），電源 0.5 / 1.0 mm |
 | 零件 | 全部插件（THT），IC 用 DIP-8 座 |
-| DRC | 0 錯誤、0 未連線（KiCad 7.0.11），剩下的警告見第 11 節 |
+| DRC | **KiCad 10.0.8 重新鋪銅後 0 錯誤、0 未連線**（KiCad 7.0.11 也一樣），剩下的警告見第 11 節 |
+| GND 縫合過孔 | 約 100 個 0.4 / 0.8 mm 過孔，把正反面 GND 鋪銅接在一起 |
 
 ## 2. 外殼設計用尺寸
 
@@ -213,7 +214,12 @@ TP1–TP6 排成一排在板子下方 (−1.5 到 +17.5, +26.5)，TP7、TP8（GN
 | 警告 | 原因 | 要不要處理 |
 | --- | --- | --- |
 | Silkscreen overlap（絲印重疊） | 電解電容的編號碰到旁邊零件的外框或斜線 | 不用，只影響印字好不好看 |
-| Footprint doesn't match library／library not found | 你電腦上的 KiCad 封裝庫版本跟產生這片板子的版本不同 | 不用，封裝已經存在板子檔裡 |
+| Footprint does not match copy in library | 你電腦上的 KiCad 封裝庫版本跟產生這片板子的版本不同 | 不用，封裝已經存在板子檔裡 |
 | 用新版 KiCad 開會提示「舊版格式，存檔時會轉換」 | 檔案是 KiCad 7 格式 | 不用，存檔後就是新格式 |
 
-GND 焊盤的熱焊盤只要剩不到 3 根放射連接就自動改成實心連接，所以換用 KiCad 8／9／10 重新鋪銅也不會跳出「Thermal relief connection incomplete」錯誤。如果還是出現，在那個焊盤按右鍵「Properties → Connection to zone → Solid」，再重新鋪銅（B）就好。
+熱焊盤的處理：
+- 全板打了 GND 縫合過孔，把正反面鋪銅的碎塊接回主銅面，避免 KiCad 10 判定「熱焊盤連到孤島」（spokes connected to isolated island）。
+- KiCad 10 檢查後還有問題的 GND 焊盤（目前是 C6、C10、R5、R18 的 GND 腳）改成實心連接。這幾腳焊的時候要多加熱一下。
+- `tools/drc_kicad10.sh` 會用 Docker 裡的 KiCad 10 重新鋪銅再跑 DRC；`tools/build.sh` 重建時會自動做上面兩件事。
+
+如果你用的 KiCad 版本還是跳出 Thermal relief 錯誤，在那個焊盤按右鍵「Properties → Connection to zone → Solid」，再重新鋪銅（B）就好。
