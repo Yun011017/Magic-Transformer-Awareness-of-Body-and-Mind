@@ -136,7 +136,7 @@ for h in HOLES:
     z.SetZoneName('HOLE_KEEPOUT_'+h); b.Add(z)
     fps[h].Reference().SetLayer(pcbnew.F_Fab); fps[h].Value().SetLayer(pcbnew.F_Fab)
 # TO-92 編號也放本體中間
-for r in ('Q1','Q2'):
+for r in [r for r in ('Q1','Q2') if r in fps]:
     f=fps[r]; f.Reference().SetPosition(f.GetBoundingBox(False,False).Centre()); f.Reference().SetTextSize(V(1.0,1.0)); f.Reference().SetTextThickness(MM(0.15))
 b.BuildConnectivity()
 pcbnew.SaveBoard(out,b)

@@ -38,14 +38,10 @@ GROUPS=[
   R('R9','33k','PPG_AMP','PPG_OUT','LPF 電阻'),
   CP('C6','1uF','PPG_OUT','GND','LPF 電容'),
  ]),
- ('4. 比較器與 LED 驅動（STEP 7、8、19）',[
+ ('4. 比較器（STEP 7、19；LED 脈搏燈 STEP 20 已移除）',[
   ('RV1','Device:R_Potentiometer_Trim','10k','Potentiometer_THT:Potentiometer_Bourns_3296W_Vertical',{'1':'+5V_A','2':'VTH','3':'GND'},'VTH 門檻'),
   R('R10','1M','PULSE_OUT','PPG_OUT','遲滯'),
   R('R11','4.7k','PULSE_OUT','3V3','上拉到 3V3'),
-  R('R12','10k','PULSE_OUT','LED_B','基極電阻：STEP 10 已拔除，預設不焊'),
-  ('Q1','Device:Q_NPN_EBC','H9013','Package_TO_SOT_THT:TO-92_Inline_Wide',{'1':'GND','2':'LED_B','3':'LED_C'},''),
-  ('D1','Device:LED','LED','LED_THT:LED_D5.0mm',{'1':'LED_C','2':'LED_ANODE'},''),
-  R('R13','1k','LED_ANODE','+5V_A','LED 限流'),
  ]),
  ('5. GSR 低通與緩衝（STEP 9）',[
   R('R14','100k','GSR_RAW','GSR_FILTER','GSR 低通'),
@@ -89,7 +85,7 @@ ICS=[
  ('U3','Amplifier_Operational:LM358','LM358',FP_DIP,{'1':'GSR_OUT','2':'GSR_OUT','3':'GSR_FILTER','4':'GND','5':'GND','6':'U3B_OUT','7':'U3B_OUT','8':'+5V_A'},'GSR 緩衝（B 通道閒置）'),
 ]
 HOLES=['H1','H2','H3','H4']
-DNP={'R12'}
+DNP=set()  # R12、Q1、D1、R13 類比 LED 脈搏燈已移除（STEP 20）
 # 走線寬度（mm）：電源與地用 Power 網路類別
 POWER_NETS={'+5V_FB','+5V_A','3V3','GND','MOTOR_LOW'}
 TRACK_POWER=1.0
