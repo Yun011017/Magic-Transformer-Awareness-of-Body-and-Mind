@@ -2,6 +2,7 @@
 import { PetStage, PETS } from './stage.js';
 import { mountOutfitPanel } from './outfit_ui.js';
 import { BACKGROUNDS } from '../backgrounds.js';
+import { mountBgFx } from '../bgfx.js';
 
 const $ = (id) => document.getElementById(id);
 const STATE_NAME = { calm: '平靜', happy: '開心', comfort: '緊張・需要安撫' };
@@ -158,9 +159,11 @@ for (const bg of BG_LIST) {
   b.addEventListener('click', () => { chooseBg(bg.id); closeDocks(); });
   $('bgList').appendChild(b);
 }
+const bgFx = mountBgFx($('stage'));
 function chooseBg(id) {
   const bg = BG_LIST.find((b) => b.id === id) || PLAIN;
   $('stage').style.backgroundImage = bgCss(bg);
+  bgFx.set(bg);
   stage.setLight(bg.light);
   localStorage.setItem('magicBg', bg.id);
   for (const b of $('bgList').children) b.classList.toggle('active', b.dataset.bg === bg.id);
