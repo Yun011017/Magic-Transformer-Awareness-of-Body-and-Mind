@@ -17,4 +17,5 @@ kicad-cli pcb export svg --layers B.Cu,B.SilkS,Edge.Cuts --mirror --page-size-mo
 python3 -c "
 import cairosvg,sys
 for n in ('top','bottom'): cairosvg.svg2png(url=sys.argv[1]+'/'+n+'.svg',write_to='images/pcb_'+n+'.png',output_width=1400,background_color='white')" "$W"
+python3 "$T/dim_drawing.py" $N.kicad_pcb images/dimensions.png
 ls -la fabrication images
