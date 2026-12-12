@@ -168,6 +168,7 @@ def bottom_shell(upto="H", base="revolve"):
     # v7：外殼本體用「剖面旋轉」做，底部 R2 圓角是軸朝 +Z 的環面。
     # v6 以前用 fillet() 做圓角，產生的環面軸朝 −Z，Onshape（Parasolid）匯入會把整個底殼標成有錯
     # （連只有外殼本體、沒有任何其他特徵的測試件都是紅的；上蓋的圓角軸朝 +Z 就沒事）。
+    # 2026-12-12 在 Onshape 用 onshape_test/bs_test_v7.step 確認：revolve 正常，fillet 是紅的。
     k = 2.0 * (1 - math.cos(math.radians(45)))
     prof = (cq.Workplane("XZ").moveTo(0, 0).lineTo(R_OUT - 2.0, 0)
             .threePointArc((R_OUT - k, k), (R_OUT, 2.0))
