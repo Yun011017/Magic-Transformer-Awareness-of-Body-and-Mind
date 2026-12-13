@@ -74,6 +74,47 @@ const FX = {
     for (const [x, y, dl, s] of [[50, 74, 0, 1], [50, 74, -2.4, 1], [30, 66, -1.1, 0.6], [72, 82, -3.3, 0.7]]) el('fx-ripple', { left: pct(x), top: pct(y), animationDelay: `${dl}s`, '--s': s }, layer);
     el('fx-lakeshine', {}, layer);
   },
+  // ---- 低多邊形版本（bg/lp_*.jpg）：同樣的動態，位置對齊新圖 ----
+  lp_moon_loom(layer) {
+    for (const [x, w, dl] of [[-4, 34, 0], [70, 34, 1.6], [24, 52, 0.8]]) el('fx-veil', { left: pct(x), width: pct(w), animationDelay: `${dl}s` }, layer);
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('viewBox', '0 0 100 100');
+    svg.setAttribute('preserveAspectRatio', 'none');
+    svg.classList.add('fx-svg');
+    for (const [cx, cy, rx, ry] of [[19.7, 15.2, 8.6, 3.6], [83.7, 18.7, 5.8, 2.7]]) {
+      for (let i = 0; i < 3; i++) {
+        const p = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+        const k = (i - 1) * 0.45;
+        p.setAttribute('d', `M ${cx - rx * 0.9} ${cy + ry * k * 0.6} Q ${cx - rx * 0.2} ${cy - ry * (0.9 - k)} ${cx + rx * 0.25} ${cy + ry * k * 0.3} T ${cx + rx * 0.9} ${cy - ry * k * 0.5}`);
+        p.setAttribute('class', 'fx-thread');
+        p.style.animationDelay = `${-i * 1.1}s`;
+        svg.appendChild(p);
+      }
+    }
+    layer.appendChild(svg);
+    el('fx-moonbeam', { left: pct(53), top: pct(24), width: pct(18), height: pct(40) }, layer);
+  },
+  lp_cloud_harbor(layer, bg) {
+    swinger(layer, bg.image, [10.6, 13.5, 17.6, 36], [14.4, 14], { amp: 3, dur: 3.6 });
+    swinger(layer, bg.image, [18.2, 13.8, 25.6, 40], [21.6, 14.2], { amp: 2.6, dur: 4.2, delay: -1.3 });
+    swinger(layer, bg.image, [79.4, 21.5, 86, 40], [82.9, 22.2], { amp: 2.6, dur: 4, delay: -2.1 });
+    swinger(layer, bg.image, [86.3, 14.5, 93.4, 38], [89.8, 15], { amp: 3, dur: 3.4, delay: -0.6 });
+    for (const [y, s, dur, dl] of [[40, 26, 46, 0], [48, 34, 60, -20], [36, 20, 52, -34], [54, 30, 70, -10]]) el('fx-cloud', { top: pct(y), width: pct(s), height: pct(s * 0.32), animationDuration: `${dur}s`, animationDelay: `${dl}s` }, layer);
+  },
+  lp_tide_hourglass(layer, bg) {
+    const stream = el('fx-sand', { left: pct(20.3), top: pct(33), width: pct(1.4), height: pct(9) }, layer);
+    for (let i = 0; i < 9; i++) el('fx-grain', { left: `${20 + ((i * 37) % 60)}%`, animationDelay: `${-i * 0.27}s` }, stream);
+    for (let i = 0; i < 7; i++) el('fx-twinkle', { left: pct(13 + ((i * 13) % 16)), top: pct(21 + ((i * 7) % 6)), animationDelay: `${-i * 0.6}s` }, layer);
+    el('fx-caustic', {}, layer);
+    swinger(layer, bg.image, [85, 32, 91.5, 44], [88.2, 32.3], { amp: 3.5, dur: 3.8 });
+  },
+  lp_dew_lake(layer, bg) {
+    swinger(layer, bg.image, [11.6, 6.5, 29.1, 28.5], [20.3, 7], { amp: 1.8, dur: 4.6 });
+    swinger(layer, bg.image, [8.6, 29.5, 16.4, 39.8], [12.8, 30], { amp: 3, dur: 3.6, delay: -1.2 });
+    swinger(layer, bg.image, [75.4, 14.5, 90.5, 36], [83, 15], { amp: 2, dur: 4.2, delay: -2.4 });
+    for (const [x, y, dl, s] of [[50, 68, 0, 1], [50, 68, -2.4, 1], [30, 60, -1.1, 0.6], [70, 78, -3.3, 0.7]]) el('fx-ripple', { left: pct(x), top: pct(y), animationDelay: `${dl}s`, '--s': s }, layer);
+    el('fx-lakeshine', {}, layer);
+  },
 };
 
 export function mountBgFx(stageEl, { posY = IMG_POS_Y } = {}) {
