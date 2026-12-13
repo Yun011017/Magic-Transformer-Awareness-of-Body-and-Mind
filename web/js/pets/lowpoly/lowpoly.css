@@ -1,0 +1,7 @@
+/* 低多邊形試做頁的小標籤（只有 pets-lowpoly.html 用） */
+.lp-badge {
+  position: absolute; left: 50%; top: 74px; transform: translateX(-50%); z-index: 6;
+  padding: 4px 12px; border-radius: 999px; font-size: 12px; text-decoration: none;
+  color: #3d3550; background: rgba(255, 255, 255, 0.78); box-shadow: 0 2px 8px rgba(40, 30, 70, 0.15);
+}
+.lp-badge:hover { background: #fff; }
