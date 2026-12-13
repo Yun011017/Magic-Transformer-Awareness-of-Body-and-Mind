@@ -97,6 +97,10 @@ Arduino 的 Serial Monitor 開著時序列埠會被占用，要先關掉。用 U
 | 感測器板 → 所有網頁 | `{"evt":"screen","online":true,"settingsRev":N,"boardRev":N}` |
 | 網頁 → 螢幕（USB，一行一筆） | `{"cmd":"getScreen"}` → 螢幕回 `{"cmd":"hello","device":"amoled",...}`；`{"cmd":"settings",...}` → 螢幕回 `{"cmd":"settingsAck","rev":N}` |
 
+### 同步穿搭與背景（主頁「同步到變身器螢幕」）
+
+在主頁選好生物、服裝、配件、背景後按「同步到變身器螢幕」：網頁把目前的模樣畫成三張 160×160 姿勢圖（平穩、開心、安撫）分塊傳給螢幕，螢幕收齊並存進 LittleFS 後才切換，之後依即時量測挑姿勢，移開手指仍保留穿搭。Wi-Fi 和 USB 兩種連線都能用（USB 同上一節，Chrome／Edge）。協定：網頁送 `{"cmd":"look","id":N,"offset":K,"data":"<hex>"}`，螢幕回 `{"evt":"lookAck","id":N,"next":K'}`。第一次使用前，螢幕和感測器板都要燒錄新版韌體。
+
 ## 操作
 
 | 動作 | 功能 |

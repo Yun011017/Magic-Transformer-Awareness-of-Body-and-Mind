@@ -182,7 +182,12 @@ void onWsEvent(AsyncWebSocket* server, AsyncWebSocketClient* client, AwsEventTyp
     AwsFrameInfo* info = (AwsFrameInfo*)arg;
     if (info->final && info->index == 0 && info->len == len && info->opcode == WS_TEXT && len <= SETTINGS_MAX_LEN) {
       String msg((const char*)data, len);
-      if (msg.indexOf("\"cmd\":\"baseline\"") >= 0) {
+      if (msg.startsWith("{\"cmd\":\"look\",")) {
+        if (screenClientId) ws.text(screenClientId, msg);   // 穿搭素材分塊轉給螢幕
+        else client->text(screenStatusJson());
+      } else if (client->id() == screenClientId && msg.startsWith("{\"evt\":\"lookAck\",")) {
+        ws.textAll(msg);
+      } else if (msg.indexOf("\"cmd\":\"baseline\"") >= 0) {
         startBaseline();                                    // 網頁或螢幕送來 {"cmd":"baseline"}
       } else if (msg.indexOf("\"cmd\":\"settings\"") >= 0) {
         settingsJson = msg;

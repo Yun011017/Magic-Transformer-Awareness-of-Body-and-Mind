@@ -343,3 +343,5 @@ input[type=text] { width: 9.5rem; }
   .dock-right .dock-btn .lbl { display: none; }
   .dock-left .bag { top: 52px; width: calc(100vw - 72px); }
 }
+
+.look-toolbar { display:flex; align-items:center; flex-wrap:wrap; gap:.75rem; margin: .5rem auto; max-width:1200px; padding:0 1rem; }

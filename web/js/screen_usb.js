@@ -75,9 +75,9 @@ export class ScreenUsbLink {
     const w = this.port.writable.getWriter();
     try {
       // 分段送，避免螢幕在畫圖時收不及
-      for (let i = 0; i < data.length; i += 64) {
-        await w.write(data.slice(i, i + 64));
-        await new Promise((r) => setTimeout(r, 4));
+      for (let i = 0; i < data.length; i += 512) {
+        await w.write(data.slice(i, i + 512));
+        await new Promise((r) => setTimeout(r, 1));
       }
     } finally {
       w.releaseLock();
