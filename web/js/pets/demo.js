@@ -111,6 +111,66 @@ $('exportBtn').onclick = async () => {
   }
   $('exportBtn').disabled = false;
 };
+$('stpBtn').onclick = async () => {
+  $('stpBtn').disabled = true;
+  $('exportNote').textContent = '正在轉成 STEP…';
+  try {
+    await new Promise((r) => setTimeout(r, 30)); // 先讓提示顯示出來
+    const { file, bytes, faces } = await stage.downloadSTEP();
+    $('exportNote').textContent = `已匯出 ${file}（${(bytes / 1048576).toFixed(1)} MB，${faces.toLocaleString()} 個三角面）。STEP 是三角面版本，只含當下形狀，沒有顏色與動畫；單位 mm（1 個模型單位 = 100 mm）。`;
+  } catch (err) {
+    $('exportNote').textContent = '匯出 STEP 失敗：' + err.message;
+  }
+  $('stpBtn').disabled = false;
+};
+for (const [btn, kind, note] of [['objBtn', 'obj', 'OBJ 只含形狀與法線，沒有顏色（OBJ 的顏色要另外的 .mtl 檔）。'], ['fbxBtn', 'fbx', 'FBX 含形狀、法線與每個部件的底色，沒有動畫。']]) {
+  $(btn).onclick = async () => {
+    $(btn).disabled = true;
+    try {
+      const { file, bytes, faces } = await stage.downloadMesh(kind);
+      $('exportNote').textContent = `已匯出 ${file}（${(bytes / 1048576).toFixed(1)} MB，${faces.toLocaleString()} 個三角面）。${note}只含當下姿勢，Y 軸朝上，模型單位。`;
+    } catch (err) {
+      $('exportNote').textContent = `匯出 ${kind.toUpperCase()} 失敗：` + err.message;
+    }
+    $(btn).disabled = false;
+  };
+}
+// ---------- 匯出格式說明（按小驚嘆號顯示） ----------
+const FMT_INFO = {
+  "glb": [
+    "GLB",
+    "最通用的 3D 檔，有顏色、材質和部位名稱。Blender、Unity、網頁、Windows 3D 檢視器都能直接打開。想拿去做動畫或展示，選這個。"
+  ],
+  "stp": [
+    "STEP（.stp）",
+    "CAD 用的格式，給機構設計、做外殼、3D 列印前量尺寸用。這裡是三角面版本（有稜角），只有形狀，沒有顏色；單位 mm。檔案較大。"
+  ],
+  "obj": [
+    "OBJ",
+    "最簡單通用的 3D 格式，幾乎所有 3D 軟體和切片軟體都能開。只有形狀，沒有顏色（顏色要另外的 .mtl 檔）。"
+  ],
+  "fbx": [
+    "FBX",
+    "Maya、3ds Max、Unity、Unreal 等常用的格式。這裡含形狀和每個部件的底色，沒有骨架和動畫。"
+  ],
+  "png": [
+    "PNG",
+    "目前畫面的截圖，用在報告和簡報。不是 3D 檔。"
+  ]
+};
+document.querySelectorAll('#fmtRow .info').forEach((btn) => {
+  btn.onclick = () => {
+    const box = $('fmtInfo'), on = btn.classList.contains('on');
+    document.querySelectorAll('#fmtRow .info').forEach((b) => b.classList.remove('on'));
+    if (on) { box.hidden = true; return; }
+    btn.classList.add('on');
+    const [name, text] = FMT_INFO[btn.dataset.fmt];
+    box.innerHTML = '';
+    const b = document.createElement('b'); b.textContent = name + '：';
+    box.append(b, text);
+    box.hidden = false;
+  };
+});
 $('shotBtn').onclick = () => {
   const a = document.createElement('a');
   a.href = stage.snapshot();

@@ -139,3 +139,10 @@ button.on { background: var(--accent); color: #fff; border-color: var(--accent);
   .cam { bottom: auto; left: auto; right: 12px; top: 50%; transform: translateY(-40%); }
   .cam button { padding: .25rem .55rem; font-size: .78rem; }
 }
+
+/* 匯出格式說明：每個按鈕旁一個小驚嘆號，按了在下面顯示這種格式的用途 */
+.fmt { display: inline-flex; align-items: center; gap: 2px; }
+.fmt .info { width: 1.35rem; height: 1.35rem; padding: 0; border-radius: 50%; font-size: .75rem; font-weight: 700; line-height: 1; color: var(--accent); background: #fff; }
+.fmt .info.on { background: var(--accent); color: #fff; }
+.fmt-info { margin: .35rem 0 0; padding: .5rem .7rem; border-radius: 10px; background: #f1ecfd; color: var(--ink); font-size: .8rem; line-height: 1.55; }
+.fmt-info b { color: var(--accent); }
