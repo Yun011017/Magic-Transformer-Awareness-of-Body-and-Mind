@@ -111,6 +111,18 @@ $('exportBtn').onclick = async () => {
   }
   $('exportBtn').disabled = false;
 };
+$('stpBtn').onclick = async () => {
+  $('stpBtn').disabled = true;
+  $('exportNote').textContent = '正在轉成 STEP…';
+  try {
+    await new Promise((r) => setTimeout(r, 30)); // 先讓提示顯示出來
+    const { file, bytes, faces } = await stage.downloadSTEP();
+    $('exportNote').textContent = `已匯出 ${file}（${(bytes / 1048576).toFixed(1)} MB，${faces.toLocaleString()} 個三角面）。STEP 是三角面版本，只含當下形狀，沒有顏色與動畫；單位 mm（1 個模型單位 = 100 mm）。`;
+  } catch (err) {
+    $('exportNote').textContent = '匯出 STEP 失敗：' + err.message;
+  }
+  $('stpBtn').disabled = false;
+};
 $('shotBtn').onclick = () => {
   const a = document.createElement('a');
   a.href = stage.snapshot();

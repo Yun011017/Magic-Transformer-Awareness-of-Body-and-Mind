@@ -494,6 +494,23 @@ export class PetStage {
     return { file, bytes };
   }
 
+  // 匯出 STEP（.stp，三角面版本，只含當下的形狀，不含顏色與動畫）
+  async downloadSTEP() {
+    const { stepFromObject } = await import('./stp.js');
+    const names = this.wornIds().map((id) => id.split('_').slice(1).join('_'));
+    const base = `${this.def.id}${names.length ? '_' + names.join('+') : ''}`;
+    const { text, faces, parts } = stepFromObject(this.pet.root, { name: base });
+    const blob = new Blob([text], { type: 'application/step' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `${base}.stp`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+    return { file: `${base}.stp`, bytes: blob.size, faces, parts };
+  }
+
   // ---------- 縮圖（離屏渲染一次） ----------
   static renderThumbs(size = 112, az = 0.45) {
     const { r, scene, cam, done } = offscreen(size);
