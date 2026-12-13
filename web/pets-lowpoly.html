@@ -91,13 +91,14 @@
       <p class="note">這裡只是模擬輸入，示範角色如何跟著數值變化；不代表判斷情緒。</p>
 
       <h2>匯出</h2>
-      <div class="row">
-        <button id="exportBtn">匯出目前角色 GLB</button>
-        <button id="stpBtn">匯出 STEP（.stp）</button>
-        <button id="objBtn">匯出 OBJ</button>
-        <button id="fbxBtn">匯出 FBX</button>
-        <button id="shotBtn">存成 PNG</button>
+      <div class="row" id="fmtRow">
+        <span class="fmt"><button id="exportBtn">匯出目前角色 GLB</button><button class="info" data-fmt="glb" aria-label="GLB 說明" title="這是什麼？">!</button></span>
+        <span class="fmt"><button id="stpBtn">匯出 STEP（.stp）</button><button class="info" data-fmt="stp" aria-label="STP 說明" title="這是什麼？">!</button></span>
+        <span class="fmt"><button id="objBtn">匯出 OBJ</button><button class="info" data-fmt="obj" aria-label="OBJ 說明" title="這是什麼？">!</button></span>
+        <span class="fmt"><button id="fbxBtn">匯出 FBX</button><button class="info" data-fmt="fbx" aria-label="FBX 說明" title="這是什麼？">!</button></span>
+        <span class="fmt"><button id="shotBtn">存成 PNG</button><button class="info" data-fmt="png" aria-label="PNG 說明" title="這是什麼？">!</button></span>
       </div>
+      <p class="fmt-info" id="fmtInfo" hidden></p>
       <p class="note" id="exportNote">GLB 只包含目前的姿勢（模型、材質、部位名稱、掛載點），動畫沒有烘焙進檔案。</p>
     </aside>
   </main>
