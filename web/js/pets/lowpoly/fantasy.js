@@ -731,7 +731,7 @@ const CAT = { clothes: 'clothes', head: 'head', body: 'neckwaist', wing: 'wingta
 export const FANTASY_ITEMS = [
   // ───── 汐光貝襟（推薦：貝貝） ─────
   {
-    id: 'tide_shell_jacket', name: '珠光貝襟外套', cat: CAT.clothes, tags: ['海洋', '珍珠'], zones: ['torso', 'skirt'], preview: true,
+    id: 'tide_shell_jacket', name: '珠光貝襟外套', cat: CAT.clothes, tags: ['海洋', '珍珠'], zones: ['torso', 'skirt'],
     build(a) {
       const g = G(this.id), f = fit3(a).garb;
       const LAKE = '#8fcfc4', LAKE_D = '#79bdb4', IVORY = '#f7f3ea', LILAC = '#cdbbe9';
@@ -791,7 +791,7 @@ export const FANTASY_ITEMS = [
     },
   },
   {
-    id: 'tide_foam_clip', name: '海沫珍珠耳夾', cat: CAT.head, tags: ['海洋', '珍珠'], zones: ['head_r'], preview: true,
+    id: 'tide_foam_clip', name: '海沫珍珠耳夾', cat: CAT.head, tags: ['海洋', '珍珠'], zones: ['head_r'],
     build(a) {
       const g = G(this.id);
       const o = G('foam_clip');
@@ -828,7 +828,7 @@ export const FANTASY_ITEMS = [
     },
   },
   {
-    id: 'tide_ribbon_tails', name: '潮汐雙色飄帶', cat: CAT.charm, tags: ['海洋'], zones: ['trail'], preview: true,
+    id: 'tide_ribbon_tails', name: '潮汐雙色飄帶', cat: CAT.charm, tags: ['海洋'], zones: ['trail'],
     build(a) {
       const g = G(this.id);
       const o = G('ribbon_tails');
@@ -850,7 +850,7 @@ export const FANTASY_ITEMS = [
     },
   },
   {
-    id: 'tide_pearl_cameo', name: '汐光貝珠徽飾', cat: CAT.charm, tags: ['海洋', '珍珠'], zones: (a) => (fit3(a).shellfront && a.parts ? ['shellfront'] : ['brooch']), preview: true,
+    id: 'tide_pearl_cameo', name: '汐光貝珠徽飾', cat: CAT.charm, tags: ['海洋', '珍珠'], zones: (a) => (fit3(a).shellfront && a.parts ? ['shellfront'] : ['brooch']),
     build(a) {
       const g = G(this.id);
       const o = G('cameo');
@@ -892,7 +892,7 @@ export const FANTASY_ITEMS = [
 
   // ───── 月蝕游俠（推薦：月眠兔） ─────
   {
-    id: 'eclipse_vest', name: '月相交襟背心', cat: CAT.clothes, tags: ['月亮', '旅行'], zones: ['torso', 'skirt'], preview: true,
+    id: 'eclipse_vest', name: '月相交襟背心', cat: CAT.clothes, tags: ['月亮', '旅行'], zones: ['torso', 'skirt'],
     build(a) {
       const g = G(this.id), f = fit3(a).garb;
       const MIST = '#b6acd3', MIST_D = '#a99ec9', CH = '#55516a', SILV = metal('#d9dbe6'), LIN = '#d6cdea';
@@ -947,7 +947,7 @@ export const FANTASY_ITEMS = [
     },
   },
   {
-    id: 'eclipse_ear_wrap', name: '銀扣單耳纏帶', cat: CAT.head, tags: ['月亮', '旅行'], zones: ['wrap_r'], preview: true,
+    id: 'eclipse_ear_wrap', name: '銀扣單耳纏帶', cat: CAT.head, tags: ['月亮', '旅行'], zones: ['wrap_r'],
     build(a) {
       const g = G(this.id), w = fit3(a).wrap;
       const PUR = '#a596d2';
@@ -992,7 +992,7 @@ export const FANTASY_ITEMS = [
     },
   },
   {
-    id: 'eclipse_moon_cushion', name: '月牙座軟墊', cat: CAT.seat, tags: ['月亮', '旅行'], zones: ['seat'], preview: true,
+    id: 'eclipse_moon_cushion', name: '月牙座軟墊', cat: CAT.seat, tags: ['月亮', '旅行'], zones: ['seat'],
     build(a) {
       const g = G(this.id);
       const PAD = '#a093cf', STRAP = '#5f5a74';
@@ -1053,7 +1053,7 @@ export const FANTASY_ITEMS = [
     },
   },
   {
-    id: 'eclipse_moon_medal', name: '月影紀念墜', cat: CAT.charm, tags: ['月亮', '旅行'], zones: ['charm'], preview: true,
+    id: 'eclipse_moon_medal', name: '月影紀念墜', cat: CAT.charm, tags: ['月亮', '旅行'], zones: ['charm'],
     build(a) {
       const g = G(this.id);
       const host = G('medal_host');
@@ -1081,7 +1081,7 @@ export const FANTASY_ITEMS = [
   },
   // ───── 溪石水紋（推薦：泡泡螈） ─────
   {
-    id: 'ripple_tunic', name: '珠繡水紋交襟衣', cat: CAT.clothes, tags: ['溪流', '水紋'], zones: ['torso', 'skirt'], preview: true,
+    id: 'ripple_tunic', name: '珠繡水紋交襟衣', cat: CAT.clothes, tags: ['溪流', '水紋'], zones: ['torso', 'skirt'],
     build(a) {
       const g = G(this.id), f = fit3(a).garb;
       const TEAL = '#8fb2b0', BLUE = '#b5dcee', CREAM = '#f4eddc';
@@ -1130,7 +1130,7 @@ export const FANTASY_ITEMS = [
     },
   },
   {
-    id: 'ripple_gill_ribbons', name: '珍珠外鰓緞帶', cat: CAT.head, tags: ['溪流', '緞帶'], zones: ['side_bows'], preview: true,
+    id: 'ripple_gill_ribbons', name: '珍珠外鰓緞帶', cat: CAT.head, tags: ['溪流', '緞帶'], zones: ['side_bows'],
     build(a) {
       const g = G(this.id);
       const make = (sx) => {
@@ -1160,7 +1160,7 @@ export const FANTASY_ITEMS = [
     },
   },
   {
-    id: 'ripple_river_stones', name: '溪石鑲嵌腰飾', cat: CAT.body, tags: ['溪流'], zones: ['waist'], preview: true,
+    id: 'ripple_river_stones', name: '溪石鑲嵌腰飾', cat: CAT.body, tags: ['溪流'], zones: ['waist'],
     build(a) {
       const g = G(this.id), s = fit3(a).sash;
       const tilt = s.tilt || 0;
@@ -1188,7 +1188,7 @@ export const FANTASY_ITEMS = [
     },
   },
   {
-    id: 'ripple_bubble_chain', name: '清溪泡泡垂鏈', cat: CAT.charm, tags: ['溪流', '泡泡'], zones: ['hipchain'], preview: true,
+    id: 'ripple_bubble_chain', name: '清溪泡泡垂鏈', cat: CAT.charm, tags: ['溪流', '泡泡'], zones: ['hipchain'],
     build(a) {
       const g = G(this.id), s = fit3(a).sash;
       const tilt = s.tilt || 0;
@@ -1210,7 +1210,7 @@ export const FANTASY_ITEMS = [
 
   // ───── 琥珀鱗衛（推薦：晶角龍） ─────
   {
-    id: 'amber_scale_vest', name: '銅紋圓鱗護衣', cat: CAT.clothes, tags: ['守護', '鱗片'], zones: ['torso', 'skirt'], preview: true,
+    id: 'amber_scale_vest', name: '銅紋圓鱗護衣', cat: CAT.clothes, tags: ['守護', '鱗片'], zones: ['torso', 'skirt'],
     build(a) {
       const g = G(this.id), f = fit3(a).garb;
       const gap = 0.52;
@@ -1252,7 +1252,7 @@ export const FANTASY_ITEMS = [
     },
   },
   {
-    id: 'amber_horn_bands', name: '琥珀雙角束環', cat: CAT.head, tags: ['守護'], zones: (a) => (fit3(a).rings && a.parts ? ['pair_top'] : ['crown']), preview: true,
+    id: 'amber_horn_bands', name: '琥珀雙角束環', cat: CAT.head, tags: ['守護'], zones: (a) => (fit3(a).rings && a.parts ? ['pair_top'] : ['crown']),
     build(a) {
       const g = G(this.id);
       pairHead(g, a, (sx, rx, rz, onPart) => {
@@ -1275,7 +1275,7 @@ export const FANTASY_ITEMS = [
     },
   },
   {
-    id: 'amber_tail_sleeve', name: '銅邊尾鱗護套', cat: CAT.wing, tags: ['守護', '鱗片'], zones: ['tail'], preview: true,
+    id: 'amber_tail_sleeve', name: '銅邊尾鱗護套', cat: CAT.wing, tags: ['守護', '鱗片'], zones: ['tail'],
     build(a) {
       const g = G(this.id);
       const t = fit3(a).tail;
@@ -1327,7 +1327,7 @@ export const FANTASY_ITEMS = [
     },
   },
   {
-    id: 'amber_petal_badge', name: '琥珀花瓣徽章', cat: CAT.charm, tags: ['守護', '花'], zones: ['brooch'], preview: true,
+    id: 'amber_petal_badge', name: '琥珀花瓣徽章', cat: CAT.charm, tags: ['守護', '花'], zones: ['brooch'],
     build(a) {
       const g = G(this.id);
       const o = G('petal_badge');
@@ -1352,7 +1352,7 @@ export const FANTASY_ITEMS = [
   },
   // ───── 極光浮紗（推薦：星鈴水母） ─────
   {
-    id: 'aurora_gauze', name: '珠露極光罩紗', cat: CAT.clothes, tags: ['極光', '薄紗'], preview: true,
+    id: 'aurora_gauze', name: '珠露極光罩紗', cat: CAT.clothes, tags: ['極光', '薄紗'],
     zones: (a) => { const F = fit3(a); if (F.veil && a.parts) return ['torso', 'skirt']; if (F.shellwrap && a.parts) return ['shellwrap']; return a.pet === 'ray' ? ['back'] : ['back', 'crown']; },
     build(a) {
       const g = G(this.id), F = fit3(a), f = F.garb;
@@ -1428,7 +1428,7 @@ export const FANTASY_ITEMS = [
     },
   },
   {
-    id: 'aurora_side_knot', name: '晶心極光側結', cat: CAT.head, tags: ['極光', '薄紗'], zones: ['head_r'], preview: true,
+    id: 'aurora_side_knot', name: '晶心極光側結', cat: CAT.head, tags: ['極光', '薄紗'], zones: ['head_r'],
     build(a) {
       const g = G(this.id);
       const lil = cached('lilacGlass', () => new THREE.MeshStandardMaterial({ color: '#d8c4f6', roughness: 0.42, metalness: 0.08, transparent: true, opacity: 0.8, side: THREE.DoubleSide, depthWrite: false, emissive: '#b49be8', emissiveIntensity: 0.12 }));
@@ -1445,7 +1445,7 @@ export const FANTASY_ITEMS = [
     },
   },
   {
-    id: 'aurora_ice_cuffs', name: '冰滴觸手環', cat: CAT.wing, tags: ['極光', '露水'], zones: ['cuffs'], preview: true,
+    id: 'aurora_ice_cuffs', name: '冰滴觸手環', cat: CAT.wing, tags: ['極光', '露水'], zones: ['cuffs'],
     build(a) {
       const g = G(this.id);
       const make = (r, hangDrops = true) => {
@@ -1467,7 +1467,7 @@ export const FANTASY_ITEMS = [
     },
   },
   {
-    id: 'aurora_pearl_festoon', name: '極光珍珠弧鏈', cat: CAT.charm, tags: ['極光', '珍珠'], zones: ['rimchain'], preview: true,
+    id: 'aurora_pearl_festoon', name: '極光珍珠弧鏈', cat: CAT.charm, tags: ['極光', '珍珠'], zones: ['rimchain'],
     build(a) {
       const g = G(this.id), F = fit3(a);
       const irid = cached('iridFlower', () => new THREE.MeshStandardMaterial({ color: '#f1eaff', roughness: 0.18, metalness: 0.45, emissive: '#bfd8ff', emissiveIntensity: 0.2 }));
@@ -1500,7 +1500,7 @@ export const FANTASY_ITEMS = [
 
   // ───── 秋實苔衣（推薦：芽芽靈） ─────
   {
-    id: 'moss_leaf_coat', name: '金脈層葉外衣', cat: CAT.clothes, tags: ['森林', '秋天'], zones: ['torso', 'skirt'], preview: true,
+    id: 'moss_leaf_coat', name: '金脈層葉外衣', cat: CAT.clothes, tags: ['森林', '秋天'], zones: ['torso', 'skirt'],
     build(a) {
       const g = G(this.id), f = fit3(a).garb;
       const MOSS = '#7d9a52', MOSS_D = '#6a8745', TERRA = '#c7754f', GOLD = metal('gold');
@@ -1530,7 +1530,7 @@ export const FANTASY_ITEMS = [
     },
   },
   {
-    id: 'moss_berry_sash', name: '漿果珍珠束帶', cat: CAT.body, tags: ['森林', '秋天'], zones: ['waist'], preview: true,
+    id: 'moss_berry_sash', name: '漿果珍珠束帶', cat: CAT.body, tags: ['森林', '秋天'], zones: ['waist'],
     build(a) {
       const g = G(this.id), s = fit3(a).sash;
       const tilt = s.tilt || 0, y = (th) => s.y - tilt * Math.cos(th);
@@ -1564,7 +1564,7 @@ export const FANTASY_ITEMS = [
     },
   },
   {
-    id: 'moss_seed_booties', name: '種殼小腳套', cat: CAT.seat, tags: ['森林', '秋天'], zones: ['feet'], preview: true,
+    id: 'moss_seed_booties', name: '種殼小腳套', cat: CAT.seat, tags: ['森林', '秋天'], zones: ['feet'],
     build(a) {
       const g = G(this.id);
       const make = (r) => {
@@ -1594,7 +1594,7 @@ export const FANTASY_ITEMS = [
     },
   },
   {
-    id: 'moss_autumn_brooch', name: '秋實枝葉胸針', cat: CAT.charm, tags: ['森林', '秋天'], zones: ['brooch'], preview: true,
+    id: 'moss_autumn_brooch', name: '秋實枝葉胸針', cat: CAT.charm, tags: ['森林', '秋天'], zones: ['brooch'],
     build(a) {
       const g = G(this.id);
       const o = G('autumn_brooch');
@@ -1614,7 +1614,7 @@ export const FANTASY_ITEMS = [
   },
   // ───── 晨露花舞（推薦：夢織蛾） ─────
   {
-    id: 'bloom_bodice', name: '珠緣花瓣胸衣', cat: CAT.clothes, tags: ['花', '露水'], zones: ['torso', 'skirt'], preview: true,
+    id: 'bloom_bodice', name: '珠緣花瓣胸衣', cat: CAT.clothes, tags: ['花', '露水'], zones: ['torso', 'skirt'],
     build(a) {
       const g = G(this.id), f = fit3(a).garb;
       const APR = '#ffd2b0', IVO = '#fffaf2', SAGE = '#b3c79c', GOLD = metal('gold');
@@ -1650,7 +1650,7 @@ export const FANTASY_ITEMS = [
     },
   },
   {
-    id: 'bloom_calyx_cuffs', name: '花萼觸角環', cat: CAT.head, tags: ['花'], zones: (a) => (fit3(a).rings && a.parts ? ['pair_top'] : ['crown']), preview: true,
+    id: 'bloom_calyx_cuffs', name: '花萼觸角環', cat: CAT.head, tags: ['花'], zones: (a) => (fit3(a).rings && a.parts ? ['pair_top'] : ['crown']),
     build(a) {
       const g = G(this.id);
       pairHead(g, a, (sx, rx, rz) => {
@@ -1668,7 +1668,7 @@ export const FANTASY_ITEMS = [
     },
   },
   {
-    id: 'bloom_dew_charms', name: '翅緣晨露垂飾', cat: CAT.wing, tags: ['花', '露水'], zones: ['wingcharm'], preview: true,
+    id: 'bloom_dew_charms', name: '翅緣晨露垂飾', cat: CAT.wing, tags: ['花', '露水'], zones: ['wingcharm'],
     build(a) {
       const g = G(this.id);
       const make = (sx) => {
@@ -1695,7 +1695,7 @@ export const FANTASY_ITEMS = [
     },
   },
   {
-    id: 'bloom_dew_brooch', name: '晨露花心胸針', cat: CAT.charm, tags: ['花', '露水'], zones: ['brooch'], preview: true,
+    id: 'bloom_dew_brooch', name: '晨露花心胸針', cat: CAT.charm, tags: ['花', '露水'], zones: ['brooch'],
     build(a) {
       const g = G(this.id);
       const o = G('dew_brooch');
@@ -1710,7 +1710,7 @@ export const FANTASY_ITEMS = [
   },
   // ───── 洋流織帶（推薦：浮光魟） ─────
   {
-    id: 'current_back_tunic', name: '銀紋流線背罩衣', cat: CAT.clothes, tags: ['海洋', '洋流'], preview: true,
+    id: 'current_back_tunic', name: '銀紋流線背罩衣', cat: CAT.clothes, tags: ['海洋', '洋流'],
     zones: (a) => (fit3(a).tunic && a.parts ? ['torso', 'skirt'] : ['back']),
     build(a) {
       const g = G(this.id), F = fit3(a), f = F.garb;
@@ -1761,7 +1761,7 @@ export const FANTASY_ITEMS = [
     },
   },
   {
-    id: 'current_fin_sleeves', name: '晶扣雙鰭袖帶', cat: CAT.wing, tags: ['海洋', '洋流'], zones: ['sleeves'], preview: true,
+    id: 'current_fin_sleeves', name: '晶扣雙鰭袖帶', cat: CAT.wing, tags: ['海洋', '洋流'], zones: ['sleeves'],
     build(a) {
       const g = G(this.id);
       const make = (s) => {
@@ -1827,7 +1827,7 @@ export const FANTASY_ITEMS = [
     },
   },
   {
-    id: 'current_tail_tassel', name: '珠尾流蘇環', cat: CAT.wing, tags: ['海洋', '洋流'], zones: ['tail'], preview: true,
+    id: 'current_tail_tassel', name: '珠尾流蘇環', cat: CAT.wing, tags: ['海洋', '洋流'], zones: ['tail'],
     build(a) {
       const g = G(this.id);
       const t = fit3(a).tail;
@@ -1847,7 +1847,7 @@ export const FANTASY_ITEMS = [
     },
   },
   {
-    id: 'current_crystal_pin', name: '洋流水晶別針', cat: CAT.charm, tags: ['海洋', '洋流'], zones: ['brooch'], preview: true,
+    id: 'current_crystal_pin', name: '洋流水晶別針', cat: CAT.charm, tags: ['海洋', '洋流'], zones: ['brooch'],
     build(a) {
       const g = G(this.id);
       const o = G('crystal_pin');
@@ -1869,7 +1869,7 @@ export const FANTASY_ITEMS = [
   },
   // ───── 雨林蕨影（推薦：晶殼蝸） ─────
   {
-    id: 'fern_shell_mantle', name: '露珠半殼蕨披衣', cat: CAT.clothes, tags: ['森林', '雨林'], preview: true,
+    id: 'fern_shell_mantle', name: '露珠半殼蕨披衣', cat: CAT.clothes, tags: ['森林', '雨林'],
     zones: (a) => (fit3(a).shellwrap && a.parts ? ['shellwrap'] : ['back']),
     build(a) {
       const g = G(this.id);
@@ -1945,7 +1945,7 @@ export const FANTASY_ITEMS = [
     },
   },
   {
-    id: 'fern_rain_collar', name: '珠扣短領雨披', cat: CAT.body, tags: ['森林', '雨林'], zones: ['neck'], preview: true,
+    id: 'fern_rain_collar', name: '珠扣短領雨披', cat: CAT.body, tags: ['森林', '雨林'], zones: ['neck'],
     build(a) {
       const g = G(this.id), F = fit3(a);
       const cf = F.collar || { top: F.garb.top + 0.02, bot: F.garb.top - 0.13, flare: 0.05 };
@@ -1979,7 +1979,7 @@ export const FANTASY_ITEMS = [
     },
   },
   {
-    id: 'fern_dew_cuffs', name: '珍珠觸角露環', cat: CAT.head, tags: ['森林', '露水'], zones: (a) => (fit3(a).rings && a.parts ? ['pair_top'] : ['crown']), preview: true,
+    id: 'fern_dew_cuffs', name: '珍珠觸角露環', cat: CAT.head, tags: ['森林', '露水'], zones: (a) => (fit3(a).rings && a.parts ? ['pair_top'] : ['crown']),
     build(a) {
       const g = G(this.id);
       pairHead(g, a, (sx, rx, rz) => {
@@ -1994,7 +1994,7 @@ export const FANTASY_ITEMS = [
     },
   },
   {
-    id: 'fern_sprout_charm', name: '蕨芽露滴掛飾', cat: CAT.charm, tags: ['森林', '露水'], zones: ['charm'], preview: true,
+    id: 'fern_sprout_charm', name: '蕨芽露滴掛飾', cat: CAT.charm, tags: ['森林', '露水'], zones: ['charm'],
     build(a) {
       const g = G(this.id);
       const host = G('fern_charm_host');
@@ -2030,4 +2030,4 @@ export const FANTASY_SETS = [
   { id: 'set_dew_blossom', name: '晨露花舞', pet: 'moth', scene: 'dusk_garden', items: ['bloom_bodice', 'bloom_calyx_cuffs', 'bloom_dew_charms', 'bloom_dew_brooch'] },
   { id: 'set_current_weave', name: '洋流織帶', pet: 'ray', scene: 'star_river', items: ['current_back_tunic', 'current_fin_sleeves', 'current_tail_tassel', 'current_crystal_pin'] },
   { id: 'set_fern_shade', name: '雨林蕨影', pet: 'snail', scene: 'moss_garden', items: ['fern_shell_mantle', 'fern_rain_collar', 'fern_dew_cuffs', 'fern_sprout_charm'] },
-].map((s) => ({ ...s, preview: true, deluxe: true }));
+].map((s) => ({ ...s, deluxe: true }));
