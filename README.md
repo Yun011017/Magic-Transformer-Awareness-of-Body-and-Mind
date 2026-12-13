@@ -8,6 +8,15 @@
 
 裝置呈現的是「生理訊號變化程度」，不用來判定情緒或診斷疾病。
 
+## 線上試玩
+
+不用安裝，打開網址就能用（沒有硬體時會用模擬訊號）：
+
+- **魔法變身器主頁**：https://yun011017.github.io/Magic-Transformer-Awareness-of-Body-and-Mind/
+- **角色、配件與背景展示（pets.html）**：https://yun011017.github.io/Magic-Transformer-Awareness-of-Body-and-Mind/pets.html
+
+網站由 GitHub Actions 自動發布（`.github/workflows/pages.yml`），`web/` 合併到 main 後約一兩分鐘就會更新。
+
 ## 系統架構
 
 ```txt
