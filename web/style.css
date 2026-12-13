@@ -307,8 +307,10 @@ input[type=text] { width: 9.5rem; }
 .sync-status li { background: rgba(255, 255, 255, .05); border-radius: 10px; padding: .45rem .7rem; }
 .sync-status span { display: block; font-size: .75rem; color: var(--muted); }
 .sync-status b { font-size: .9rem; font-weight: 600; }
+.sync-status b.status { display: inline-block; margin-top: .15rem; }
 .sync-msg { min-height: 1.5em; font-weight: 700; margin: .4rem 0 0; }
 .sync-msg.ok { color: var(--teal); }
+.sync-msg.hint { color: var(--muted); font-weight: 500; font-size: .85rem; line-height: 1.5; }
 .sync-msg.wait { color: var(--gold); }
 .sync-msg.err, .err { color: #ff9a9a; }
 .err { font-size: .88rem; min-height: 1em; margin: .2rem 0 0; }

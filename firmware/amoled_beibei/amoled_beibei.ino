@@ -410,7 +410,8 @@ void onSettingsMessage(const char *json, uint32_t now) {
   prefs.putString("json", json);
   char ack[64];
   snprintf(ack, sizeof(ack), "{\"cmd\":\"settingsAck\",\"rev\":%u}", S.rev);
-  ws.sendTXT(ack);
+  ws.sendTXT(ack);       // 經感測器板轉告網頁（沒連上就不會送出）
+  Serial.println(ack);   // 用 USB 直接同步時，網頁從序列埠讀這一行
   settingsNoticeAt = now;
   happyStart = now;
   happyUntil = now + 1300;
@@ -418,12 +419,38 @@ void onSettingsMessage(const char *json, uint32_t now) {
                 S.rev, S.palette, S.bg, S.breath, S.nick);
 }
 
+// 用 USB 線直接同步：網頁（Chrome／Edge 的 Web Serial）送一行 {"cmd":"settings",...}\n
+void pollSerialSettings(uint32_t now) {
+  static char line[2048];
+  static size_t n = 0;
+  static bool overflow = false;
+  while (Serial.available()) {
+    char c = Serial.read();
+    if (c == '\r') continue;
+    if (c == '\n') {
+      line[n] = 0;
+      if (!overflow && strstr(line, "\"cmd\":\"settings\"")) onSettingsMessage(line, now);
+      else if (!overflow && strstr(line, "\"cmd\":\"getScreen\"")) {
+        char hello[96];
+        snprintf(hello, sizeof(hello), "{\"cmd\":\"hello\",\"device\":\"amoled\",\"fw\":\"1.2\",\"settingsRev\":%u}", S.rev);
+        Serial.println(hello);
+      }
+      n = 0;
+      overflow = false;
+    } else if (n < sizeof(line) - 1) {
+      line[n++] = c;
+    } else {
+      overflow = true;   // 太長的行直接丟掉
+    }
+  }
+}
+
 void onWsEvent(WStype_t type, uint8_t *payload, size_t len) {
   uint32_t now = millis();
   if (type == WStype_CONNECTED) {
     wsConnected = true;
     char hello[96];
-    snprintf(hello, sizeof(hello), "{\"cmd\":\"hello\",\"device\":\"amoled\",\"fw\":\"1.1\",\"settingsRev\":%u}", S.rev);
+    snprintf(hello, sizeof(hello), "{\"cmd\":\"hello\",\"device\":\"amoled\",\"fw\":\"1.2\",\"settingsRev\":%u}", S.rev);
     ws.sendTXT(hello);
     Serial.println("# sensor connected");
   } else if (type == WStype_DISCONNECTED) {
@@ -893,6 +920,7 @@ void drawFrame(uint32_t now) {
 
 // ============================
 void setup() {
+  Serial.setRxBufferSize(2048);   // 一次收得下整筆 USB 設定
   Serial.begin(115200);
   uint32_t t0 = millis();
   while (!Serial && millis() - t0 < 2000) delay(10);
@@ -940,6 +968,7 @@ void loop() {
   t += dt;
 
   ws.loop();
+  pollSerialSettings(now);
 
   // 訊號來源狀態
   if (mode == LIVE && now - lastFrameAt > 2000) { mode = CONNECTING; lastLiveAt = now; Serial.println("# sensor lost"); }

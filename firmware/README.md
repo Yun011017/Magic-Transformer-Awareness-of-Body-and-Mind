@@ -72,9 +72,10 @@ WebSocket `/ws` 每 40 ms 送一筆：
 上面的資料格式沒有變。另外感測器板會轉送網頁「螢幕設定」給圓形螢幕（`firmware/amoled_beibei`）：
 
 - 網頁送 `{"cmd":"settings","rev":N,...}` → 存進 LittleFS `/settings.json` → 螢幕在線就轉給它，回網頁 `{"evt":"settingsSaved","rev":N,"screenOnline":bool}`
-- 螢幕連上時送 `{"cmd":"hello","device":"amoled","settingsRev":M}`，板子存的版本不同就補送；螢幕套用後回 `{"cmd":"settingsAck","rev":N}`
+- 螢幕連上時送 `{"cmd":"hello","device":"amoled","settingsRev":M}`，板子存的版本比較新才補送（螢幕可能已經用 USB 直接收到更新的設定）；螢幕套用後回 `{"cmd":"settingsAck","rev":N}`
 - 螢幕上線、下線、套用設定時，板子廣播 `{"evt":"screen","online":bool,"settingsRev":N,"boardRev":N}`；網頁連上時送 `{"cmd":"getScreen"}` 問一次
 - 熱點最多 4 台裝置（螢幕 1 台 + 手機／筆電）
+- 沒有 Wi-Fi 時，網頁也能用 USB 線直接同步到螢幕（見 `amoled_beibei/README.md`）
 
 注意：重新上傳 LittleFS（網頁）會清掉 `/settings.json`，之後在網頁按一次「同步到螢幕」即可（螢幕自己存的設定不受影響）。
 
