@@ -1336,8 +1336,10 @@ export const FANTASY_ITEMS = [
           const w = wrapTh(th);
           // 圓潤拱形：拱頂圓、與下擺接合處平順（沒有尖角）；下擺是少數幾個寬而緩的大波浪
           const r = Math.min(1, Math.abs(w) / (h.open * 1.3));
-          const sArch = Math.min(1, 1.12 * (1 - r * r) ** 1.15);
-          return h.hem + 0.02 * Math.sin(th * 5 + 0.6) * (1 - sArch) + (h.arch - h.hem) * sArch;
+          // 拱形用平滑曲線（不再夾在 1 以內，避免拱頂出現尖角）；拱外的下擺是慢而長的波浪，像紗被風吹動
+          const sArch = (1 - r * r) ** 1.15;
+          const wave = 0.03 * Math.sin(th * 3.5 + 0.6) + 0.012 * Math.sin(th * 7 + 1.3);
+          return h.hem + wave * (1 - sArch) + (h.arch - h.hem) * sArch;
         };
         veil = cloth(a, { top: h.top, bot, nV: 16, nTh: 128, lift: (th, v, y) => 0.03 + h.hemLift * Math.max(0, (0.2 - y) / 0.4) ** 1.6, color: grad, material: gauzeM(), thick: 0 });
       } else if (F.shellwrap && has(a, F.shellwrap)) {
