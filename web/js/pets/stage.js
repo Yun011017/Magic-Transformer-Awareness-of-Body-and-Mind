@@ -494,6 +494,22 @@ export class PetStage {
     return { file, bytes };
   }
 
+  // 匯出 OBJ / FBX（ASCII，只含當下姿勢）
+  async downloadMesh(kind) {
+    const m = await import('./meshio.js');
+    const names = this.wornIds().map((id) => id.split('_').slice(1).join('_'));
+    const base = `${this.def.id}${names.length ? '_' + names.join('+') : ''}`;
+    const r = kind === 'fbx' ? m.fbxFromObject(this.pet.root, { name: base }) : m.objFromObject(this.pet.root);
+    const blob = new Blob([r.text], { type: 'text/plain' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `${base}.${kind}`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+    return { file: `${base}.${kind}`, bytes: blob.size, faces: r.faces, parts: r.parts };
+  }
   // 匯出 STEP（.stp，三角面版本，只含當下的形狀，不含顏色與動畫）
   async downloadSTEP() {
     const { stepFromObject } = await import('./stp.js');

@@ -123,6 +123,18 @@ $('stpBtn').onclick = async () => {
   }
   $('stpBtn').disabled = false;
 };
+for (const [btn, kind, note] of [['objBtn', 'obj', 'OBJ 只含形狀與法線，沒有顏色（OBJ 的顏色要另外的 .mtl 檔）。'], ['fbxBtn', 'fbx', 'FBX 含形狀、法線與每個部件的底色，沒有動畫。']]) {
+  $(btn).onclick = async () => {
+    $(btn).disabled = true;
+    try {
+      const { file, bytes, faces } = await stage.downloadMesh(kind);
+      $('exportNote').textContent = `已匯出 ${file}（${(bytes / 1048576).toFixed(1)} MB，${faces.toLocaleString()} 個三角面）。${note}只含當下姿勢，Y 軸朝上，模型單位。`;
+    } catch (err) {
+      $('exportNote').textContent = `匯出 ${kind.toUpperCase()} 失敗：` + err.message;
+    }
+    $(btn).disabled = false;
+  };
+}
 $('shotBtn').onclick = () => {
   const a = document.createElement('a');
   a.href = stage.snapshot();
