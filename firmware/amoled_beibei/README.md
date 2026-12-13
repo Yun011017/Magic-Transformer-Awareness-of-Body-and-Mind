@@ -56,6 +56,16 @@
 3. 按「同步到螢幕」：約 1 秒內螢幕的貝貝跳一下、說「收到新的設定囉！」，網頁顯示「✓ 同步成功」和時間
 4. 螢幕沒開或還沒連上時，網頁顯示「螢幕未連線，連上後會自動同步」；感測器板會先存起來，螢幕一連上就自動補送
 
+### 不用 Wi-Fi：USB 線直接同步
+
+從公開網址 https://yun011017.github.io/Magic-Transformer-Awareness-of-Body-and-Mind/ 或 localhost 開網頁時，瀏覽器不允許連到感測器板，這時可以改用 USB：
+
+1. 用 USB-C 線（要能傳資料）把圓形螢幕接到電腦，用電腦版 Chrome 或 Edge 打開網頁
+2. 「⌚ 螢幕設定」選好後按「同步到螢幕」，在跳出的視窗選螢幕的序列埠（Mac 通常叫 `usbmodem…`，Windows 是 `COM…`）
+3. 螢幕說「收到新的設定囉！」，網頁顯示「✓ 同步成功（USB）」；同一頁再按同步就不用再選
+
+Arduino 的 Serial Monitor 開著時序列埠會被占用，要先關掉。用 USB 同步的設定比感測器板存的新，之後螢幕連上感測器板時板子不會拿舊設定蓋掉。
+
 | 設定 | 選項 | 預設 |
 | --- | --- | --- |
 | 角色 | 貝貝（之後新增角色：`CHARACTER_KEYS`、`drawCharacter()`、網頁 `CHARACTERS` 各加一項） | 貝貝 |
@@ -82,9 +92,14 @@
 | --- | --- |
 | 網頁 → 感測器板 | `{"cmd":"settings","v":1,"rev":N,"palette":"ocean",...}`（`rev` 是送出當下的秒數） |
 | 感測器板 → 網頁 | `{"evt":"settingsSaved","rev":N,"screenOnline":true}` |
-| 螢幕 → 感測器板（連上時） | `{"cmd":"hello","device":"amoled","fw":"1.1","settingsRev":M}`，`M` 和板子存的不同就補送設定 |
+| 螢幕 → 感測器板（連上時） | `{"cmd":"hello","device":"amoled","fw":"1.1","settingsRev":M}`，板子存的比 `M` 新就補送設定 |
 | 螢幕 → 感測器板（套用後） | `{"cmd":"settingsAck","rev":N}` |
 | 感測器板 → 所有網頁 | `{"evt":"screen","online":true,"settingsRev":N,"boardRev":N}` |
+| 網頁 → 螢幕（USB，一行一筆） | `{"cmd":"getScreen"}` → 螢幕回 `{"cmd":"hello","device":"amoled",...}`；`{"cmd":"settings",...}` → 螢幕回 `{"cmd":"settingsAck","rev":N}` |
+
+### 同步穿搭與背景（主頁「同步到變身器螢幕」）
+
+在主頁選好生物、服裝、配件、背景後按「同步到變身器螢幕」：網頁把目前的模樣畫成三張 160×160 姿勢圖（平穩、開心、安撫）分塊傳給螢幕，螢幕收齊並存進 LittleFS 後才切換，之後依即時量測挑姿勢，移開手指仍保留穿搭。Wi-Fi 和 USB 兩種連線都能用（USB 同上一節，Chrome／Edge）。協定：網頁送 `{"cmd":"look","id":N,"offset":K,"data":"<hex>"}`，螢幕回 `{"evt":"lookAck","id":N,"next":K'}`。第一次使用前，螢幕和感測器板都要燒錄新版韌體。
 
 ## 操作
 

@@ -129,7 +129,7 @@ void feedbackUpdate() {
 
 // ---------- 螢幕設定同步（網頁 → 感測器板 → 圓形螢幕）----------
 // 網頁送 {"cmd":"settings","rev":N,...}：存進 LittleFS /settings.json，再轉給螢幕
-// 螢幕連上時送 {"cmd":"hello","device":"amoled","settingsRev":N}：手上的設定不同就推給它
+// 螢幕連上時送 {"cmd":"hello","device":"amoled","settingsRev":N}：板子存的比較新就推給它
 // 螢幕套用後送 {"cmd":"settingsAck","rev":N}：轉告網頁
 // 網頁送 {"cmd":"getScreen"}：回報螢幕狀態
 #define SETTINGS_FILE "/settings.json"
@@ -182,7 +182,12 @@ void onWsEvent(AsyncWebSocket* server, AsyncWebSocketClient* client, AwsEventTyp
     AwsFrameInfo* info = (AwsFrameInfo*)arg;
     if (info->final && info->index == 0 && info->len == len && info->opcode == WS_TEXT && len <= SETTINGS_MAX_LEN) {
       String msg((const char*)data, len);
-      if (msg.indexOf("\"cmd\":\"baseline\"") >= 0) {
+      if (msg.startsWith("{\"cmd\":\"look\",")) {
+        if (screenClientId) ws.text(screenClientId, msg);   // 穿搭素材分塊轉給螢幕
+        else client->text(screenStatusJson());
+      } else if (client->id() == screenClientId && msg.startsWith("{\"evt\":\"lookAck\",")) {
+        ws.textAll(msg);
+      } else if (msg.indexOf("\"cmd\":\"baseline\"") >= 0) {
         startBaseline();                                    // 網頁或螢幕送來 {"cmd":"baseline"}
       } else if (msg.indexOf("\"cmd\":\"settings\"") >= 0) {
         settingsJson = msg;
@@ -198,7 +203,8 @@ void onWsEvent(AsyncWebSocket* server, AsyncWebSocketClient* client, AwsEventTyp
         screenClientId = client->id();
         screenRev = jsonUInt(msg, "\"settingsRev\":");
         Serial.printf("# screen online (client %u, settings rev %u)\n", screenClientId, screenRev);
-        if (settingsJson.length() && settingsRev != screenRev) client->text(settingsJson);
+        // 只補送比螢幕手上更新的設定（螢幕可能已經用 USB 直接收到更新的版本）
+        if (settingsJson.length() && settingsRev > screenRev) client->text(settingsJson);
         ws.textAll(screenStatusJson());
       } else if (msg.indexOf("\"cmd\":\"settingsAck\"") >= 0) {
         screenRev = jsonUInt(msg, "\"rev\":");

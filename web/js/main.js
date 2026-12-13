@@ -9,6 +9,8 @@ import {
   loadSettings, saveSettings, loadLastSync, saveLastSync,
 } from './screen_settings.js';
 import { ScreenPreview } from './screen_preview.js';
+import { ScreenUsbLink, usbSupported } from './screen_usb.js';
+import { appearancePixels, sendAppearance } from './screen_appearance.js';
 import { mountOutfitPanel } from './pets/outfit_ui.js';
 
 const $ = (id) => document.getElementById(id);
@@ -421,11 +423,30 @@ function setSyncMsg(kind, text) {
   $('syncMsg').textContent = text;
 }
 
+// 圓形螢幕的狀態：Wi-Fi（經感測器板）回報的在線與否，或 USB 直接連著
+const usb = new ScreenUsbLink();
+let wsScreen = null; // null = 沒連上感測器板，true／false = 感測器板回報螢幕在線／未連線
 function setScreenOnline(online) {
+  if (online !== undefined) wsScreen = online;
+  if (wsScreen !== null && $('syncMsg').classList.contains('hint')) setSyncMsg('', '');
   const el = $('screenOnline');
-  el.className = 'status ' + (online === null ? 'off' : online ? 'on' : 'err');
-  el.textContent = online === null ? '未知（未連上感測器板）' : online ? '在線' : '未連線';
+  if (usb.connected) {
+    el.className = 'status on';
+    el.textContent = 'USB 已連線';
+    return;
+  }
+  el.className = 'status ' + (wsScreen === null ? 'off' : wsScreen ? 'on' : 'err');
+  el.textContent = wsScreen === null ? '未連線' : wsScreen ? '在線（Wi-Fi）' : '感測器板在，螢幕未連線';
 }
+usb.onClose = () => {
+  setScreenOnline();
+  if (!wsConnected()) setSyncMsg('hint', 'USB 已拔除。重新插上後再按「同步到螢幕」。');
+};
+
+const wsConnected = () => source instanceof WsSource && source.connected;
+const NO_LINK_HINT = usbSupported()
+  ? '目前沒有連上感測器板。用 USB 線把圓形螢幕接到這台電腦，按「同步到螢幕」選它的序列埠就能直接傳；或連 Wi-Fi「MagicTransformer」，打開 http://192.168.4.1。'
+  : '目前沒有連上感測器板。請連 Wi-Fi「MagicTransformer」，打開 http://192.168.4.1 再同步；或改用電腦版 Chrome／Edge 開這頁，用 USB 線直接接螢幕。';
 
 function showLastSync() {
   const last = loadLastSync();
@@ -441,8 +462,44 @@ function syncDone(rev) {
   $('syncBtn').disabled = false;
 }
 
+// ---------- 同步穿搭與背景（主頁的「同步到變身器螢幕」） ----------
+// 把目前預覽的生物、服裝、配件、背景畫成三張姿勢圖送給螢幕；Wi-Fi 或 USB 都可以
+let lookListener = null;
+usb.onLine = (o) => lookListener?.(o);
+const prevOnClose = usb.onClose;
+usb.onClose = () => { prevOnClose(); lookListener?.({ evt: 'closed' }); };
+$('lookSync').onclick = async () => {
+  const status = $('lookStatus');
+  const say = (kind, text) => { status.textContent = text; };
+  const viaWifi = wsConnected() && wsScreen === true;
+  if (!viaWifi && !usbSupported() && !usb.connected) {
+    say('err', '請連感測器板 Wi-Fi 並確認螢幕在線；或改用電腦版 Chrome／Edge，以 USB 線直接接螢幕');
+    return;
+  }
+  $('lookSync').disabled = true;
+  try {
+    if (!viaWifi && !(await ensureUsb(say))) return;
+    say('wait', '準備素材…');
+    const bg = BACKGROUNDS.find((b) => b.id === pet.container.dataset.bg);
+    const pixels = await appearancePixels(pet.stage, bg);
+    const send = viaWifi ? (m) => source.send(m) : (m) => usb.write(m);
+    await sendAppearance(send, pixels, (fn) => { lookListener = fn; }, (n) => say('wait', `同步中 ${n}%`));
+    say('ok', viaWifi ? '螢幕已套用' : '螢幕已套用（USB）');
+  } catch (err) {
+    say('err', err.message);
+  } finally {
+    lookListener = null;
+    $('lookSync').disabled = false;
+  }
+};
+
 // 感測器板傳來的狀態
 function onBoardEvent(e) {
+  lookListener?.(e);
+  if (e.evt === 'closed' || e.evt === 'screen') {
+    const on = e.evt === 'screen' && e.online;
+    if (!$('lookSync').disabled && !usb.connected) $('lookStatus').textContent = on ? '螢幕在線（Wi-Fi）' : '螢幕未連線：可用 USB 線直接接，或連感測器板 Wi-Fi';
+  }
   if (e.evt === 'closed') { setScreenOnline(null); return; }
   if (e.evt === 'screen') {
     setScreenOnline(!!e.online);
@@ -458,16 +515,19 @@ function onBoardEvent(e) {
   }
 }
 
-$('syncBtn').addEventListener('click', () => {
+$('syncBtn').addEventListener('click', async () => {
   const { s, errs } = refreshForm();
   if (errs.length) { setSyncMsg('err', '請先修正：' + errs.join('；')); return; }
-  if (!(source instanceof WsSource) || !source.connected) {
-    setSyncMsg('err', '還沒連上感測器板：請連 Wi-Fi「MagicTransformer」，打開 http://192.168.4.1，訊號來源選「ESP32 Wi-Fi」');
-    return;
-  }
   screenSettings = s;
   saveSettings(s);
   const rev = Math.floor(Date.now() / 1000);
+  if (wsConnected()) syncOverWifi(s, rev);
+  else if (usbSupported()) await syncOverUsb(s, rev);
+  else setSyncMsg('err', NO_LINK_HINT);
+});
+
+// Wi-Fi：網頁 → 感測器板 → 螢幕
+function syncOverWifi(s, rev) {
   clearTimeout(pendingSync?.timer);
   pendingSync = { rev, offline: false };
   pendingSync.timer = setTimeout(() => {
@@ -479,11 +539,47 @@ $('syncBtn').addEventListener('click', () => {
   $('syncBtn').disabled = true;
   setSyncMsg('wait', '同步中…');
   source.send(toMessage(s, rev));
-});
+}
+
+// 確保 USB 已連上圓形螢幕；失敗時用 say(kind, text) 說明原因並回傳 false
+async function ensureUsb(say) {
+  if (usb.connected) return true;
+  say('wait', '請在跳出的視窗選圓形螢幕的序列埠（通常叫 USB JTAG/serial 或 usbmodem）…');
+  try {
+    await usb.open();
+  } catch (e) {
+    if (e.name === 'NotFoundError') say('err', '沒有選擇序列埠。沒看到螢幕的話，確認 USB 線有接好、是可以傳資料的線。');
+    else if (e.message === 'not-screen') say('err', '這個 USB 裝置沒有回應：確認選的是圓形螢幕，而且螢幕程式已更新到支援 USB 同步的版本。');
+    else say('err', '序列埠打不開：可能被 Arduino 的 Serial Monitor 或上方訊號來源「ESP32 USB」占用，關掉後再試一次。');
+    return false;
+  }
+  setScreenOnline();
+  return true;
+}
+
+// USB：網頁 → 螢幕（不經過感測器板）
+async function syncOverUsb(s, rev) {
+  $('syncBtn').disabled = true;
+  try {
+    if (!(await ensureUsb(setSyncMsg))) return;
+    setSyncMsg('wait', '同步中（USB）…');
+    try {
+      await usb.sendSettings(toMessage(s, rev));
+      syncDone(rev);
+      setSyncMsg('ok', '✓ 同步成功（USB）');
+    } catch {
+      setSyncMsg('err', '同步逾時：螢幕沒有回應，拔掉 USB 線再插上後重按一次。');
+    }
+  } finally {
+    $('syncBtn').disabled = false;
+  }
+}
 
 fillForm(screenSettings);
 showLastSync();
 setScreenOnline(null);
+$('lookStatus').textContent = '尚未連線：可用 USB 線直接接螢幕，或連感測器板 Wi-Fi';
+if (!servedByEsp) setSyncMsg('hint', NO_LINK_HINT);
 
 // 打開網頁就自動連線：從 ESP32 開啟時接 Wi-Fi，否則先用模擬訊號
 connect();

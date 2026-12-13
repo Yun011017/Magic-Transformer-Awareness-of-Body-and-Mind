@@ -14,7 +14,9 @@
 
 // ---------- 螢幕（STEP 18，1.44 吋 ST7735S，128×128） ----------
 // 模組腳位：GND、VCC(3V3)、SCL、SDA、RES、DC、CS、BLK；之後換 GC9A01 圓形螢幕沿用同一組 SPI 腳位
+#ifndef ENABLE_TFT
 #define ENABLE_TFT 1   // 需要 Adafruit GFX Library、Adafruit ST7735 and ST7789 Library；沒接螢幕改 0
+#endif
 #define PIN_TFT_SCL 12
 #define PIN_TFT_SDA 11
 #define PIN_TFT_CS 10

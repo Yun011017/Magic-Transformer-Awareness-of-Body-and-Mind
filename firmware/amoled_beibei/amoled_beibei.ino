@@ -40,6 +40,7 @@ Arduino_CO5300 *panel = new Arduino_CO5300(bus, LCD_RST, 0, SCR, SCR, 6, 0, 0, 0
 Arduino_Canvas *gfx = new Arduino_Canvas(SCR, SCR, panel, 0, 0, 0);
 uint16_t *fb = nullptr;
 WebSocketsClient ws;
+#include "appearance.h"
 
 // ============================
 // 顏色
@@ -157,6 +158,7 @@ void applyLook() {
 bool nickSupported(const char *n);
 
 // 解析設定；欄位缺少就用預設值，數值超出範圍就夾到合理範圍
+Settings parseSettings(const char *j);
 Settings parseSettings(const char *j) {
   Settings x;
   char v[48];
@@ -410,7 +412,8 @@ void onSettingsMessage(const char *json, uint32_t now) {
   prefs.putString("json", json);
   char ack[64];
   snprintf(ack, sizeof(ack), "{\"cmd\":\"settingsAck\",\"rev\":%u}", S.rev);
-  ws.sendTXT(ack);
+  ws.sendTXT(ack);       // 經感測器板轉告網頁（沒連上就不會送出）
+  Serial.println(ack);   // 用 USB 直接同步時，網頁從序列埠讀這一行
   settingsNoticeAt = now;
   happyStart = now;
   happyUntil = now + 1300;
@@ -418,12 +421,39 @@ void onSettingsMessage(const char *json, uint32_t now) {
                 S.rev, S.palette, S.bg, S.breath, S.nick);
 }
 
+// 用 USB 線直接同步：網頁（Chrome／Edge 的 Web Serial）送一行 {"cmd":"settings",...}\n
+void pollSerialSettings(uint32_t now) {
+  static char line[2048];
+  static size_t n = 0;
+  static bool overflow = false;
+  while (Serial.available()) {
+    char c = Serial.read();
+    if (c == '\r') continue;
+    if (c == '\n') {
+      line[n] = 0;
+      if (!overflow && strstr(line, "\"cmd\":\"settings\"")) onSettingsMessage(line, now);
+      else if (!overflow && strstr(line, "\"cmd\":\"look\"")) receiveLook(line);
+      else if (!overflow && strstr(line, "\"cmd\":\"getScreen\"")) {
+        char hello[96];
+        snprintf(hello, sizeof(hello), "{\"cmd\":\"hello\",\"device\":\"amoled\",\"fw\":\"1.2\",\"settingsRev\":%u}", S.rev);
+        Serial.println(hello);
+      }
+      n = 0;
+      overflow = false;
+    } else if (n < sizeof(line) - 1) {
+      line[n++] = c;
+    } else {
+      overflow = true;   // 太長的行直接丟掉
+    }
+  }
+}
+
 void onWsEvent(WStype_t type, uint8_t *payload, size_t len) {
   uint32_t now = millis();
   if (type == WStype_CONNECTED) {
     wsConnected = true;
     char hello[96];
-    snprintf(hello, sizeof(hello), "{\"cmd\":\"hello\",\"device\":\"amoled\",\"fw\":\"1.1\",\"settingsRev\":%u}", S.rev);
+    snprintf(hello, sizeof(hello), "{\"cmd\":\"hello\",\"device\":\"amoled\",\"fw\":\"1.2\",\"settingsRev\":%u}", S.rev);
     ws.sendTXT(hello);
     Serial.println("# sensor connected");
   } else if (type == WStype_DISCONNECTED) {
@@ -435,6 +465,7 @@ void onWsEvent(WStype_t type, uint8_t *payload, size_t len) {
     memcpy(buf, payload, n);
     buf[n] = 0;
     if (strstr(buf, "\"cmd\":\"settings\"")) { onSettingsMessage(buf, now); return; }
+    if (strstr(buf, "\"cmd\":\"look\"")) { receiveLook(buf); return; }
     if (!strstr(buf, "\"beats\":")) return;
     if (mode != LIVE) {                       // 從示範或連線中切到真實資料：重新開始
       sig = Signal();
@@ -851,7 +882,17 @@ void drawCharacter(uint32_t now, RGB col) {
 void drawFrame(uint32_t now) {
   RGB col = levelColor(smoothI);
   RGB bg = mix(BG_CALM, BG_HIGH, smoothI);
-  drawBackground(bg, col);
+  if (activeLook) {
+    // 網頁同步過來的穿搭 + 背景：三張姿勢圖（平穩、開心、安撫），依即時量測挑一張
+    bool valid = mode == LIVE && fingerOn(now);
+    int pose = valid && sig.hasBaseline && level() == 2 ? 2
+             : valid && ((baselineDoneAt && now - baselineDoneAt < 4000) || now < recoveredUntil) ? 1 : 0;
+    const uint16_t *src = activeLook + pose * LOOK_FRAME;
+    for (int y = 0; y < SCR; y++) {
+      const uint16_t *row = src + (y * LOOK_SIDE / SCR) * LOOK_SIDE;
+      for (int x = 0; x < SCR; x++) fb[y * SCR + x] = row[x * LOOK_SIDE / SCR];
+    }
+  } else drawBackground(bg, col);
 
   // 深呼吸引導圈
   float bp = breathPhase(now);
@@ -861,7 +902,7 @@ void drawFrame(uint32_t now) {
     ring(CX, BODY_Y, r + 10, 2, c565(mix(bg, col, 0.3f)));
   }
 
-  drawShellLid(col, bg);
+  if (!activeLook) drawShellLid(col, bg);
 
   // 心跳光環（腳下的水平光圈）
   for (auto &r : rings) {
@@ -874,8 +915,8 @@ void drawFrame(uint32_t now) {
     gfx->drawEllipse(CX, BOWL_Y - 4, rx + 1, rx * 0.28f + 1, c);
   }
 
-  drawCharacter(now, col);
-  if (S.character == CH_BEIBEI) drawShellBowl(col);
+  if (!activeLook) drawCharacter(now, col);
+  if (!activeLook && S.character == CH_BEIBEI) drawShellBowl(col);
 
   for (auto &h : hearts) {
     if (!h.on || now < h.t0) continue;
@@ -893,6 +934,7 @@ void drawFrame(uint32_t now) {
 
 // ============================
 void setup() {
+  Serial.setRxBufferSize(2048);   // 一次收得下整筆 USB 設定
   Serial.begin(115200);
   uint32_t t0 = millis();
   while (!Serial && millis() - t0 < 2000) delay(10);
@@ -906,6 +948,7 @@ void setup() {
     while (true) delay(1000);
   }
   fb = gfx->getFramebuffer();
+  loadLook();
   prefs.begin("beibei", false);
   String saved = prefs.getString("json", "");
   if (saved.length()) {
@@ -940,10 +983,12 @@ void loop() {
   t += dt;
 
   ws.loop();
+  pollSerialSettings(now);
 
   // 訊號來源狀態
-  if (mode == LIVE && now - lastFrameAt > 2000) { mode = CONNECTING; lastLiveAt = now; Serial.println("# sensor lost"); }
-  if (mode == CONNECTING && now - lastLiveAt > DEMO_AFTER_MS) {
+  if (mode == LIVE && now - lastFrameAt > 2000) { mode = CONNECTING; sig = Signal(); lastLiveAt = now; Serial.println("# sensor lost"); }
+  if (activeLook && mode == DEMO) { mode = CONNECTING; sig = Signal(); }   // 有穿搭時不要用假資料
+  if (!activeLook && mode == CONNECTING && now - lastLiveAt > DEMO_AFTER_MS) {
     mode = DEMO;
     sig = Signal();
     fakeStepAt = now;
