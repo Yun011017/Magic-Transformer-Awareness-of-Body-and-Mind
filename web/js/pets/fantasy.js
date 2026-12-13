@@ -1337,9 +1337,13 @@ export const FANTASY_ITEMS = [
           // 圓潤拱形：拱頂圓、與下擺接合處平順（沒有尖角）；下擺是少數幾個寬而緩的大波浪
           const r = Math.min(1, Math.abs(w) / (h.open * 1.3));
           const sArch = Math.min(1, 1.12 * (1 - r * r) ** 1.15);
-          return h.hem + 0.02 * Math.sin(th * 5 + 0.6) * (1 - sArch) + (h.arch - h.hem) * sArch;
+          // 前緣拱形與下擺都加上跟水母傘緣同頻（10 瓣）的柔和波浪（外型照 pets-lowpoly.html，材質維持原版）
+          const wave = Math.sin(th * 10 + 0.6);
+          return h.hem + 0.026 * wave * (1 - sArch) + (h.arch - h.hem) * sArch + 0.032 * Math.cos((th - PI) * 7) * Math.min(1, sArch * 1.6) * (1 - 0.3 * sArch);
         };
-        veil = cloth(a, { top: h.top, bot, nV: 16, nTh: 128, lift: (th, v, y) => 0.03 + h.hemLift * Math.max(0, (0.2 - y) / 0.4) ** 1.6, color: grad, material: gauzeM(), thick: 0 });
+        // 下擺附近再加一點內外起伏（像傘緣荷葉邊），越靠近衣緣越明顯
+        const ruffle = (th, v) => 0.012 * Math.sin(th * 10 + 0.6 - PI / 2) * Math.max(0, (v - 0.55) / 0.45) ** 1.5;
+        veil = cloth(a, { top: h.top, bot, nV: 16, nTh: 260, lift: (th, v, y) => 0.03 + h.hemLift * Math.max(0, (0.2 - y) / 0.4) ** 1.6 + ruffle(th, v), color: grad, material: gauzeM(), thick: 0 });
       } else if (F.shellwrap && has(a, F.shellwrap)) {
         return snailVeil(g, a, F.shellwrap, grad);
       } else if (a.pet === 'ray' && a.parts) {
