@@ -8,7 +8,7 @@
   <link rel="stylesheet" href="outfit.css" />
   <link rel="stylesheet" href="bgfx.css" />
   <link rel="stylesheet" href="js/pets/lowpoly/lowpoly.css" />
-  <!-- 低多邊形試做頁：跟 pets.html 共用所有程式，只用 import map 把九套「華麗加飾版」換成 lowpoly/fantasy.js。
+  <!-- 低多邊形試做頁：跟 pets.html 共用所有程式，只用 import map 把九套「華麗加飾版」換成 lowpoly/fantasy.js，浮光魟換成依轉面圖重做的 lowpoly/ray.js。
        這一頁的選擇紀錄（角色、背景、穿搭）另外存，不會改到 pets.html 的紀錄；第一次打開時沿用 pets.html 的紀錄。 -->
   <script>
     (() => {
@@ -22,7 +22,8 @@
     { "imports": {
         "three": "./vendor/three.module.min.js",
         "three/addons/": "./vendor/addons/",
-        "./js/pets/fantasy.js": "./js/pets/lowpoly/fantasy.js"
+        "./js/pets/fantasy.js": "./js/pets/lowpoly/fantasy.js",
+        "./js/pets/species/ray.js": "./js/pets/lowpoly/ray.js"
     } }
   </script>
 </head>
