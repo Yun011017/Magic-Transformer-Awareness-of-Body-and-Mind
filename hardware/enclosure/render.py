@@ -11,8 +11,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 IMG = os.path.join(HERE, "images")
 
 COL = {
-    "bottom_shell": (0.62, 0.66, 0.72),
-    "top_lid": (0.55, 0.60, 0.68),
+    "bottom_shell": (0.95, 0.66, 0.74),   # 粉紅（貝殼盒）
+    "top_lid": (0.97, 0.72, 0.79),
     "display_deck": (0.30, 0.32, 0.36),
     "sensor_deck": (0.40, 0.43, 0.48),
     "diffuser": (0.97, 0.97, 0.93),

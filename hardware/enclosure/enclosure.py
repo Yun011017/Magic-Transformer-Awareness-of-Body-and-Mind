@@ -17,7 +17,7 @@ import os
 import cadquery as cq
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-VERSION = "v7"          # 目前版本（只記在這裡和 README 的版本表，檔名不帶版本號）
+VERSION = "v8"          # 目前版本（只記在這裡和 README 的版本表，檔名不帶版本號）
 
 # ---------------------------------------------------------------- 參數
 # ── 待量測（改這裡再重跑） ─────────────────────────────
@@ -38,6 +38,8 @@ WALL = 3.0
 R_IN = 46.0             # 殼內半徑：PCB 半徑 42.5 + 3.5 mm 走線溝
 R_OUT = R_IN + WALL     # 49 → 外徑 98
 FLOOR = 2.5             # 底板厚
+# v8 貝殼造型：上下兩半外面都是圓弧，接合處最寬
+R_RIM = 56.0            # 接合處外半徑 → 最大外徑 112
 
 PCB_Z0 = 13.0           # PCB 底面高度
 PCB_Z1 = PCB_Z0 + 1.6
@@ -70,7 +72,7 @@ TUBE_Z0 = 38.5
 
 # 鉸鏈（在 180°，左側）：軸平行 y，在殼外 2.5 mm、分模面高度
 HINGE_ANG = 180
-HINGE_X = -(R_OUT + 2.5)       # -51.5
+HINGE_X = -(R_RIM + 2.5)       # -58.5
 HINGE_Z = Z_SPLIT
 KNUCKLE_R = 3.0
 PIN_D = 2.1                    # 1.75 mm 線材或 M2 螺絲當軸
@@ -94,7 +96,7 @@ GSR_HOLE = (-21.5, -10.0)       # GSR 指套線從收納格底部出來
 PASS_ANG = (172, 200)           # 上蓋→底殼的線從鉸鏈旁邊穿過兩片平台
 PASS_R = (40.5, 45.2)
 MOTOR_XY = (37.0, -16.0)
-BATT_C = (-18.5, 0.25)          # 電池口袋中心
+BATT_C = (-17.5, 0.25)          # 電池口袋中心（v8 往內 0.5，角落離底部圓角遠一點）
 BOOST_C = (0.0, -33.4)          # 升壓模組中心（USB-C 朝 −y 外牆）
 GSR_C = (9.0, 17.0)             # v6：往下移 3 mm，角落不要貼到牆（原本只差 0.11 mm）
 USB_SUPERMINI = dict(ang=90, w=13.0, h=8.0, zc=PCB_Z1 + 10.5)
@@ -154,12 +156,75 @@ def radial_box(ang, r_mid, tang_w, rad_w, z0, z1):
             .translate((*polar(r_mid, ang), (z0 + z1) / 2)))
 
 
-def wall_opening(ang, w, h, zc, r_in=R_IN - 2, r_out=R_OUT + 2):
+def wall_opening(ang, w, h, zc, r_in=R_IN - 2, r_out=R_RIM + 2):
     """穿牆矩形開口"""
     # 直角矩形開口：平面和圓柱牆相交只會產生直線和圓弧，任何 CAD 都能乾淨匯入
     depth = r_out - r_in
     s = cq.Workplane("YZ").rect(w, h).extrude(depth).translate((r_in, 0, zc))
     return s.rotate((0, 0, 0), (0, 0, 1), ang)
+
+
+def rounded_profile(pts, radii):
+    """(r, z) 多邊形，每個角可以倒圓角（radii 對應每個點，0 = 尖角）→ XZ 平面上的封閉線，拿去 revolve。
+    每段圓弧繞 z 軸轉一圈是「軸朝 +Z」的環面（v7 確認 Onshape 可以吃）。"""
+    n = len(pts)
+    segs = []          # 每個角：(進入點, 圓弧中點, 離開點) 或 (點,)
+    for i in range(n):
+        p = pts[i]
+        r = radii[i]
+        if r <= 0:
+            segs.append((p,))
+            continue
+        a, b = pts[i - 1], pts[(i + 1) % n]
+        u = (a[0] - p[0], a[1] - p[1]); lu = math.hypot(*u); u = (u[0] / lu, u[1] / lu)
+        v = (b[0] - p[0], b[1] - p[1]); lv = math.hypot(*v); v = (v[0] / lv, v[1] / lv)
+        th = math.acos(max(-1, min(1, u[0] * v[0] + u[1] * v[1]))) / 2
+        d = r / math.tan(th)
+        t1 = (p[0] + u[0] * d, p[1] + u[1] * d)
+        t2 = (p[0] + v[0] * d, p[1] + v[1] * d)
+        bis = (u[0] + v[0], u[1] + v[1]); lb = math.hypot(*bis); bis = (bis[0] / lb, bis[1] / lb)
+        k = r / math.sin(th) - r
+        mid = (p[0] + bis[0] * k, p[1] + bis[1] * k)
+        segs.append((t1, mid, t2))
+    # 檢查：每段直線兩端的圓角加起來不能比線段長（不然剖面會自己交叉）
+    for i in range(n):
+        q0, q1 = pts[i], pts[(i + 1) % n]
+        used = sum(math.dist(c, s_[0] if j else s_[-1]) for j, (c, s_) in
+                   enumerate(((q0, segs[i]), (q1, segs[(i + 1) % n]))) if len(s_) > 1)
+        assert used <= math.dist(q0, q1) + 1e-9, f"{q0}→{q1} 兩端的圓角太大"
+    w = cq.Workplane("XZ").moveTo(*segs[0][-1])
+    for sgm in segs[1:] + segs[:1]:
+        if len(sgm) == 1:
+            w = w.lineTo(*sgm[0])
+        else:
+            w = w.lineTo(*sgm[0]).threePointArc(sgm[1], sgm[2])
+    return w.close()
+
+
+def revolved(pts, radii):
+    return rounded_profile(pts, radii).revolve(360, (0, 0, 0), (0, 1, 0))
+
+
+# 底殼外形：平底 → 斜面往外擴 → 接合處最寬（R_RIM），角都倒大圓角
+SHELL_OUT_PTS = [(0, 0), (47.0, 0), (R_RIM, 24.0), (R_RIM, Z_SPLIT), (0, Z_SPLIT)]
+SHELL_OUT_R = [0, 8.0, 12.0, 0, 0]
+# 底殼內腔：直壁 R_IN，底部轉角 R4（讓外面的大圓角有空間）
+SHELL_IN_PTS = [(0, FLOOR), (R_IN, FLOOR), (R_IN, Z_SPLIT + 1), (0, Z_SPLIT + 1)]
+SHELL_IN_R = [0, 4.0, 0, 0]
+# 上蓋外形：接合處一小段直邊 → 大圓頂
+Z_DOME = 56.0           # 上蓋外頂高度
+LID_OUT_PTS = [(0, Z_SPLIT), (R_RIM, Z_SPLIT), (R_RIM, Z_SPLIT + 7.0), (34.0, Z_DOME), (0, Z_DOME)]
+LID_OUT_R = [0, 0, 12.0, 14.0, 0]
+# 上蓋內腔：面板（到 z 43）需要直壁 R_IN，上面只剩螢幕和壓片，內腔跟著圓頂縮
+LID_IN_PTS = [(0, Z_SPLIT - 1), (R_IN, Z_SPLIT - 1), (R_IN, 43.5), (32.0, Z_TOP - 2.0), (0, Z_TOP - 2.0)]
+LID_IN_R = [0, 0, 6.0, 8.0, 0]
+
+# GSR 指套線收納溝：在底殼加厚的上緣挖一圈（蓋上時被上蓋邊緣蓋住）
+GSR_CH_R = (48.0, 53.0)
+GSR_CH_Z0 = 22.0
+GSR_CH_ARCS = [(15, 78), (102, 152), (208, 345)]   # 避開卡扣 0°、USB 90°、鉸鏈 180°
+GSR_CH_LINK = 210                                    # 平台到收納溝的過線缺口
+LID_TAB_W, LID_TAB_L = 16.0, 5.0                     # 上蓋前面的開蓋把手
 
 
 # ---------------------------------------------------------------- 底殼
@@ -168,11 +233,8 @@ def bottom_shell():
     # v6 以前用 fillet() 做圓角，產生的環面軸朝 −Z，Onshape（Parasolid）匯入會把整個底殼標成有錯
     # （連只有外殼本體、沒有任何其他特徵的測試件都是紅的；上蓋的圓角軸朝 +Z 就沒事）。
     # 2026-12-12 在 Onshape 比較 5 種做法確認：revolve 正常，fillet 是紅的。
-    k = 2.0 * (1 - math.cos(math.radians(45)))
-    prof = (cq.Workplane("XZ").moveTo(0, 0).lineTo(R_OUT - 2.0, 0)
-            .threePointArc((R_OUT - k, k), (R_OUT, 2.0))
-            .lineTo(R_OUT, Z_SPLIT).lineTo(R_IN, Z_SPLIT).lineTo(R_IN, FLOOR).lineTo(0, FLOOR).close())
-    s = prof.revolve(360, (0, 0, 0), (0, 1, 0))
+    # v8：外形、內腔各自用剖面旋轉做，再相減
+    s = revolved(SHELL_OUT_PTS, SHELL_OUT_R).cut(revolved(SHELL_IN_PTS, SHELL_IN_R))
     # PCB 銅柱（M3 熱熔螺母 Ø4.0×6）
     for xy in H_HOLES:
         s = s.union(cyl(3.5, FLOOR - 0.1, PCB_Z0, xy))
@@ -215,6 +277,9 @@ def bottom_shell():
     s = s.cut(wall_opening(SWITCH["ang"], SWITCH["w"], SWITCH["h"], SWITCH["zc"]))
     # 開關本體內側凹座（8.8×4.2，深 1）
     s = s.cut(radial_box(SWITCH["ang"], R_IN - 0.3, 9.0, 1.6, SWITCH["zc"] - 2.2, SWITCH["zc"] + 2.2))
+    # v8 外牆變厚：開關外面挖一個凹槽，手指才撥得到
+    s = s.cut(radial_box(SWITCH["ang"], (R_IN + 1.0 + R_RIM + 2) / 2, 12.0, R_RIM + 1 - R_IN, SWITCH["zc"] - 3.0,
+                         SWITCH["zc"] + 4.0))
 
     # 牆上走線夾：兩條直肋，頂端有勾，線塞在中間（PCB 外緣與牆之間 3.5 mm 溝）
     for ang in WIRE_GUIDES:
@@ -257,19 +322,25 @@ def bottom_shell():
         s = s.union(k)
     s = s.cut(ycyl(PIN_D / 2, -HINGE_HALF - 1, HINGE_HALF + 1))
 
+    # GSR 指套線收納溝（上緣一圈，分三段避開卡扣、USB、鉸鏈）＋平台過來的缺口
+    for a0, a1 in GSR_CH_ARCS:
+        s = s.cut(sector(GSR_CH_R[0], GSR_CH_R[1], a0, a1, GSR_CH_Z0, Z_SPLIT + 1))
+    s = s.cut(radial_box(GSR_CH_LINK, (R_IN - 2 + GSR_CH_R[0] + 1) / 2, 5.0, GSR_CH_R[0] + 1 - R_IN + 2,
+                         SENSE_Z1 - 1.0, Z_SPLIT + 1))
+
     # 卡扣凹槽（上蓋卡勾卡進來）＋外側拇指凹口
     s = s.cut(radial_box(LATCH_ANG, R_IN + 0.6, LATCH_W + 2, 2.4, LATCH_Z0 + 0.2, LATCH_Z0 + 2.8))
     # 拇指凹口：平面斜切（不用橢圓柱）
     thumb = (cq.Workplane("XZ")
-             .polyline([(R_OUT - 2.0, Z_SPLIT + 1), (R_OUT + 1, Z_SPLIT + 1),
-                        (R_OUT + 1, Z_SPLIT - 4.0)]).close()
-             .extrude(6.0, both=True)
+             .polyline([(R_RIM - 2.5, Z_SPLIT + 1), (R_RIM + 1, Z_SPLIT + 1),
+                        (R_RIM + 1, Z_SPLIT - 5.0)]).close()
+             .extrude(LID_TAB_W / 2, both=True)
              .rotate((0, 0, 0), (0, 0, 1), LATCH_ANG))
     s = s.cut(thumb)
 
     # 底部止滑腳
     for a in (55, 145, 215, 305):
-        s = s.union(cyl(4.0, -1.2, 0.5, polar(41, a)))
+        s = s.union(cyl(4.0, -1.2, 0.5, polar(36, a)))
 
     # 方向記號：底板內側一個箭頭指向 SuperMini USB-C 開口
     arrow = (cq.Workplane("XY").workplane(offset=FLOOR - 0.1)
@@ -281,33 +352,46 @@ def bottom_shell():
 
 # ---------------------------------------------------------------- 上蓋（外面素面，裡面裝螢幕面板）
 def top_lid():
-    s = cyl(R_OUT, Z_SPLIT, Z_TOP).cut(cyl(R_IN, Z_SPLIT - 1, Z_TOP - 2.0))
-    s = s.faces(">Z").edges().fillet(2.0)
+    # v8：圓頂外形、內腔都用剖面旋轉做
+    s = revolved(LID_OUT_PTS, LID_OUT_R).cut(revolved(LID_IN_PTS, LID_IN_R))
+    # 前面的開蓋把手（貝殼盒那種小舌頭），和底殼的拇指凹口對齊
+    tab = (cq.Workplane("XZ")
+           .polyline([(R_RIM - 3.0, Z_SPLIT), (R_RIM + LID_TAB_L, Z_SPLIT),
+                      (R_RIM + LID_TAB_L, Z_SPLIT + 2.0), (R_RIM - 3.0, Z_SPLIT + 6.0)]).close()
+           .extrude(LID_TAB_W / 2, both=True)
+           .rotate((0, 0, 0), (0, 0, 1), LATCH_ANG))
+    s = s.union(tab)
 
     # 面板螺絲柱（從上蓋頂板內面往下，底面 = 面板背面，M2 自攻 Ø1.8）
     for a in DECK_SCREW_ANG:
         xy = polar(DECK_SCREW_R, a)
-        post = cyl(3.0, FACE_Z + TOP_T, Z_TOP - 1.9, xy)
-        post = post.union(radial_box(a, DECK_SCREW_R + 2, 6, 4, FACE_Z + TOP_T, Z_TOP - 1.9))
-        s = s.union(post.intersect(cyl(R_IN + 0.5, 0, 80)))
+        # v8：方柱（圓柱柱子和內腔上緣的圓弧會幾乎相切）
+        post = radial_box(a, (DECK_SCREW_R - 3 + R_IN + 1.5) / 2, 6, R_IN + 1.5 - DECK_SCREW_R + 3,
+                          FACE_Z + TOP_T, Z_TOP - 1.9)
+        # v8：伸進牆裡 1.5 mm（內腔上緣是圓弧，只伸 0.5 會和圓弧幾乎相切）
+        s = s.union(post.intersect(cyl(R_IN + 1.5, 0, 80)).intersect(revolved(LID_OUT_PTS, LID_OUT_R)))
         s = s.cut(cyl(0.9, FACE_Z + TOP_T - 1, FACE_Z + TOP_T + 6, xy))
 
     # 鉸鏈：上蓋中間關節
     blk = box((HINGE_X - 44.0) / 2, 0, (HINGE_Z + HINGE_Z + 7) / 2,
               abs(HINGE_X + 44.0), 2 * LID_KNUCKLE_HALF, 7)
-    k = ycyl(KNUCKLE_R, -LID_KNUCKLE_HALF, LID_KNUCKLE_HALF).union(blk)
-    k = k.cut(cyl(R_IN, HINGE_Z - 5, HINGE_Z + 8))
-    s = s.union(k)
+    # 先接關節圓柱、再接切過內腔的方塊（v8 先合起來再接會讓 OCC 算出無效實體）
+    s = s.union(ycyl(KNUCKLE_R, -LID_KNUCKLE_HALF, LID_KNUCKLE_HALF))
+    s = s.union(blk.cut(revolved(LID_IN_PTS, LID_IN_R)))
     for sgn in (-1, 1):   # 讓開底殼關節
         y0, y1 = sorted((sgn * LID_KNUCKLE_HALF, sgn * (HINGE_HALF + 1)))
-        s = s.cut(ycyl(KNUCKLE_R + 0.4, y0, y1))
+        # 用方塊讓位（圓柱讓位在 v8 圓頂上會和分模面相切，OCC 算出無效實體）
+        clr = KNUCKLE_R + 0.4
+        # 往殼內多切到 x = −52，切口才會乾淨地穿過圓弧外緣（不留細條）
+        x1 = -52.0
+        s = s.cut(box((HINGE_X - clr + x1) / 2, (y0 + y1) / 2, HINGE_Z, x1 - HINGE_X + clr, y1 - y0, 2 * clr))
     s = s.cut(ycyl(PIN_D / 2, -HINGE_HALF - 1, HINGE_HALF + 1))
 
     # 卡扣：彈性臂從上蓋內牆（面板上方）垂下，穿過兩片平台邊的缺口，卡勾扣住底殼內牆
     half_w = LATCH_W / 2
     root_z0 = FACE_Z + TOP_T + 1.0
-    s = s.union(radial_box(LATCH_ANG, (LATCH_R0 + R_IN + 0.2) / 2, LATCH_W, R_IN + 0.2 - LATCH_R0,
-                           root_z0, root_z0 + 3))
+    s = s.union(radial_box(LATCH_ANG, (LATCH_R0 + R_IN + 1.5) / 2, LATCH_W, R_IN + 1.5 - LATCH_R0,
+                           root_z0 - 0.7, root_z0 + 2.3))
     arm = radial_box(LATCH_ANG, LATCH_R0 + LATCH_T / 2, LATCH_W, LATCH_T, LATCH_Z0, root_z0 + 0.1)
     r_a = LATCH_R0 + LATCH_T
     hook = (cq.Workplane("XZ")
