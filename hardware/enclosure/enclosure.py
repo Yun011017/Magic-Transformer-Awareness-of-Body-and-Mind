@@ -17,7 +17,7 @@ import os
 import cadquery as cq
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-VERSION = "v9"          # 目前版本（只記在這裡和 README 的版本表，檔名不帶版本號）
+VERSION = "v10"          # 目前版本（只記在這裡和 README 的版本表，檔名不帶版本號）
 
 # ---------------------------------------------------------------- 參數
 # ── 待量測（改這裡再重跑） ─────────────────────────────
@@ -53,12 +53,12 @@ AMOLED_Z0 = AMOLED_Z1 - AMOLED_T        # 29.5
 DECK_R = R_IN - 0.3     # 面板／平台外半徑
 
 # ── 實際高度 ────────────────────────────────────────
-SENSE_Z0 = 30.0         # 感測平台底面（SuperMini 頂端 27.6，留 2.4）
-SENSE_Z1 = SENSE_Z0 + 2.0               # 32 感測平台頂面
-Z_SPLIT = SENSE_Z1 + 2.0                # 34 上蓋／底殼分模面
+SENSE_Z0 = 35.5         # 感測平台底面（v10 加高 5.5：指套收納格要 8 mm 深，格底 29.5 還在 SuperMini 27.6 上面）
+SENSE_Z1 = SENSE_Z0 + 2.0               # 37.5 感測平台頂面
+Z_SPLIT = SENSE_Z1 + 2.0                # 39.5 上蓋／底殼分模面
 FACE_Z = Z_SPLIT + 0.5                  # 螢幕面板正面（朝下）
 MIRROR_C = DECK_TOP + FACE_Z            # 顯示座標 z → 實際 z = MIRROR_C − z
-Z_TOP = FACE_Z + 20.5                   # 55 總高（螢幕壓片到上蓋頂板內面留 0.4）
+Z_TOP = FACE_Z + 20.5                   # 60.5 上蓋內頂（螢幕壓片到上蓋頂板內面留 0.4）
 
 # 燈環疊層（上蓋內）
 DIFF_SKIN = 1.0                          # 擴散罩頂皮厚
@@ -85,14 +85,16 @@ LATCH_ANG = 0
 LATCH_W = 10.0
 LATCH_T = 1.0
 LATCH_HOOK = 0.6               # 卡勾突出量（和牆的干涉）
-LATCH_Z0 = 26.0                # 臂長約 11.5 mm，彎曲應變約 0.7%
+LATCH_Z0 = Z_SPLIT - 8.0       # 臂長約 11.5 mm，彎曲應變約 0.7%
 LATCH_R0 = 44.2
 
 # 位置（CAD 座標）
 H_HOLES = [(sx * 27.6, sy * 27.6) for sx in (-1, 1) for sy in (-1, 1)]
 PPG_XY = (18.0, -14.0)          # 感測平台上的 PPG（下面零件 ≤ 11 mm）
-CUFF_C, CUFF_SIZE, CUFF_DEPTH = (-21.5, 3.0), (21.0, 35.0), 3.5   # GSR 指套收納格
-GSR_HOLE = (-21.5, -10.0)       # GSR 指套線從收納格底部出來
+# GSR 指套收納格（v10）：兩個指套各 20×30×10，並排放 → 內部 32×43、深 8（加上到螢幕面板的 2.5 = 10.5）
+CUFF_C, CUFF_SIZE, CUFF_DEPTH = (-20.5, 2.0), (32.0, 43.0), 8.0
+CUFF_ITEM = (30.0, 20.0, 10.0)   # 一個指套（x, y, 厚）
+GSR_HOLE = (-20.5, 2.0)         # GSR 指套線從收納格底部中間出來
 PASS_ANG = (172, 200)           # 上蓋→底殼的線從鉸鏈旁邊穿過兩片平台
 PASS_R = (40.5, 45.2)
 MOTOR_XY = (37.0, -16.0)
@@ -206,29 +208,30 @@ def revolved(pts, radii):
 
 
 # 底殼外形：平底 → 斜面往外擴 → 接合處最寬（R_RIM），角都倒大圓角
-SHELL_OUT_PTS = [(0, 0), (47.0, 0), (R_RIM, 24.0), (R_RIM, Z_SPLIT), (0, Z_SPLIT)]
+SHELL_OUT_PTS = [(0, 0), (47.5, 0), (R_RIM, Z_SPLIT - 10.0), (R_RIM, Z_SPLIT), (0, Z_SPLIT)]
 SHELL_OUT_R = [0, 8.0, 12.0, 0, 0]
 # 底殼內腔：直壁 R_IN，底部轉角 R4（讓外面的大圓角有空間）
 SHELL_IN_PTS = [(0, FLOOR), (R_IN, FLOOR), (R_IN, Z_SPLIT + 1), (0, Z_SPLIT + 1)]
 SHELL_IN_R = [0, 4.0, 0, 0]
 # 上蓋外形：接合處一小段直邊 → 大圓頂
-Z_DOME = 56.0           # 上蓋外頂高度
+Z_DOME = Z_SPLIT + 22.0   # 61.5 上蓋外頂高度（總高）
 LID_OUT_PTS = [(0, Z_SPLIT), (R_RIM, Z_SPLIT), (R_RIM, Z_SPLIT + 7.0), (34.0, Z_DOME), (0, Z_DOME)]
 LID_OUT_R = [0, 0, 12.0, 14.0, 0]
 # 上蓋內腔：面板（到 z 43）需要直壁 R_IN，上面只剩螢幕和壓片，內腔跟著圓頂縮
-LID_IN_PTS = [(0, Z_SPLIT - 1), (R_IN, Z_SPLIT - 1), (R_IN, 43.5), (32.0, Z_TOP - 2.0), (0, Z_TOP - 2.0)]
+LID_IN_PTS = [(0, Z_SPLIT - 1), (R_IN, Z_SPLIT - 1), (R_IN, Z_SPLIT + 9.5), (32.0, Z_TOP - 2.0), (0, Z_TOP - 2.0)]
 LID_IN_R = [0, 0, 6.0, 8.0, 0]
 
 # 貝殼紋路：從鉸鏈那一側（殼頂）放射出去的凸起肋條，上蓋、底殼都有
 RIB_UMBO = (-50.0, 0.0)          # 紋路的放射中心（扇貝的殼頂）
-RIB_ANGS = [i * 15.0 for i in range(-5, 6)]   # 11 條，往前面扇開
+RIB_ANGS = [7.5 + i * 15.0 for i in range(-5, 5)]   # 10 條，往前面扇開（v10：中間不放，避開上蓋頂的中心點和前面的把手）
 RIB_HALF = 2.4                   # 每條半寬（度）
-RIB_H = 1.0                      # 凸出高度
-RIB_UMBO_R = 12.0                # 殼頂附近留平滑的一塊
+RIB_H = 1.2                      # 凸出高度
+RIB_UMBO_R = 26.0                # 殼頂附近留平滑的一塊（v10：12→26，太靠近殼頂的紋路太窄，倒不了圓角）
+RIB_ROUND = 0.7                  # v10：紋路兩條長頂邊倒圓角，看起來比較平滑
 
 
 def offset_profile(pts, radii, offs):
-    """把剖面的每一邊往外推 offs[i]（第 i 邊 = pts[i]→pts[i+1]；剖面要逆時針），圓角半徑也跟著加大"""
+    """把剖面的每一邊往外推 offs[i]（第 i 邊 = pts[i]→pts[i+1]；剖面要逆時針；負數往內），圓角半徑也跟著改"""
     n = len(pts)
     lines = []
     for i in range(n):
@@ -243,15 +246,76 @@ def offset_profile(pts, radii, offs):
         den = u[0] * v[1] - u[1] * v[0]
         s = ((q[0] - p[0]) * v[1] - (q[1] - p[1]) * v[0]) / den
         new.append((p[0] + u[0] * s, p[1] + u[1] * s))
-    new_r = [r + max(offs[i - 1], offs[i]) if r > 0 else 0 for i, r in enumerate(radii)]
+    new_r = [r + (max if offs[i - 1] + offs[i] >= 0 else min)(offs[i - 1], offs[i]) if r > 0 else 0
+             for i, r in enumerate(radii)]
     return new, new_r
 
 
+def smooth_layer_top(pts, radii, zlo, zhi):
+    """把（往外推過的）外形剖面 zlo–zhi 那一段換成一條平滑的 spline 再轉一圈。
+    這樣紋路頂面是一整片曲面，不會在直線／圓弧接縫被切成好幾片，倒圓角才乾淨。"""
+    edges = rounded_profile(pts, radii).val().Edges()
+    ring = []
+    cur = edges.pop(0)
+    fwd = True
+    while True:                                         # 照順序把邊接起來取點
+        n = max(2, int(cur.Length() / 0.8))
+        ps = [cur.positionAt(i / n) for i in range(n + 1)]
+        ps = ps if fwd else ps[::-1]
+        ring += ps[:-1]
+        end = ps[-1]
+        if not edges:
+            break
+        k = min(range(len(edges)), key=lambda j: min((edges[j].startPoint() - end).Length,
+                                                      (edges[j].endPoint() - end).Length))
+        cur = edges.pop(k)
+        fwd = (cur.startPoint() - end).Length < (cur.endPoint() - end).Length
+    ring = [(p.x, p.z) for p in ring]
+    keep = [zlo <= z <= zhi and x > 0.5 for (x, z) in ring]
+    i0 = keep.index(False)                              # 從一個不要的點開始繞，留下的點才會連成一段
+    ring, keep = ring[i0:] + ring[:i0], keep[i0:] + keep[:i0]
+    seg = [p for p, k in zip(ring, keep) if k]
+    if seg[0][1] > seg[-1][1]:
+        seg = seg[::-1]                                 # 由下往上
+    top_on_axis = zhi > max(z for _, z in ring) - 1e-6
+    if top_on_axis:                                     # 上蓋：最後一點落在軸上，切線水平
+        seg.append((0.0, seg[-1][1]))
+    vs = [cq.Vector(x, 0, z) for x, z in seg]
+    if top_on_axis:
+        sp = cq.Edge.makeSpline(vs, tangents=[vs[1] - vs[0], cq.Vector(-1, 0, 0)])
+        edges = [sp, cq.Edge.makeLine(vs[-1], cq.Vector(0, 0, vs[0].z)), cq.Edge.makeLine(cq.Vector(0, 0, vs[0].z), vs[0])]
+    else:
+        sp = cq.Edge.makeSpline(vs)
+        edges = [sp, cq.Edge.makeLine(vs[-1], cq.Vector(0, 0, vs[-1].z)),
+                 cq.Edge.makeLine(cq.Vector(0, 0, vs[-1].z), cq.Vector(0, 0, vs[0].z)),
+                 cq.Edge.makeLine(cq.Vector(0, 0, vs[0].z), vs[0])]
+    face = cq.Face.makeFromWires(cq.Wire.assembleEdges(edges))
+    return cq.Workplane("XY").add(cq.Solid.revolve(face, 360, cq.Vector(0, 0, 0), cq.Vector(0, 0, 1)))
+
+
+def mesh_closed(shape, tol=0.02, ang=0.15):
+    """用和匯出 STL 一樣的精度三角化，檢查網格是不是封閉的（每條邊剛好兩個三角形）。
+    圓角面偶爾會在某個半徑下三角化出小縫，切片軟體會抱怨，所以換一個半徑。"""
+    from collections import Counter
+    vs, tris = shape.tessellate(tol, ang)
+    key = [(round(v.x, 4), round(v.y, 4), round(v.z, 4)) for v in vs]
+    c = Counter()
+    for t in tris:
+        for i, j in ((0, 1), (1, 2), (2, 0)):
+            a, b = key[t[i]], key[t[j]]
+            if a != b:
+                c[(a, b) if a < b else (b, a)] += 1
+    return all(n == 2 for n in c.values())
+
+
 def shell_ribs(pts, radii, offs, z0, z1):
-    """外形往外長 RIB_H 的那一層，只留下放射狀的肋條（z0–z1 之間）"""
+    """外形往外長 RIB_H 的那一層，只留下放射狀的肋條（z0–z1 之間），每條的兩條長頂邊倒圓角"""
+    from OCP.BRepExtrema import BRepExtrema_DistShapeShape
     opts, orad = offset_profile(pts, radii, offs)
-    layer = revolved(opts, orad).cut(revolved(pts, radii))
-    fan = None
+    base = revolved(pts, radii)
+    layer = smooth_layer_top(opts, orad, z0 - 2, z1 + 2).cut(base)
+    base = base.val().wrapped
+    ribs = []
     for a in RIB_ANGS:
         L = 200.0
         p1 = (RIB_UMBO[0] + L * math.cos(math.radians(a - RIB_HALF)),
@@ -259,15 +323,39 @@ def shell_ribs(pts, radii, offs, z0, z1):
         p2 = (RIB_UMBO[0] + L * math.cos(math.radians(a + RIB_HALF)),
               RIB_UMBO[1] + L * math.sin(math.radians(a + RIB_HALF)))
         w = (cq.Workplane("XY").workplane(offset=z0).polyline([RIB_UMBO, p1, p2]).close()
-             .extrude(z1 - z0))
-        fan = w if fan is None else fan.union(w)
-    fan = fan.cut(cyl(RIB_UMBO_R, z0 - 1, z1 + 1, RIB_UMBO))
-    return layer.intersect(fan)
+             .extrude(z1 - z0).cut(cyl(RIB_UMBO_R, z0 - 1, z1 + 1, RIB_UMBO)))
+        for r in layer.intersect(w).solids().vals():
+            es = []
+            for e in r.Edges():
+                if e.Length() < RIB_H * 1.6:
+                    continue
+                m = e.positionAt(0.5)
+                if BRepExtrema_DistShapeShape(cq.Vertex.makeVertex(*m.toTuple()).wrapped, base).Value() < RIB_H / 2:
+                    continue
+                t = e.tangentAt(0.5)
+                rx, ry = m.x - RIB_UMBO[0], m.y - RIB_UMBO[1]
+                rl = math.hypot(rx, ry)
+                if abs(-t.x * ry / rl + t.y * rx / rl) < 0.3:     # 沿著放射方向 = 長邊
+                    es.append(e)
+            ribs.append((a, r, es))
+    out = []
+    for a, r, es in ribs:
+        for rr in (RIB_ROUND, RIB_ROUND - 0.05, RIB_ROUND + 0.05, RIB_ROUND - 0.1):
+            try:
+                f = r.fillet(rr, es)
+                if f.isValid() and mesh_closed(f):
+                    out.append(f)
+                    break
+            except Exception:
+                pass
+        else:
+            raise RuntimeError(f"{a}° 紋路倒不了圓角")
+    return cq.Workplane("XY").add(cq.Compound.makeCompound(out))
 
 
 # GSR 指套線收納溝：在底殼加厚的上緣挖一圈（蓋上時被上蓋邊緣蓋住）
 GSR_CH_R = (48.0, 53.0)
-GSR_CH_Z0 = 22.0
+GSR_CH_Z0 = Z_SPLIT - 12.0
 GSR_CH_ARCS = [(15, 78), (102, 152), (208, 345)]   # 避開卡扣 0°、USB 90°、鉸鏈 180°
 GSR_CH_LINK = 210                                    # 平台到收納溝的過線缺口
 LID_TAB_W, LID_TAB_L = 16.0, 5.0                     # 上蓋前面的開蓋把手
@@ -281,8 +369,8 @@ def bottom_shell():
     # 2026-12-12 在 Onshape 比較 5 種做法確認：revolve 正常，fillet 是紅的。
     # v8：外形、內腔各自用剖面旋轉做，再相減
     s = revolved(SHELL_OUT_PTS, SHELL_OUT_R).cut(revolved(SHELL_IN_PTS, SHELL_IN_R))
-    # 貝殼紋路（斜面上 z 7–28：避開底角圓角的接縫和前面的手指凹口，不會切出細條）
-    s = s.union(shell_ribs(SHELL_OUT_PTS, SHELL_OUT_R, [0, RIB_H, RIB_H, 0, 0], 7.0, 28.0))
+    # 貝殼紋路（斜面上 z 7 到分模面下 6：避開底角圓角和前面的手指凹口）
+    s = s.union(shell_ribs(SHELL_OUT_PTS, SHELL_OUT_R, [0, RIB_H, RIB_H, 0, 0], 7.0, Z_SPLIT - 6.0))
     # PCB 銅柱（M3 熱熔螺母 Ø4.0×6）
     for xy in H_HOLES:
         s = s.union(cyl(3.5, FLOOR - 0.1, PCB_Z0, xy))
@@ -333,9 +421,9 @@ def bottom_shell():
     for ang in WIRE_GUIDES:
         for side in (-1, 1):
             off = math.degrees(3.6 / R_IN) * side
-            s = s.union(radial_box(ang + off, R_IN - 1.1, 1.2, 2.4, FLOOR, 30.0))
+            s = s.union(radial_box(ang + off, R_IN - 1.1, 1.2, 2.4, FLOOR, SENSE_Z0))
         # 兩條肋之間的橫樑（線從中間穿過去），兩端完整埋進肋裡
-        for zc in (9, 22):
+        for zc in (9, 20, 31):
             # v6：平面方塊（內面比兩條肋再往內 0.8 mm，避免兩個面只差 0.3 mm）
             s = s.union(radial_box(ang, (R_IN - 3.1 + R_IN - 1.2) / 2, 2 * 3.6, 1.9, zc, zc + 2))
 
@@ -510,16 +598,17 @@ def sensor_deck():
     # GSR 指套收納格＋出線孔＋束線帶孔
     cuff = (cq.Workplane("XY").workplane(offset=SENSE_Z1 - CUFF_DEPTH)
             .center(*CUFF_C).rect(*CUFF_SIZE).extrude(CUFF_DEPTH + 1)
-            .edges("|Z").fillet(6))
+            .edges("|Z").fillet(3))
     wall = (cq.Workplane("XY").workplane(offset=SENSE_Z1 - CUFF_DEPTH - 1.2)
             .center(*CUFF_C).rect(CUFF_SIZE[0] + 2.4, CUFF_SIZE[1] + 2.4)
-            .extrude(CUFF_DEPTH + 1.2).edges("|Z").fillet(7))
+            .extrude(CUFF_DEPTH + 1.2).edges("|Z").fillet(4.2))
     s = s.union(wall).cut(cuff)
     s = s.cut(cyl(2.6, 0, 60, GSR_HOLE))
     for dx in (-4.5, 4.5):
         s = s.cut(box(GSR_HOLE[0] + dx, GSR_HOLE[1], SENSE_Z1 - CUFF_DEPTH - 0.6, 1.6, 3.5, 3))
-    # 指尖取出凹口
-    s = s.cut(cyl(5, SENSE_Z1 - CUFF_DEPTH + 1.5, SENSE_Z1 + 1, (CUFF_C[0] + CUFF_SIZE[0] / 2, CUFF_C[1])))
+    # 指尖取出凹口（每個指套一個）
+    for dy in (-CUFF_SIZE[1] / 4, CUFF_SIZE[1] / 4):
+        s = s.cut(cyl(5, SENSE_Z1 - CUFF_DEPTH + 2.0, SENSE_Z1 + 1, (CUFF_C[0] + CUFF_SIZE[0] / 2, CUFF_C[1] + dy)))
 
     # 上蓋線穿過的槽（靠鉸鏈，正下方是 J8 和走線夾 180°）
     s = s.cut(sector(PASS_R[0], PASS_R[1], PASS_ANG[0], PASS_ANG[1], SENSE_Z0 - 1, SENSE_Z1 + 1))
@@ -597,6 +686,8 @@ def dummies():
     d["gsr"] = box(GSR_C[0], GSR_C[1], FLOOR + 3, GSR_BOARD[0] - 1, GSR_BOARD[1] - 1, 6)
     d["ppg"] = cyl(8, SENSE_Z1 - 1.6 - 3.4, SENSE_Z1 - 1.6, PPG_XY)
     d["motor"] = cyl(5, FLOOR, FLOOR + 2.7, MOTOR_XY)
+    z_c = SENSE_Z1 - CUFF_DEPTH + CUFF_ITEM[2] / 2 + 0.01
+    d["cuffs"] = box(CUFF_C[0], CUFF_C[1] - 10.6, z_c, *CUFF_ITEM).union(box(CUFF_C[0], CUFF_C[1] + 10.6, z_c, *CUFF_ITEM))
     return d
 
 
