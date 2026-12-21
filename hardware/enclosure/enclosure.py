@@ -17,7 +17,7 @@ import os
 import cadquery as cq
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-VERSION = "v11"          # 目前版本（只記在這裡和 README 的版本表，檔名不帶版本號）
+VERSION = "v12"          # 目前版本（只記在這裡和 README 的版本表，檔名不帶版本號）
 
 # ---------------------------------------------------------------- 參數
 # ── 待量測（改這裡再重跑） ─────────────────────────────
@@ -43,7 +43,11 @@ R_RIM = 56.0            # 接合處外半徑 → 最大外徑 112
 
 PCB_Z0 = 13.0           # PCB 底面高度
 PCB_Z1 = PCB_Z0 + 1.6
-SUPERMINI_TOP = PCB_Z1 + 13.0           # 27.6
+# v12：實際是用排針直接平焊（中間只隔排針的黑色塑膠 2.5 mm），不是插在排母上
+SUPERMINI_STANDOFF = 2.5                # 排針塑膠
+SUPERMINI_T = 1.0                       # SuperMini 板厚
+USBC_H = 3.2                            # USB-C 母座高度
+SUPERMINI_TOP = PCB_Z1 + SUPERMINI_STANDOFF + SUPERMINI_T + USBC_H   # 21.3
 # ── 顯示組（螢幕面板、AMOLED、燈環、擴散罩、壓環）先在「顯示座標」裡建：
 #    面板正面朝上、在 z = DECK_TOP。最後整組上下翻轉裝進上蓋（正面朝下）。
 TOP_T = 2.0             # 面板厚
@@ -53,7 +57,7 @@ AMOLED_Z0 = AMOLED_Z1 - AMOLED_T        # 29.5
 DECK_R = R_IN - 0.3     # 面板／平台外半徑
 
 # ── 實際高度 ────────────────────────────────────────
-SENSE_Z0 = 35.5         # 感測平台底面（v10 加高 5.5：指套收納格要 8 mm 深，格底 29.5 還在 SuperMini 27.6 上面）
+SENSE_Z0 = 35.5         # 感測平台底面（v10 加高 5.5：指套收納格要 8 mm 深，格底 29.5）
 SENSE_Z1 = SENSE_Z0 + 2.0               # 37.5 感測平台頂面
 Z_SPLIT = SENSE_Z1 + 2.0                # 39.5 上蓋／底殼分模面
 FACE_Z = Z_SPLIT + 0.5                  # 螢幕面板正面（朝下）
@@ -101,7 +105,7 @@ MOTOR_XY = (37.0, -16.0)
 BATT_C = (-17.5, 0.25)          # 電池口袋中心（v8 往內 0.5，角落離底部圓角遠一點）
 BOOST_C = (0.0, -33.4)          # 升壓模組中心（USB-C 朝 −y 外牆）
 GSR_C = (9.0, 17.0)             # v6：往下移 3 mm，角落不要貼到牆（原本只差 0.11 mm）
-USB_SUPERMINI = dict(ang=90, w=13.0, h=8.0, zc=PCB_Z1 + 10.5)
+USB_SUPERMINI = dict(ang=90, w=13.0, h=8.0, zc=PCB_Z1 + SUPERMINI_STANDOFF + SUPERMINI_T + USBC_H / 2)   # 中心 z 19.7
 USB_BOOST = dict(ang=-90, w=12.5, h=7.0, zc=7.2)
 SWITCH = dict(ang=110, w=7.5, h=3.2, zc=7.5)
 WIRE_GUIDES = [20, -60, 180, 75]  # v6：13°→20°，離卡扣槽遠一點  # 牆上走線夾角度
@@ -652,7 +656,8 @@ def dummies():
         pcb = pcb.cut(cyl(1.6, PCB_Z0 - 1, PCB_Z1 + 1, xy))
     d["pcb"] = pcb
     # SuperMini（PCB 座標 y 往下 → CAD y 往上）
-    d["supermini"] = box(0, 25, PCB_Z1 + 6.5, 18, 24, 13)
+    h = SUPERMINI_TOP - PCB_Z1
+    d["supermini"] = box(0, 25, PCB_Z1 + h / 2, 18, 24, h)
     d["c13"] = cyl(5, PCB_Z1, PCB_Z1 + C13_MAX_H, (-29, -18))
     d["amoled"] = to_lid(cyl(AMOLED_D / 2, AMOLED_Z0, AMOLED_Z1))
     led_r = (RING_ID + RING_OD) / 4
