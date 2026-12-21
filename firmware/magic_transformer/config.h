@@ -12,18 +12,7 @@
 #define PIN_SPEAKER 8  // PAM8403 音效（PWM → 1 kΩ/100 nF → 33 kΩ/1 kΩ → 1 µF）
 #define PIN_WS2812 9   // WS2812B DATA（經 330 Ω）
 
-// ---------- 螢幕（STEP 18，1.44 吋 ST7735S，128×128） ----------
-// 模組腳位：GND、VCC(3V3)、SCL、SDA、RES、DC、CS、BLK；之後換 GC9A01 圓形螢幕沿用同一組 SPI 腳位
-#ifndef ENABLE_TFT
-#define ENABLE_TFT 1   // 需要 Adafruit GFX Library、Adafruit ST7735 and ST7789 Library；沒接螢幕改 0
-#endif
-#define PIN_TFT_SCL 12
-#define PIN_TFT_SDA 11
-#define PIN_TFT_CS 10
-#define PIN_TFT_DC 13
-#define PIN_TFT_RES 3
-#define PIN_TFT_BLK 1
-#define TFT_TAB INITR_144GREENTAB  // 白屏、顏色怪或畫面偏移時改 INITR_BLACKTAB
+// STEP 20：已拆除 1.44 吋 TFT，螢幕改用 AMOLED 板（GPIO 1、3、10–13 空出）
 
 // ===== 版本切換（改這一行就好） =====
 // 0：數據＋網頁版 —— 只讀 PPG／GSR／脈衝，經 Wi-Fi 傳到網頁（USB 供電，第一階段 Demo）

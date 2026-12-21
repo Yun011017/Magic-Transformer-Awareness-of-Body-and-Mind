@@ -149,7 +149,7 @@ const STEPS = {
  17:{t:'接上實體 GSR 感測器',d:'拔掉 ADALM2000 W2，改由 Grove GSR 感測器提供 GSR。SIG 直接接 GSR_RAW（A 右 49），VCC 接 A 板右正軌 5 V、GND 接右地軌；NC（白線）不接。輸出 0～5 V 範圍內，後面 100 kΩ／10 µF 低通與緩衝器照舊。',ph:[],dg:[],chk:'不碰電極時 SIG 約 2.5 V（用模組上的可變電阻調），手指戴上後電壓下降，網頁 GSR 曲線會變化'},
  18:{t:'接上 1.44 吋 TFT 螢幕（測試用）',d:'1.44 吋 128×128 SPI TFT（ST7735S）以杜邦線接 ESP32，模組 8 腳由左到右為 GND、VCC、SCL、SDA、RES、DC、CS、BLK：GND→GND、VCC→3V3、SCL→GPIO12、SDA→GPIO11、RES→GPIO3、DC→GPIO13、CS→GPIO10、BLK（背光）→GPIO1。最終成品改用 GC9A01 圓形螢幕，這組 SPI 腳位可沿用。',ph:[],dg:[],chk:'燒 STEP 18 測試程式後螢幕亮起並顯示 BPM 與 GSR'},
  19:{t:'電源 RC 濾波與 PPG 穩定',d:'(1) 電源：升壓 5 V 先進 C 板右正軌（ESP32 與回饋模組），再經 10 Ω 送到 B 板左正軌（A、B 板類比電路），B 板正軌與地軌間加 100 µF；類比電路總電流約十幾 mA，10 Ω 只掉約 0.15 V，VREF、VTH 為分壓，比例不變。(2) PPG 感測器 ＋ 從 A 板 5 V 改接 ESP32 3V3（C 板第 1 排），旁邊加 100 nF 與 10 µF 去耦，避免升壓模組的漣波混進 PPG_RAW 再被放大 11 倍。(3) LM393 Pin 1（PULSE_OUT）與 Pin 3（PPG_OUT）間加 1 MΩ，約 0.1 V 遲滯，PPG_OUT 在門檻附近抖動時不會連續觸發。(4) 用 Scopy 看 PPG_OUT 的最低與最高點，把 VTH 調到兩者中間偏上（例如 0.7～1.0 V 就調到約 0.9 V）。',ph:[],dg:[],chk:'B 板正軌對地約 4.8～5 V；感測器 ＋ 對地約 3.3 V；手指放好時 PULSE_OUT 一拍一個方波，馬達震動、燈環亮起時也不會多跳'},
- 20:{t:'圓形 AMOLED 螢幕整合（Waveshare 1.43C）',d:'顯示與聲音改由 Waveshare ESP32-S3-Touch-AMOLED-1.43C 圓形觸控螢幕板負責（firmware/amoled_beibei），麵包板不用加線。螢幕板用 Wi-Fi 連感測器板的熱點 MagicTransformer，經 WebSocket ws://192.168.4.1/ws 接收和網頁相同的 PPG／GSR／心跳資料；感測器板（ESP32-S3 SuperMini）的回饋保留燈環與震動。螢幕板本身內建喇叭，所以拆掉 STEP 13 的整組音效電路：GPIO8 引線、1 kΩ／100 nF 低通、33 kΩ／1 kΩ 衰減、1 µF 耦合電容、PAM8403 及其電源／地線、喇叭線，GPIO8 改為不使用。另外拆掉 STEP 8 的 LED 小燈支路（STEP 10 已拔 10 kΩ 基極電阻，之後就沒再用）：PULSE_OUT 綠線（A 左 C13 → 右 I38）、H9013（右 G40–G42）、射極地線（右 J40 → 右地軌）、LED（右 I42–I46）、1 kΩ 限流（右 J46 → 右正軌）；PULSE_OUT 仍由 A 左 D13 的綠線送到 B 板與 GPIO6，不受影響。',ph:[],dg:[],chk:'C 板左半 STEP 13 的元件與線、A 板右 38–46 的 LED 小燈支路都已拔除；GPIO6 仍收得到 PULSE_OUT；兩塊板都開機後，螢幕上的貝貝隨心跳閃光、聲音由螢幕板發出；手指放上 3 秒自動建立基準；網頁「螢幕設定」按同步後螢幕顯示「收到新的設定囉！」'},
+ 20:{t:'圓形 AMOLED 螢幕整合（Waveshare 1.43C）',d:'顯示與聲音改由 Waveshare ESP32-S3-Touch-AMOLED-1.43C 圓形觸控螢幕板負責（firmware/amoled_beibei），麵包板不用加線。螢幕板用 Wi-Fi 連感測器板的熱點 MagicTransformer，經 WebSocket ws://192.168.4.1/ws 接收和網頁相同的 PPG／GSR／心跳資料；感測器板（ESP32-S3 SuperMini）的回饋保留燈環與震動。螢幕板本身內建喇叭，所以拆掉 STEP 13 的整組音效電路：GPIO8 引線、1 kΩ／100 nF 低通、33 kΩ／1 kΩ 衰減、1 µF 耦合電容、PAM8403 及其電源／地線、喇叭線，GPIO8 改為不使用。STEP 18 的 1.44 吋 TFT（GND 焊墊已脫落）也由圓形螢幕取代，拔掉它的 8 條杜邦線：VCC（J1）、GND（I3）、CS（I8）、SDA（I7）、SCL（I6）、DC（I5）、RES（B6）、BLK（B4）；I4 → I1 的 3V3 短線要留著，STEP 19 的 PPG 感測器電源接在第 1 排。另外拆掉 STEP 8 的 LED 小燈支路（STEP 10 已拔 10 kΩ 基極電阻，之後就沒再用）：PULSE_OUT 綠線（A 左 C13 → 右 I38）、H9013（右 G40–G42）、射極地線（右 J40 → 右地軌）、LED（右 I42–I46）、1 kΩ 限流（右 J46 → 右正軌）；PULSE_OUT 仍由 A 左 D13 的綠線送到 B 板與 GPIO6，不受影響。',ph:[],dg:[],chk:'TFT 杜邦線已拔、C 板第 1 排仍有 3.3 V；C 板左半 STEP 13 的元件與線、A 板右 38–46 的 LED 小燈支路都已拔除；GPIO6 仍收得到 PULSE_OUT；兩塊板都開機後，螢幕上的貝貝隨心跳閃光、聲音由螢幕板發出；手指放上 3 秒自動建立基準；網頁「螢幕設定」按同步後螢幕顯示「收到新的設定囉！」'},
 };
 const PHOTO_NAMES={p04:'STEP04 實體接線',p05:'STEP05 實體接線',p06:'STEP06 實體接線',p07:'STEP07 實體接線',p08:'STEP08 實體接線',p09:'STEP09 實體接線與節點便條',p10:'STEP10 整合接線與 ADC 便條',p11:'STEP11 WS2812B 實體接線',d04:'STEP04 電路圖',d05:'STEP05 電路圖',d06:'STEP06 電路圖',d07:'STEP07 電路圖',d08:'STEP08 電路圖',d09a:'STEP09 GSR 低通電路圖',d09b:'STEP09 緩衝器電路圖',d10:'STEP10 ADC 分壓電路圖',d11:'STEP11 電路圖',d12:'STEP12 電路圖',d13:'STEP13 電路圖',d14:'STEP14 電源規劃圖'};
 
@@ -323,15 +323,15 @@ const ITEMS = [
  W('sw',14,'C:G56','C:G55',{14:'+5V_A',19:'+5V_FB'},'#888','滑動開關（導通時）',{ph:'plan',dash:true}),
  W('swo',14,'C:J55','B:+@55','+5V_A','#d0342c','開關導通端 → 系統 5 V（接 B 板左正軌，經跨板線到 A 板）',{until:19,ph:'plan'}),
  W('a2c',14,'B:+@36','C:R+@36','+5V_A','#d0342c','系統 5 V → C 板右正軌',{until:19,ph:'plan'}),
- W('tft3j',18,'C:I4','C:I1','3V3','#e67e22','3V3 引到第 1 排（給 TFT VCC）',{ph:'plan'}),
- W('tftv',18,'X:TFT.VCC','C:J1','3V3','#e67e22','TFT VCC → 3V3',{ph:'plan'}),
- W('tftg',18,'X:TFT.GND','C:I3','GND','#222','TFT GND',{ph:'plan'}),
- W('tftcs',18,'X:TFT.CS','C:I8','GPIO10','#16a085','TFT CS → GPIO10',{ph:'plan'}),
- W('tftsda',18,'X:TFT.SDA','C:I7','GPIO11','#16a085','TFT SDA（MOSI）→ GPIO11',{ph:'plan'}),
- W('tftsck',18,'X:TFT.SCL','C:I6','GPIO12','#16a085','TFT SCL（SPI 時脈）→ GPIO12',{ph:'plan'}),
- W('tftdc',18,'X:TFT.DC','C:I5','GPIO13','#16a085','TFT DC → GPIO13',{ph:'plan'}),
- W('tftrst',18,'X:TFT.RES','C:B6','GPIO3','#16a085','TFT RES → GPIO3',{ph:'plan'}),
- W('tftled',18,'X:TFT.BLK','C:B4','GPIO1','#16a085','TFT BLK（背光）→ GPIO1',{ph:'plan'}),
+ W('tft3j',18,'C:I4','C:I1','3V3','#e67e22','3V3 引到第 1 排（STEP 18 給 TFT VCC；STEP 19 起供 PPG 感測器，拆 TFT 時保留）',{ph:'plan'}),
+ W('tftv',18,'X:TFT.VCC','C:J1','3V3','#e67e22','TFT VCC → 3V3',{until:20,ph:'plan'}),
+ W('tftg',18,'X:TFT.GND','C:I3','GND','#222','TFT GND',{until:20,ph:'plan'}),
+ W('tftcs',18,'X:TFT.CS','C:I8','GPIO10','#16a085','TFT CS → GPIO10',{until:20,ph:'plan'}),
+ W('tftsda',18,'X:TFT.SDA','C:I7','GPIO11','#16a085','TFT SDA（MOSI）→ GPIO11',{until:20,ph:'plan'}),
+ W('tftsck',18,'X:TFT.SCL','C:I6','GPIO12','#16a085','TFT SCL（SPI 時脈）→ GPIO12',{until:20,ph:'plan'}),
+ W('tftdc',18,'X:TFT.DC','C:I5','GPIO13','#16a085','TFT DC → GPIO13',{until:20,ph:'plan'}),
+ W('tftrst',18,'X:TFT.RES','C:B6','GPIO3','#16a085','TFT RES → GPIO3',{until:20,ph:'plan'}),
+ W('tftled',18,'X:TFT.BLK','C:B4','GPIO1','#16a085','TFT BLK（背光）→ GPIO1',{until:20,ph:'plan'}),
  // STEP 19（電源 RC 濾波：升壓 5 V 先給 C 板回饋，再經 10 Ω 給 A、B 板類比）
  W('swc',19,'C:J55','C:R+@55','+5V_FB','#d0342c','開關導通端 → C 板右正軌（原本接 B 板左正軌那條改插這裡）',{ph:'plan'}),
  C2('rflt',19,'res','C:R+@36','+5V_FB','C:J36','+5V_A','類比電源濾波電阻','10 Ω',{ph:'plan'}),
