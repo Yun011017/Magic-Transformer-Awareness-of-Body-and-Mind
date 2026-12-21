@@ -15,6 +15,9 @@ from OCP.TopTools import TopTools_IndexedMapOfShape
 from OCP.TopAbs import TopAbs_VERTEX
 
 NEAR = 0.3  # 兩個不相鄰的面距離小於這個值（mm）＝幾乎貼在一起，Onshape 容易轉檔失敗
+# v10：外殼表面的貝殼紋路倒了圓角，圓角面跨過外形的直線／圓弧接縫時一定會和隔壁那片殼面很近，
+# 這是正常的接合，不是薄片。所以只檢查離軸 48.5 mm 以內（內腔、內牆、開口）的面。
+NEAR_R_MAX = 48.5
 
 
 def near_pairs(shape):
@@ -38,6 +41,8 @@ def near_pairs(shape):
             d = BRepExtrema_DistShapeShape(faces[i].wrapped, faces[j].wrapped)
             if d.IsDone() and d.Value() < NEAR:
                 p = d.PointOnShape1(1)
+                if (p.X() ** 2 + p.Y() ** 2) ** 0.5 > NEAR_R_MAX:
+                    continue
                 out.append((round(d.Value(), 3), round(p.X(), 1), round(p.Y(), 1), round(p.Z(), 1)))
     return out
 
