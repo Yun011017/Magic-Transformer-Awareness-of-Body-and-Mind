@@ -31,7 +31,7 @@ COL = {
 
 
 def actor(shape, color, opacity=1.0):
-    pd = shape.val().toVtkPolyData(0.05, 0.2, normals=True)
+    pd = shape.val().toVtkPolyData(0.01, 0.1, normals=True)
     m = vtk.vtkPolyDataMapper()
     m.SetInputData(pd)
     a = vtk.vtkActor()
