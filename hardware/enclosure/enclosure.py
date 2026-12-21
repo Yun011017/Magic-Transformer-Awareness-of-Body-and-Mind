@@ -17,7 +17,7 @@ import os
 import cadquery as cq
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-VERSION = "v10"          # 目前版本（只記在這裡和 README 的版本表，檔名不帶版本號）
+VERSION = "v11"          # 目前版本（只記在這裡和 README 的版本表，檔名不帶版本號）
 
 # ---------------------------------------------------------------- 參數
 # ── 待量測（改這裡再重跑） ─────────────────────────────
@@ -221,45 +221,38 @@ LID_OUT_R = [0, 0, 12.0, 14.0, 0]
 LID_IN_PTS = [(0, Z_SPLIT - 1), (R_IN, Z_SPLIT - 1), (R_IN, Z_SPLIT + 9.5), (32.0, Z_TOP - 2.0), (0, Z_TOP - 2.0)]
 LID_IN_R = [0, 0, 6.0, 8.0, 0]
 
-# 貝殼紋路：從鉸鏈那一側（殼頂）放射出去的凸起肋條，上蓋、底殼都有
-RIB_UMBO = (-50.0, 0.0)          # 紋路的放射中心（扇貝的殼頂）
-RIB_ANGS = [7.5 + i * 15.0 for i in range(-5, 5)]   # 10 條，往前面扇開（v10：中間不放，避開上蓋頂的中心點和前面的把手）
-RIB_HALF = 2.4                   # 每條半寬（度）
-RIB_H = 1.2                      # 凸出高度
-RIB_UMBO_R = 26.0                # 殼頂附近留平滑的一塊（v10：12→26，太靠近殼頂的紋路太窄，倒不了圓角）
-RIB_ROUND = 0.7                  # v10：紋路兩條長頂邊倒圓角，看起來比較平滑
+# 貝殼波浪：殼面本身高低起伏，像扇貝一樣從鉸鏈那一側（殼頂）放射出去（v11，取代 v9–v10 的凸條）
+# 做法：在旋轉外形的每一點，沿法線往外推 WAVE_A·(½+½cos) 的量，再用整張點陣內插成「一片」B-spline 曲面。
+# 只往外推，所以牆不會變薄；接合處、殼頂、鉸鏈那側和上蓋頂中心都慢慢收平。
+WAVE_UMBO = (-50.0, 0.0)         # 波浪的放射中心（扇貝的殼頂）
+WAVE_A = 2.2                     # 波峰高度
+WAVE_PITCH = 15.0                # 波峰間隔（度，從殼頂看）
+WAVE_CREST0 = 7.5                # 波峰角度：±7.5、±22.5 …（0° 是波谷，正好是前面的把手）
+WAVE_UMBO_FADE = (20.0, 34.0)    # 離殼頂這段距離內從平滑慢慢長出波浪
+WAVE_FAN_FADE = (72.0, 88.0)     # 往鉸鏈兩側的角度慢慢收平
 
 
-def offset_profile(pts, radii, offs):
-    """把剖面的每一邊往外推 offs[i]（第 i 邊 = pts[i]→pts[i+1]；剖面要逆時針；負數往內），圓角半徑也跟著改"""
-    n = len(pts)
-    lines = []
-    for i in range(n):
-        (x0, z0), (x1, z1) = pts[i], pts[(i + 1) % n]
-        L = math.hypot(x1 - x0, z1 - z0)
-        nx, nz = (z1 - z0) / L, -(x1 - x0) / L
-        d = offs[i]
-        lines.append(((x0 + nx * d, z0 + nz * d), (x1 - x0, z1 - z0)))
-    new = []
-    for i in range(n):
-        (p, u), (q, v) = lines[i - 1], lines[i]
-        den = u[0] * v[1] - u[1] * v[0]
-        s = ((q[0] - p[0]) * v[1] - (q[1] - p[1]) * v[0]) / den
-        new.append((p[0] + u[0] * s, p[1] + u[1] * s))
-    new_r = [r + (max if offs[i - 1] + offs[i] >= 0 else min)(offs[i - 1], offs[i]) if r > 0 else 0
-             for i, r in enumerate(radii)]
-    return new, new_r
+def smoothstep(a, b, x):
+    t = min(1.0, max(0.0, (x - a) / (b - a)))
+    return t * t * (3 - 2 * t)
 
 
-def smooth_layer_top(pts, radii, zlo, zhi):
-    """把（往外推過的）外形剖面 zlo–zhi 那一段換成一條平滑的 spline 再轉一圈。
-    這樣紋路頂面是一整片曲面，不會在直線／圓弧接縫被切成好幾片，倒圓角才乾淨。"""
+def wave_height(x, y):
+    dx, dy = x - WAVE_UMBO[0], y - WAVE_UMBO[1]
+    rho = math.hypot(dx, dy)
+    phi = math.degrees(math.atan2(dy, dx))
+    w = 0.5 + 0.5 * math.cos(math.radians((phi - WAVE_CREST0) * 360.0 / WAVE_PITCH))
+    return WAVE_A * w * smoothstep(*WAVE_UMBO_FADE, rho) * (1 - smoothstep(*WAVE_FAN_FADE, abs(phi)))
+
+
+def profile_polyline(pts, radii, step=0.25):
+    """倒好圓角的剖面，照順序取點 [(r, z)]（逆時針）"""
     edges = rounded_profile(pts, radii).val().Edges()
     ring = []
     cur = edges.pop(0)
     fwd = True
-    while True:                                         # 照順序把邊接起來取點
-        n = max(2, int(cur.Length() / 0.8))
+    while True:
+        n = max(2, int(cur.Length() / step))
         ps = [cur.positionAt(i / n) for i in range(n + 1)]
         ps = ps if fwd else ps[::-1]
         ring += ps[:-1]
@@ -270,87 +263,73 @@ def smooth_layer_top(pts, radii, zlo, zhi):
                                                       (edges[j].endPoint() - end).Length))
         cur = edges.pop(k)
         fwd = (cur.startPoint() - end).Length < (cur.endPoint() - end).Length
-    ring = [(p.x, p.z) for p in ring]
-    keep = [zlo <= z <= zhi and x > 0.5 for (x, z) in ring]
-    i0 = keep.index(False)                              # 從一個不要的點開始繞，留下的點才會連成一段
-    ring, keep = ring[i0:] + ring[:i0], keep[i0:] + keep[:i0]
-    seg = [p for p, k in zip(ring, keep) if k]
-    if seg[0][1] > seg[-1][1]:
-        seg = seg[::-1]                                 # 由下往上
-    top_on_axis = zhi > max(z for _, z in ring) - 1e-6
-    if top_on_axis:                                     # 上蓋：最後一點落在軸上，切線水平
-        seg.append((0.0, seg[-1][1]))
-    vs = [cq.Vector(x, 0, z) for x, z in seg]
-    if top_on_axis:
-        sp = cq.Edge.makeSpline(vs, tangents=[vs[1] - vs[0], cq.Vector(-1, 0, 0)])
-        edges = [sp, cq.Edge.makeLine(vs[-1], cq.Vector(0, 0, vs[0].z)), cq.Edge.makeLine(cq.Vector(0, 0, vs[0].z), vs[0])]
-    else:
-        sp = cq.Edge.makeSpline(vs)
-        edges = [sp, cq.Edge.makeLine(vs[-1], cq.Vector(0, 0, vs[-1].z)),
-                 cq.Edge.makeLine(cq.Vector(0, 0, vs[-1].z), cq.Vector(0, 0, vs[0].z)),
-                 cq.Edge.makeLine(cq.Vector(0, 0, vs[0].z), vs[0])]
-    face = cq.Face.makeFromWires(cq.Wire.assembleEdges(edges))
-    return cq.Workplane("XY").add(cq.Solid.revolve(face, 360, cq.Vector(0, 0, 0), cq.Vector(0, 0, 1)))
+    return [(p.x, p.z) for p in ring]
 
 
-def mesh_closed(shape, tol=0.02, ang=0.15):
-    """用和匯出 STL 一樣的精度三角化，檢查網格是不是封閉的（每條邊剛好兩個三角形）。
-    圓角面偶爾會在某個半徑下三角化出小縫，切片軟體會抱怨，所以換一個半徑。"""
-    from collections import Counter
-    vs, tris = shape.tessellate(tol, ang)
-    key = [(round(v.x, 4), round(v.y, 4), round(v.z, 4)) for v in vs]
-    c = Counter()
-    for t in tris:
-        for i, j in ((0, 1), (1, 2), (2, 0)):
-            a, b = key[t[i]], key[t[j]]
-            if a != b:
-                c[(a, b) if a < b else (b, a)] += 1
-    return all(n == 2 for n in c.values())
+def wavy_revolved(pts, radii, keep, fade, row_step=1.0, nang=360):
+    """把旋轉外形換成有波浪的實體。keep(r, z)：剖面上哪一段要做成波浪面（其餘兩端必須是水平面上的圓，
+    會變成平的蓋子）；fade(x, y, z)：0–1，波浪在哪裡收平（兩端一定要是 0）。"""
+    from OCP.TColgp import TColgp_Array2OfPnt
+    from OCP.gp import gp_Pnt, gp_Pln, gp_Dir
+    from OCP.GeomAPI import GeomAPI_PointsToBSplineSurface
+    from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeFace, BRepBuilderAPI_Sewing, BRepBuilderAPI_MakeSolid
+    from OCP.TopoDS import TopoDS
+    prof = profile_polyline(pts, radii)
+    k = [keep(r, z) for r, z in prof]
+    i0 = k.index(False)
+    prof, k = prof[i0:] + prof[:i0], k[i0:] + k[:i0]
+    seg = [p for p, kk in zip(prof, k) if kk]
+    rows, acc = [], 0.0
+    for i, (r, z) in enumerate(seg):
+        if i:
+            acc += math.dist(seg[i - 1], (r, z))
+        if 0 < i < len(seg) - 1 and acc < row_step:
+            continue
+        acc = 0.0
+        a, b = seg[max(i - 1, 0)], seg[min(i + 1, len(seg) - 1)]
+        L = math.dist(a, b)
+        rows.append((r, z, (b[1] - a[1]) / L, -(b[0] - a[0]) / L))     # 往外的法向量
+    arr = TColgp_Array2OfPnt(1, nang, 1, len(rows))
+    for j in range(nang):
+        c, sn = math.cos(2 * math.pi * j / nang), math.sin(2 * math.pi * j / nang)
+        for i, (r, z, nr, nz) in enumerate(rows):
+            x, y = r * c, r * sn
+            d = wave_height(x, y) * fade(x, y, z)
+            arr.SetValue(j + 1, i + 1, gp_Pnt(x + nr * c * d, y + nr * sn * d, z + nz * d))
+    api = GeomAPI_PointsToBSplineSurface()
+    api.Interpolate(arr, True)                                           # 繞一圈是週期的，沒有接縫折線
+    face = cq.Face(BRepBuilderAPI_MakeFace(api.Surface(), 1e-6).Face())
+    faces = [face]
+    for e in face.Edges():
+        if e.IsClosed():                                                 # 兩端的圓 → 平的蓋子（高度用剖面上的精確值）
+            zb = e.BoundingBox().zmin
+            z0 = min((rows[0][1], rows[-1][1]), key=lambda z: abs(z - zb))
+            faces.append(cq.Face(BRepBuilderAPI_MakeFace(gp_Pln(gp_Pnt(0, 0, z0), gp_Dir(0, 0, 1)),
+                                                         cq.Wire.assembleEdges([e]).wrapped, True).Face()))
+    assert len(faces) == 3
+    sew = BRepBuilderAPI_Sewing(1e-3)
+    for f in faces:
+        sew.Add(f.wrapped)
+    sew.Perform()
+    sol = cq.Solid(BRepBuilderAPI_MakeSolid(TopoDS.Shell_s(sew.SewedShape())).Solid()).fix()
+    if sol.Volume() < 0:
+        sol = cq.Solid(sol.wrapped.Reversed())
+    assert sol.isValid()
+    return cq.Workplane("XY").add(sol)
 
 
-def shell_ribs(pts, radii, offs, z0, z1):
-    """外形往外長 RIB_H 的那一層，只留下放射狀的肋條（z0–z1 之間），每條的兩條長頂邊倒圓角"""
-    from OCP.BRepExtrema import BRepExtrema_DistShapeShape
-    opts, orad = offset_profile(pts, radii, offs)
-    base = revolved(pts, radii)
-    layer = smooth_layer_top(opts, orad, z0 - 2, z1 + 2).cut(base)
-    base = base.val().wrapped
-    ribs = []
-    for a in RIB_ANGS:
-        L = 200.0
-        p1 = (RIB_UMBO[0] + L * math.cos(math.radians(a - RIB_HALF)),
-              RIB_UMBO[1] + L * math.sin(math.radians(a - RIB_HALF)))
-        p2 = (RIB_UMBO[0] + L * math.cos(math.radians(a + RIB_HALF)),
-              RIB_UMBO[1] + L * math.sin(math.radians(a + RIB_HALF)))
-        w = (cq.Workplane("XY").workplane(offset=z0).polyline([RIB_UMBO, p1, p2]).close()
-             .extrude(z1 - z0).cut(cyl(RIB_UMBO_R, z0 - 1, z1 + 1, RIB_UMBO)))
-        for r in layer.intersect(w).solids().vals():
-            es = []
-            for e in r.Edges():
-                if e.Length() < RIB_H * 1.6:
-                    continue
-                m = e.positionAt(0.5)
-                if BRepExtrema_DistShapeShape(cq.Vertex.makeVertex(*m.toTuple()).wrapped, base).Value() < RIB_H / 2:
-                    continue
-                t = e.tangentAt(0.5)
-                rx, ry = m.x - RIB_UMBO[0], m.y - RIB_UMBO[1]
-                rl = math.hypot(rx, ry)
-                if abs(-t.x * ry / rl + t.y * rx / rl) < 0.3:     # 沿著放射方向 = 長邊
-                    es.append(e)
-            ribs.append((a, r, es))
-    out = []
-    for a, r, es in ribs:
-        for rr in (RIB_ROUND, RIB_ROUND - 0.05, RIB_ROUND + 0.05, RIB_ROUND - 0.1):
-            try:
-                f = r.fillet(rr, es)
-                if f.isValid() and mesh_closed(f):
-                    out.append(f)
-                    break
-            except Exception:
-                pass
-        else:
-            raise RuntimeError(f"{a}° 紋路倒不了圓角")
-    return cq.Workplane("XY").add(cq.Compound.makeCompound(out))
+def shell_outer():
+    """底殼外形（有波浪）：底面 r ≤ 38 是平的蓋子，波浪在 z 4–9 長出來、分模面下 9–5 收平（上緣的溝、卡扣、拇指凹口都在平的那段）"""
+    return wavy_revolved(SHELL_OUT_PTS, SHELL_OUT_R,
+                         lambda r, z: r > 38.0 and (z < Z_SPLIT - 1e-6 or r > R_RIM - 0.01),
+                         lambda x, y, z: smoothstep(4.0, 9.0, z) * (1 - smoothstep(Z_SPLIT - 9.0, Z_SPLIT - 5.0, z)))
+
+
+def lid_outer():
+    """上蓋外形（有波浪）：頂上 r ≤ 4 是平的小圓片，波浪在分模面上 1–4 長出來、頂中心 r 4–18 慢慢收平"""
+    return wavy_revolved(LID_OUT_PTS, LID_OUT_R,
+                         lambda r, z: r > 4.0 and (z > Z_SPLIT + 1e-6 or r > R_RIM - 0.01),
+                         lambda x, y, z: smoothstep(Z_SPLIT + 1.0, Z_SPLIT + 4.0, z) * smoothstep(4.0, 18.0, math.hypot(x, y)))
 
 
 # GSR 指套線收納溝：在底殼加厚的上緣挖一圈（蓋上時被上蓋邊緣蓋住）
@@ -368,9 +347,7 @@ def bottom_shell():
     # （連只有外殼本體、沒有任何其他特徵的測試件都是紅的；上蓋的圓角軸朝 +Z 就沒事）。
     # 2026-12-12 在 Onshape 比較 5 種做法確認：revolve 正常，fillet 是紅的。
     # v8：外形、內腔各自用剖面旋轉做，再相減
-    s = revolved(SHELL_OUT_PTS, SHELL_OUT_R).cut(revolved(SHELL_IN_PTS, SHELL_IN_R))
-    # 貝殼紋路（斜面上 z 7 到分模面下 6：避開底角圓角和前面的手指凹口）
-    s = s.union(shell_ribs(SHELL_OUT_PTS, SHELL_OUT_R, [0, RIB_H, RIB_H, 0, 0], 7.0, Z_SPLIT - 6.0))
+    s = shell_outer().cut(revolved(SHELL_IN_PTS, SHELL_IN_R))
     # PCB 銅柱（M3 熱熔螺母 Ø4.0×6）
     for xy in H_HOLES:
         s = s.union(cyl(3.5, FLOOR - 0.1, PCB_Z0, xy))
@@ -489,9 +466,7 @@ def bottom_shell():
 # ---------------------------------------------------------------- 上蓋（外面素面，裡面裝螢幕面板）
 def top_lid():
     # v8：圓頂外形、內腔都用剖面旋轉做
-    s = revolved(LID_OUT_PTS, LID_OUT_R).cut(revolved(LID_IN_PTS, LID_IN_R))
-    # 貝殼紋路（圓頂上，接合處 3 mm 不長）
-    s = s.union(shell_ribs(LID_OUT_PTS, LID_OUT_R, [0, RIB_H, RIB_H, RIB_H, 0], Z_SPLIT + 3.0, Z_DOME + 5))
+    s = lid_outer().cut(revolved(LID_IN_PTS, LID_IN_R))
     # 前面的開蓋把手（貝殼盒那種小舌頭），和底殼的拇指凹口對齊
     tab = (cq.Workplane("XZ")
            .polyline([(R_RIM - 3.0, Z_SPLIT), (R_RIM + LID_TAB_L, Z_SPLIT),
@@ -507,7 +482,9 @@ def top_lid():
         post = radial_box(a, (DECK_SCREW_R - 3 + R_IN + 1.5) / 2, 6, R_IN + 1.5 - DECK_SCREW_R + 3,
                           FACE_Z + TOP_T, Z_TOP - 1.9)
         # v8：伸進牆裡 1.5 mm（內腔上緣是圓弧，只伸 0.5 會和圓弧幾乎相切）
-        s = s.union(post.intersect(cyl(R_IN + 1.5, 0, 80)).intersect(revolved(LID_OUT_PTS, LID_OUT_R)))
+        # 用比外形小一圈的旋轉體切齊（埋在牆裡），不要和有波浪的外表面剛好重合
+        inner_skin = [(0, Z_SPLIT), (R_RIM - 1.0, Z_SPLIT), (R_RIM - 1.0, Z_SPLIT + 7.0), (34.0, Z_DOME - 1.0), (0, Z_DOME - 1.0)]
+        s = s.union(post.intersect(cyl(R_IN + 1.5, 0, 80)).intersect(revolved(inner_skin, LID_OUT_R)))
         s = s.cut(cyl(0.9, FACE_Z + TOP_T - 1, FACE_Z + TOP_T + 6, xy))
 
     # 鉸鏈：上蓋中間關節
