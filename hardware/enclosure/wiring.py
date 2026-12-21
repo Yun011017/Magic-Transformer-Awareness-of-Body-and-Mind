@@ -21,12 +21,18 @@ P = E.polar
 
 fig, ax = plt.subplots(figsize=(11, 11), dpi=130)
 ax.set_aspect("equal")
-ax.set_xlim(-62, 62)
-ax.set_ylim(-60, 64)
+ax.set_xlim(-66, 66)
+ax.set_ylim(-64, 68)
 ax.axis("off")
 
 # 殼與 PCB
-ax.add_patch(Circle((0, 0), E.R_OUT, fc="#e9ecf0", ec="#555", lw=2))
+ax.add_patch(Circle((0, 0), E.R_RIM, fc="#f8d7e0", ec="#555", lw=2))
+# GSR 指套線收納溝（底殼上緣）
+for a0, a1 in E.GSR_CH_ARCS:
+    ax.add_patch(Wedge((0, 0), E.GSR_CH_R[1], a0, a1, width=E.GSR_CH_R[1] - E.GSR_CH_R[0],
+                       fc="#80deea", ec="#006064", alpha=0.7))
+ax.text(*P(54.5, 280), "GSR 線收納溝", fontsize=8, color="#006064", ha="center", rotation=10)
+ax.plot(*zip(P(E.R_IN - 2, E.GSR_CH_LINK), P(E.GSR_CH_R[0] + 1, E.GSR_CH_LINK)), color="#006064", lw=5)
 ax.add_patch(Circle((0, 0), E.R_IN, fc="#f7f8fa", ec="#888", lw=1))
 ax.add_patch(Circle((0, 0), E.PCB_D / 2, fc="#dff0e3", ec="#2e7d32", lw=1.2, alpha=0.8))
 for xy in E.H_HOLES:
@@ -72,9 +78,8 @@ for k, (x, y) in J.items():
 # 側牆開口
 for o, lab in ((E.USB_SUPERMINI, "SuperMini USB-C\n燒錄口"), (E.USB_BOOST, "充電 USB-C"),
                (E.SWITCH, "電源開關")):
-    x, y = P(E.R_OUT + 0.5, o["ang"])
-    ax.plot(*zip(P(E.R_IN, o["ang"]), P(E.R_OUT, o["ang"])), color="k", lw=6, solid_capstyle="butt")
-    tx, ty = P(E.R_OUT + 7, o["ang"])
+    ax.plot(*zip(P(E.R_IN, o["ang"]), P(E.R_RIM, o["ang"])), color="k", lw=6, solid_capstyle="butt")
+    tx, ty = P(E.R_RIM + 6, o["ang"])
     ax.text(tx, ty, lab, ha="center", va="center", fontsize=8)
 
 # 牆上走線夾
@@ -87,7 +92,7 @@ hx = E.HINGE_X
 ax.add_patch(Rectangle((hx - 3, -E.HINGE_HALF), 6, 2 * E.HINGE_HALF, fc="#90a4ae", ec="#37474f"))
 ax.text(hx - 4, E.HINGE_HALF + 3, "鉸鏈", fontsize=9, ha="center")
 ax.add_patch(Rectangle((E.R_IN - 1.6, -E.LATCH_W / 2), 3.2, E.LATCH_W, fc="#ffb300", ec="#e65100"))
-ax.text(E.R_OUT + 5, -E.LATCH_W / 2 - 4, "卡扣＋\n拇指凹口", fontsize=8, ha="center")
+ax.text(E.R_RIM + 5, -E.LATCH_W / 2 - 5, "卡扣＋\n開蓋把手", fontsize=8, ha="center")
 for a in E.DECK_SCREW_ANG:
     ax.add_patch(Circle(P(E.DECK_SCREW_R, a), 2.2, fc="#455a64", ec="k"))
 ax.text(*P(E.DECK_SCREW_R - 7, 45), "平台螺絲", fontsize=7, ha="center")
@@ -115,7 +120,7 @@ h.append(route([E.PPG_XY, (30, -2), J["J2"]], "#c2185b",
 h.append(route([E.GSR_HOLE, (-21.5, 26), P(44.5, 120), P(44.5, 75)] + arc(44.5, 75, 60) + [(15, 38)],
                "#0277bd", "GSR 指套線 → 收納格出線孔 → 走線溝 → 底層 Grove GSR 板", ls="--"))
 h.append(route([E.GSR_C, (20, 4), P(44.5, 13), P(44.5, -6), J["J3"]], "#01579b",
-               "Grove GSR 輸出 → 走線夾 13° → J3"))
+               "Grove GSR 輸出 → 走線夾 20° → J3"))
 h.append(route([E.MOTOR_XY, P(44.5, -60)] + arc(41, -60, -164) + [J["J7"]], "#7b1fa2",
                "馬達 → 走線溝 -60° 上到 PCB 上方 → 沿板邊 → J7", ls="--"))
 h.append(route([(-13, -22.5), (-13, -26)], "#e65100", "電池 → 升壓模組", lw=1.6))
