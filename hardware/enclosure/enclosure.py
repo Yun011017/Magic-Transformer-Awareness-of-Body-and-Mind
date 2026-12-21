@@ -17,7 +17,7 @@ import os
 import cadquery as cq
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-VERSION = "v8"          # 目前版本（只記在這裡和 README 的版本表，檔名不帶版本號）
+VERSION = "v9"          # 目前版本（只記在這裡和 README 的版本表，檔名不帶版本號）
 
 # ---------------------------------------------------------------- 參數
 # ── 待量測（改這裡再重跑） ─────────────────────────────
@@ -219,6 +219,52 @@ LID_OUT_R = [0, 0, 12.0, 14.0, 0]
 LID_IN_PTS = [(0, Z_SPLIT - 1), (R_IN, Z_SPLIT - 1), (R_IN, 43.5), (32.0, Z_TOP - 2.0), (0, Z_TOP - 2.0)]
 LID_IN_R = [0, 0, 6.0, 8.0, 0]
 
+# 貝殼紋路：從鉸鏈那一側（殼頂）放射出去的凸起肋條，上蓋、底殼都有
+RIB_UMBO = (-50.0, 0.0)          # 紋路的放射中心（扇貝的殼頂）
+RIB_ANGS = [i * 15.0 for i in range(-5, 6)]   # 11 條，往前面扇開
+RIB_HALF = 2.4                   # 每條半寬（度）
+RIB_H = 1.0                      # 凸出高度
+RIB_UMBO_R = 12.0                # 殼頂附近留平滑的一塊
+
+
+def offset_profile(pts, radii, offs):
+    """把剖面的每一邊往外推 offs[i]（第 i 邊 = pts[i]→pts[i+1]；剖面要逆時針），圓角半徑也跟著加大"""
+    n = len(pts)
+    lines = []
+    for i in range(n):
+        (x0, z0), (x1, z1) = pts[i], pts[(i + 1) % n]
+        L = math.hypot(x1 - x0, z1 - z0)
+        nx, nz = (z1 - z0) / L, -(x1 - x0) / L
+        d = offs[i]
+        lines.append(((x0 + nx * d, z0 + nz * d), (x1 - x0, z1 - z0)))
+    new = []
+    for i in range(n):
+        (p, u), (q, v) = lines[i - 1], lines[i]
+        den = u[0] * v[1] - u[1] * v[0]
+        s = ((q[0] - p[0]) * v[1] - (q[1] - p[1]) * v[0]) / den
+        new.append((p[0] + u[0] * s, p[1] + u[1] * s))
+    new_r = [r + max(offs[i - 1], offs[i]) if r > 0 else 0 for i, r in enumerate(radii)]
+    return new, new_r
+
+
+def shell_ribs(pts, radii, offs, z0, z1):
+    """外形往外長 RIB_H 的那一層，只留下放射狀的肋條（z0–z1 之間）"""
+    opts, orad = offset_profile(pts, radii, offs)
+    layer = revolved(opts, orad).cut(revolved(pts, radii))
+    fan = None
+    for a in RIB_ANGS:
+        L = 200.0
+        p1 = (RIB_UMBO[0] + L * math.cos(math.radians(a - RIB_HALF)),
+              RIB_UMBO[1] + L * math.sin(math.radians(a - RIB_HALF)))
+        p2 = (RIB_UMBO[0] + L * math.cos(math.radians(a + RIB_HALF)),
+              RIB_UMBO[1] + L * math.sin(math.radians(a + RIB_HALF)))
+        w = (cq.Workplane("XY").workplane(offset=z0).polyline([RIB_UMBO, p1, p2]).close()
+             .extrude(z1 - z0))
+        fan = w if fan is None else fan.union(w)
+    fan = fan.cut(cyl(RIB_UMBO_R, z0 - 1, z1 + 1, RIB_UMBO))
+    return layer.intersect(fan)
+
+
 # GSR 指套線收納溝：在底殼加厚的上緣挖一圈（蓋上時被上蓋邊緣蓋住）
 GSR_CH_R = (48.0, 53.0)
 GSR_CH_Z0 = 22.0
@@ -235,6 +281,8 @@ def bottom_shell():
     # 2026-12-12 在 Onshape 比較 5 種做法確認：revolve 正常，fillet 是紅的。
     # v8：外形、內腔各自用剖面旋轉做，再相減
     s = revolved(SHELL_OUT_PTS, SHELL_OUT_R).cut(revolved(SHELL_IN_PTS, SHELL_IN_R))
+    # 貝殼紋路（斜面上 z 7–28：避開底角圓角的接縫和前面的手指凹口，不會切出細條）
+    s = s.union(shell_ribs(SHELL_OUT_PTS, SHELL_OUT_R, [0, RIB_H, RIB_H, 0, 0], 7.0, 28.0))
     # PCB 銅柱（M3 熱熔螺母 Ø4.0×6）
     for xy in H_HOLES:
         s = s.union(cyl(3.5, FLOOR - 0.1, PCB_Z0, xy))
@@ -354,6 +402,8 @@ def bottom_shell():
 def top_lid():
     # v8：圓頂外形、內腔都用剖面旋轉做
     s = revolved(LID_OUT_PTS, LID_OUT_R).cut(revolved(LID_IN_PTS, LID_IN_R))
+    # 貝殼紋路（圓頂上，接合處 3 mm 不長）
+    s = s.union(shell_ribs(LID_OUT_PTS, LID_OUT_R, [0, RIB_H, RIB_H, RIB_H, 0], Z_SPLIT + 3.0, Z_DOME + 5))
     # 前面的開蓋把手（貝殼盒那種小舌頭），和底殼的拇指凹口對齊
     tab = (cq.Workplane("XZ")
            .polyline([(R_RIM - 3.0, Z_SPLIT), (R_RIM + LID_TAB_L, Z_SPLIT),
