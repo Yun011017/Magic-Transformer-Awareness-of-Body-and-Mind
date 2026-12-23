@@ -51,7 +51,7 @@ function run() {
   $('clearNote').textContent = clear.length ? `預設和角色同一種材料。勾選後，${clear.join('、')}會分開輸出，可換透明材料。` : '這組沒有透明零件。';
   $('clearRow').classList.toggle('off', !clear.length); $('splitClear').disabled = !clear.length;
   busy('讀取模型', 0.03); viewer.dim(!!res);
-  worker = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' });
+  worker = new Worker(new URL('./worker.js?v=2', import.meta.url), { type: 'module' });
   worker.onerror = (e) => { if (id === job) failed(e.message || '背景程式無法啟動'); };
   worker.onmessage = ({ data }) => {
     if (data.id !== job) return;
@@ -109,29 +109,42 @@ function report() {
 // 主體最高點可能低於配件最高點，所以用整組的最高點來算底座多出的高度
 const figure = () => { let top = 0; for (const p of res.pieces) { const V = p.asm.V; for (let i = 2; i < V.length; i += 3) if (V[i] > top) top = V[i]; } return res.total - (top - res.height); };
 
+const lock = (off) => { for (const k of ['out3mf', 'outStl', 'outStep']) $(k).disabled = off; };
 function buttons() {
   const n = res?.pieces.length || 1;
-  for (const b of [$('out3mf'), $('outStl')]) b.disabled = stale || !res;
+  lock(stale || !res);
   $('stlNote').textContent = n > 1 ? `${n} 件，每件一個檔案，打包成 zip` : '一個檔案';
   $('outNote').textContent = '單位 mm，Z 軸朝上。標示線不會寫入檔案。';
 }
 
 // ---------- 匯出 ----------
 function save(blob, name) { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 20000); }
+// .stp 要化簡和合併平面，大的套裝要幾秒，所以也在背景執行緒做
+const makeSTEP = (pieces, title) => new Promise((ok, no) => {
+  const w = new Worker(new URL('./worker.js?v=2', import.meta.url), { type: 'module' });
+  w.onerror = (e) => { w.terminate(); no(new Error(e.message || '背景程式無法啟動')); };
+  w.onmessage = ({ data }) => { w.terminate(); data.error ? no(new Error(data.error)) : ok(data.step); };
+  w.postMessage({ step: { title, pieces: pieces.map((p) => ({ name: p.name, at: p.at, print: p.print })) } });
+});
 async function out(kind) {
   if (!res || stale) return;
   if (!res.ok && !anyway) { anyway = true; $('outNote').textContent = '檢查還有紅色項目，直接列印可能會失敗。確定要匯出的話，請再按一次。'; return; }
   const r = res, base = `${r.input.name}_${r.height}mm`, safe = (s) => s.replace(/[\\/:*?"<>|]/g, '_');
-  for (const b of [$('out3mf'), $('outStl')]) b.disabled = true;
+  lock(true);
   try {
     if (kind === '3mf') { const f = await to3MF(r.pieces, base); save(f.blob, `${base}.3mf`); $('outNote').textContent = `已匯出 ${base}.3mf（${r.pieces.length} 件、${f.colors} 種顏色、${(f.blob.size / 1e6).toFixed(1)} MB）。`; }
-    else if (r.pieces.length === 1) { save(new Blob([toSTL(r.pieces[0])], { type: 'model/stl' }), `${base}.stl`); $('outNote').textContent = `已匯出 ${base}.stl。`; }
+    else if (kind === 'step') {
+      $('outNote').textContent = '正在轉成 .stp，配件多的套裝要等幾秒。';
+      const f = await makeSTEP(r.pieces, base), mb = f.blob.size / 1e6; save(f.blob, `${base}.stp`);
+      $('outNote').textContent = `已匯出 ${base}.stp（${r.pieces.length} 件、${f.faces.toLocaleString()} 個面、${f.colors} 種顏色、${mb.toFixed(1)} MB）。${mb > 8 ? '檔案較大，CAD 軟體開啟會比較久。' : ''}`;
+    } else if (r.pieces.length === 1) { save(new Blob([toSTL(r.pieces[0])], { type: 'model/stl' }), `${base}.stl`); $('outNote').textContent = `已匯出 ${base}.stl。`; }
     else { save(await zip(r.pieces.map((p, i) => [safe(`${i + 1}_${p.name}.stl`), toSTL(p)])), `${base}_STL.zip`); $('outNote').textContent = `已匯出 ${base}_STL.zip（${r.pieces.length} 個 STL）。`; }
   } catch (e) { $('outNote').textContent = `匯出沒有成功：${e.message}`; }
-  for (const b of [$('out3mf'), $('outStl')]) b.disabled = stale;
+  lock(stale);
 }
 $('out3mf').onclick = () => out('3mf');
 $('outStl').onclick = () => out('stl');
+$('outStep').onclick = () => out('step');
 
 // ---------- 設定 ----------
 $('hRange').oninput = () => { $('hNum').value = $('hRange').value; queue(); };

@@ -275,8 +275,9 @@ export class PointGrid {
   }
 }
 
-// 把過尖的頂點修成小圓頭（耳朵、角、寶石、葉尖）。R 是圓頭半徑；封閉的實體和沒有厚度的面都能用
-export function blunt(m, R) {
+// 把過尖的頂點修成小圓頭（耳朵、角、葉尖）。R 是圓頭半徑；封閉的實體和沒有厚度的面都能用。
+// gem > 0：寶石保留切面和輪廓，每個角只收半徑 gem 的一點點（細長的針除外，還是照 R 修）
+export function blunt(m, R, gem = 0) {
   const { V, F, K } = m, n = V.length / 3, nb = Array.from({ length: n }, () => new Set());
   for (let i = 0; i < F.length; i += 3) for (let k = 0; k < 3; k++) { nb[F[i + k]].add(F[i + ((k + 1) % 3)]); nb[F[i + k]].add(F[i + ((k + 2) % 3)]); }
   const tips = new Map();
@@ -289,9 +290,9 @@ export function blunt(m, R) {
     if (Math.min(...cos) < 0.42) continue; // 有任何一條邊張開超過 65° 就不算尖
     const th = Math.max(0.12, cos.reduce((s, c) => s + Math.acos(Math.min(1, c)), 0) / E.length);
     if (th > 0.87) continue; // 半角 50° 以上已經夠鈍
-    const room = Math.min(...E.map((e, i) => e.l * cos[i])) * 0.46;
+    const crisp = gem > 0 && th > 0.4, room = Math.min(...E.map((e, i) => e.l * cos[i])) * (crisp ? 0.09 : 0.46);
     // 越大的角圓頭越大，遠遠看才看得出是圓的
-    let r = Math.min(R * 2, Math.max(R, Math.min(...E.map((e) => e.l)) * 0.085)), depth = (r * Math.cos(th) ** 2) / Math.sin(th); if (depth > room) { r *= room / depth; depth = room; }
+    let r = crisp ? gem : Math.min(R * 2, Math.max(R, Math.min(...E.map((e) => e.l)) * 0.085)), depth = (r * Math.cos(th) ** 2) / Math.sin(th); if (depth > room) { r *= room / depth; depth = room; }
     if (r < 0.12) continue;
     const top = r / Math.sin(th) - r, mid = top + (depth - top) * 0.32, tan = Math.tan(th), mr = Math.sqrt(Math.max(0, r * r - (r / Math.sin(th) - mid) ** 2)) / (mid * tan || 1);
     // 切面上的點、圓頭中段的點、圓頭頂點

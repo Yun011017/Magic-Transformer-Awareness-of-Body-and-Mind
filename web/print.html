@@ -6,7 +6,7 @@
   <title>魔法生物寵物 · 3D 列印輸出平台</title>
   <link rel="stylesheet" href="pets.css" />
   <link rel="stylesheet" href="outfit.css" />
-  <link rel="stylesheet" href="print.css" />
+  <link rel="stylesheet" href="print.css?v=2" />
   <!-- 改過的模組加版本號，重新整理時瀏覽器才不會拿到暫存的舊檔 -->
   <script type="importmap">
     { "imports": { "three": "./vendor/three.module.min.js", "three/addons/": "./vendor/addons/",
@@ -76,6 +76,7 @@
     <aside class="panel" id="panel">
       <header class="ph">
         <h1>3D 列印輸出平台</h1>
+        <p class="about">專門支援 3D 列印模型檔案（3MF、STL、STEP）</p>
         <p id="who"></p>
       </header>
 
@@ -118,12 +119,13 @@
       <div class="out">
         <button class="go" id="out3mf" disabled><b>全彩 3MF</b><small>沿用網頁配色，所有零件在同一個檔案</small></button>
         <button class="go alt" id="outStl" disabled><b>單色 STL</b><small id="stlNote">一件一個檔案</small></button>
+        <button class="go alt wide" id="outStep" disabled><b>CAD 編輯 .stp</b><small>要在 Fusion、SolidWorks 等軟體改模型時用。直接列印請選 3MF 或 STL</small></button>
       </div>
       <p class="note" id="outNote">單位 mm，Z 軸朝上。標示線不會寫入檔案。</p>
       </div>
     </aside>
   </main>
   <div id="src" aria-hidden="true"></div>
-  <script type="module" src="js/print/app.js"></script>
+  <script type="module" src="js/print/app.js?v=2"></script>
 </body>
 </html>
