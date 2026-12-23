@@ -115,7 +115,7 @@ export const FIT = {
     above: { y: 0.3, z: -0.22 },
   },
   ray: {
-    helmet: { ports: [{ part: 'fin_L', r: 0.11, oval: 1.6 }, { part: 'fin_R', r: 0.11, oval: 1.6 }] },
+    helmet: { rho: 0.98, dy: -0.05, open: 0.45 }, // 雙翼和身體連成一片，整隻包在泡泡裡，尾巴從下面伸出來
     crown: { y: 0.3, lift: 0.03 },
     brow: { y: 0.3 },
     neck: { y: -0.1 },
@@ -125,7 +125,7 @@ export const FIT = {
     wings: true,
     clips: pair('fin_L', 'fin_R', (sx, part) => ({ part, child: 0, pos: [0.56, 0.0, 0], rot: [0, 0, 0], scale: 0.8 })),
     tail: { mount: 'tail', axis: 'y', scale: 0.8 },
-    above: { y: 0.1, z: -0.2, back: true },
+    above: { y: 0.3, z: -0.12, back: true },
   },
   snail: {
     helmet: { back: true, ports: [{ part: 'antenna_L', r: 0.06 }, { part: 'antenna_R', r: 0.06 }] },
@@ -171,6 +171,7 @@ export function anchorFor(pet) {
   const a = { ...pet.anchor };
   a.fit = fitFor(a);
   if (pet.refit) a.refit = (obj) => pet.refit(obj);
+  if (pet.place) a.place = (p) => pet.place(p);
   // 角色在「臉那一層」座標裡的最高點（遮棚、集雨傘要架在角、葉子、觸角的上面）
   pet.root.updateMatrixWorld(true);
   const box = new THREE.Box3().setFromObject(pet.root, true);

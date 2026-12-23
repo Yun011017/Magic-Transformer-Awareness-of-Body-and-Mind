@@ -1,5 +1,5 @@
 // 列印用的外形調整（只影響列印平台，網頁上的角色不變）。輸入、輸出都是網頁模型座標（Y 軸朝上）。
-//   貝貝：戴泡泡頭罩時改成罩住整個貝殼的玻璃罩（jar.js）
+//   貝貝、浮光魟：戴泡泡頭罩時改成罩住整隻的玻璃罩（jar.js）
 //   貝貝：上蓋往後打開、身體坐進殼裡，珍珠和配件移到殼的內側，不會穿過貝殼
 import { nightcap } from './nightcap.js';
 import { takeJar, putJar } from './jar.js';
@@ -11,7 +11,7 @@ const each = (P, f) => { for (let i = 0; i < P.length; i += 3) { const q = f(P[i
 export function reshape(input, wall = 0.015) {
   const parts = input.parts.map((p) => ({ ...p, P: Float32Array.from(p.P) }));
   const out = { ...input, parts, shaped: true };
-  const jar = takeJar(out); // 貝貝的泡泡頭罩：最後換成罩住整個貝殼的玻璃罩
+  const jar = takeJar(out); // 貝貝、浮光魟的泡泡頭罩：最後換成罩住整隻的玻璃罩
   if (input.petId === 'beibei') shell(out, jar ? wall * 1.15 : wall);
   nightcap(out, wall * 1.5);
   if (jar) putJar(out, jar, wall / 1.2);
@@ -44,10 +44,17 @@ function shell(input, wall) {
   for (const p of lid) each(p.P, (x, y, z) => fromLid(open, ...toLid(OPEN, x, y, z)));
 
   // 3. 穿在身上的配件不穿過殼：衣服、圍裙順著殼的內側貼平；髮夾、包包、雨傘這類有固定形狀的整件往內移，不壓扁
-  const core = bbox([body.P]), mid = core.lo.map((v, k) => (v + core.hi[k]) / 2), INNER = T * 1.15, worn = new Map();
+  const core = bbox([body.P]), mid = core.lo.map((v, k) => (v + core.hi[k]) / 2), INNER = T * 1.15, worn = new Map(), own0 = moving.filter((p) => p.own === 'body');
   for (const p of moving) if (p.own !== 'body') worn.set(p.own, [...(worn.get(p.own) || []), p]);
   for (const [own, g] of worn) {
     const b = bbox(g.map((p) => p.P)), wrap = !/umbrella|awning/.test(own) && mid.every((v, k) => b.lo[k] < v && b.hi[k] > v);
+    if (/umbrella/.test(own)) {
+      // 雨傘：傘面整個抬到上蓋和耳朵上方，傘柄往上接長，不會壓在頭上
+      const boxes = new Map(g.map((p) => [p, bbox([p.P])])), pole = g.find((p) => { const q = boxes.get(p); return q.hi[1] - q.lo[1] > 0.25 && q.hi[0] - q.lo[0] < 0.1 && q.hi[2] - q.lo[2] < 0.1; });
+      const top = bbox([...on('shell_lid'), ...own0].map((p) => p.P)).hi[1], rest = bbox(g.filter((p) => p !== pole).map((p) => p.P)).lo[1], up = Math.max(0, top + INNER - rest), q = pole && boxes.get(pole);
+      for (const p of g) each(p.P, (x, y, z) => [x, p === pole && y < (q.lo[1] + q.hi[1]) / 2 ? y : y + up, z]);
+      continue;
+    }
     if (!wrap) {
       let lid = 0, low = 0;
       for (const p of g) each(p.P, (x, y, z) => { const q = toLid(open, x, y, z), s = scallop(q[0], q[2]); if (q[2] > 0 && s.v < 1.1) lid = Math.max(lid, q[1] + s.h + INNER); return [x, y, z]; });

@@ -233,6 +233,11 @@ function aboveBase(a) {
   const f = a.fit.above;
   return surfaceHit(a, V(0, f.y, f.z));
 }
+// 直立的支架（集雨傘、遮棚）：底座站在實際外形上，整件維持原本的形狀，不逐點貼著身體變形
+function standBase(a, g) {
+  g.userData.rigid = true;
+  return a.place ? a.place(aboveBase(a)) : aboveBase(a);
+}
 // 尾部配件：有尾巴的角色套在尾巴上，沒有的改掛在身體後下方的小支架
 // 配件以「Y 軸 = 尾巴方向、+Z = 朝上/朝外」建立
 function placeTail(g, a, obj) {
@@ -518,6 +523,7 @@ export const ITEMS = [
     build(a) {
       const g = G(this.id);
       const H = a.fit.helmet || {};
+      g.userData.rigid = true; // 泡泡維持圓形
       const rho = H.rho ?? Math.max(a.R.x, a.R.y) * 1.35 + 0.02;
       const S = a.C.clone().add(V(0, H.dy ?? 0.03, H.dz ?? 0));
       const yOpen = -(H.open ?? 0.5) * rho; // 下方開口（相對 S）
@@ -1284,7 +1290,7 @@ export const ITEMS = [
     id: 'dew_umbrella', name: '透明集雨傘', cat: 'head', tags: ['雨滴', '露水'], zones: ['above'],
     build(a) {
       const g = G(this.id);
-      const base = aboveBase(a);
+      const base = standBase(a, g);
       const topY = Math.max(a.top + 0.13, base.y + 0.28);
       const R = Math.max(0.46, a.R.x * 1.35), TH = 1.15, SY = 0.62; // 圓頂透明傘
       const rimY = topY - R * SY * (1 - Math.cos(TH)) * 0.35;
@@ -1540,7 +1546,7 @@ export const ITEMS = [
         add(o, gem('#f2d9f5', 0.02), 0.17 * sx, 0.0, 0.025);
       }
       if (!onPart(g, a, a.fit.shellTop, o)) {
-        const base = aboveBase(a);
+        const base = standBase(a, g);
         const lift = Math.max(0, a.top - base.y - 0.12);
         o.position.copy(base);
         o.children.forEach((c) => { c.position.y += lift; });
