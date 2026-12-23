@@ -20,8 +20,7 @@ export function makeSource(host) {
     pet.setState('calm'); pet.setArousal(0); pet.arousal = 0; pet.glow = 0; pet.react = -1; pet.blinkAt = 9;
     pet.w = { calm: 1, happy: 0, comfort: 0 };
     pet.update(0, 0);
-    // 魟魚：身體擺正、雙鰭攤平，重建外形時才有固定的基準
-    if (pet.fins) { pet.lean.rotation.set(0, 0, 0); pet.lean.position.x = 0; for (const f of pet.fins) f.rotation.set(0, 0, 0); }
+    pet.rest?.(); // 浮光魟：身體擺正、雙翼攤平
     pet.root.updateMatrixWorld(true);
     for (const w of stage.worn.values()) { w.obj.userData.sway?.(0, 0); tickDrape(w.obj, 0, 0); }
     pet.root.updateMatrixWorld(true);
