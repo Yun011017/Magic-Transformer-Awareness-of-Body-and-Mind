@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>魔法生物寵物 · 3D 列印輸出平台</title>
+  <link rel="stylesheet" href="pets.css" />
+  <link rel="stylesheet" href="outfit.css" />
+  <link rel="stylesheet" href="print.css" />
+  <script type="importmap">
+    { "imports": { "three": "./vendor/three.module.min.js", "three/addons/": "./vendor/addons/" } }
+  </script>
+</head>
+<body>
+  <main class="app print" id="app">
+    <section class="stage" id="stage">
+      <div class="view" id="view"></div>
+
+      <div class="dock dock-left" id="petDock">
+        <div class="dock-row">
+          <button class="dock-btn" id="petToggle" aria-expanded="false"><span class="thumb" id="petCur"></span><span class="lbl">選擇角色<small id="petCurName"></small></span></button>
+        </div>
+        <div class="dock-list" id="petList"></div>
+      </div>
+
+      <div class="viewbar">
+        <div class="seg" id="modeSeg" role="group" aria-label="顯示方式">
+          <button data-mode="structure" class="on">模型結構</button>
+          <button data-mode="color">全彩</button>
+        </div>
+        <div class="seg" id="laySeg" role="group" aria-label="擺放方式">
+          <button data-lay="asm" class="on">組裝</button>
+          <button data-lay="explode">拆開</button>
+          <button data-lay="plate">列印板</button>
+        </div>
+      </div>
+
+      <div class="card dims" id="dims" aria-live="polite"></div>
+
+      <div class="cam" id="camBar" aria-label="視角">
+        <button data-view="iso" class="on">斜角</button>
+        <button data-view="front">正面</button>
+        <button data-view="side">側面</button>
+        <button data-view="back">背面</button>
+        <button data-view="top">上方</button>
+        <button data-view="bottom">底部</button>
+        <button id="zoomIn" title="放大" aria-label="放大">＋</button>
+        <button id="zoomOut" title="縮小" aria-label="縮小">－</button>
+      </div>
+
+      <div class="card axes" aria-label="三軸旋轉">
+        <label class="ax x"><b>X</b><input type="range" data-axis="x" min="-180" max="180" value="0" aria-label="繞 X 軸旋轉" /><output>0°</output></label>
+        <label class="ax y"><b>Y</b><input type="range" data-axis="y" min="-180" max="180" value="0" aria-label="繞 Y 軸旋轉" /><output>0°</output></label>
+        <label class="ax z"><b>Z</b><input type="range" data-axis="z" min="-180" max="180" value="0" aria-label="繞 Z 軸旋轉" /><output>0°</output></label>
+        <button id="axReset">歸零</button>
+      </div>
+
+      <div class="card legend" id="legend">
+        <span class="k"><i class="line fail"></i>印不出（&lt; 0.8 mm）</span>
+        <span class="k"><i class="line weak"></i>易失敗（0.8–1.2 mm）</span>
+        <span class="k s"><i class="sw thick"></i>已加厚／加粗</span>
+        <span class="k s"><i class="sw strut"></i>補上的連接</span>
+        <label class="k"><input type="checkbox" id="showRisk" checked /> 顯示標示線</label>
+      </div>
+
+      <div class="busy" id="busy" hidden><b id="busyText">準備中</b><span class="bar"><i id="busyBar"></i></span></div>
+    </section>
+
+    <aside class="panel" id="panel">
+      <header class="ph">
+        <h1>3D 列印輸出平台</h1>
+        <p id="who"></p>
+      </header>
+
+      <h2>尺寸</h2>
+      <div class="row size"><label for="hRange">總高</label><input type="range" id="hRange" min="40" max="200" step="1" value="80" /><input type="number" id="hNum" min="40" max="200" step="1" value="80" aria-label="總高（mm）" /><span>mm</span></div>
+      <p class="note">包含配件、不含底座。改尺寸後會重新加粗，並重新判斷哪些零件印不出來。</p>
+
+      <h2>列印設定</h2>
+      <div class="grid2">
+        <label for="bed">列印範圍</label>
+        <select id="bed">
+          <option value="256,256,256">256 × 256 × 256 mm</option>
+          <option value="220,220,250">220 × 220 × 250 mm</option>
+          <option value="180,180,180">180 × 180 × 180 mm</option>
+          <option value="custom">自訂</option>
+        </select>
+        <div class="row bedc" id="bedCustom" hidden>
+          <input type="number" id="bx" min="50" max="1000" value="200" aria-label="長" /> × <input type="number" id="by" min="50" max="1000" value="200" aria-label="寬" /> × <input type="number" id="bz" min="50" max="1000" value="200" aria-label="高" /> mm
+        </div>
+        <label for="base">底座</label>
+        <select id="base">
+          <option value="auto">自動（站不穩才加）</option>
+          <option value="always">一定要加</option>
+          <option value="never">不加</option>
+        </select>
+      </div>
+      <label class="opt" id="clearRow"><input type="checkbox" id="splitClear" /><span>透明零件分開印<small id="clearNote"></small></span></label>
+      <label class="opt" id="moonRow"><input type="checkbox" id="moon" checked /><span>包含月牙</span></label>
+
+      <h2>風險零件</h2>
+      <label class="opt"><input type="checkbox" id="delFail" /><span><i class="line fail"></i>刪除印不出<small id="nFail"></small></span></label>
+      <label class="opt"><input type="checkbox" id="delWeak" /><span><i class="line weak"></i>刪除易失敗<small id="nWeak"></small></span></label>
+      <div class="risks" id="risks"></div>
+
+      <h2>匯出前檢查</h2>
+      <div class="checks" id="checks"></div>
+      <div class="warns" id="warns"></div>
+
+      <div class="outbox">
+      <div class="out">
+        <button class="go" id="out3mf" disabled><b>全彩 3MF</b><small>沿用網頁配色，所有零件在同一個檔案</small></button>
+        <button class="go alt" id="outStl" disabled><b>單色 STL</b><small id="stlNote">一件一個檔案</small></button>
+      </div>
+      <p class="note" id="outNote">單位 mm，Z 軸朝上。標示線不會寫入檔案。</p>
+      </div>
+    </aside>
+  </main>
+  <div id="src" aria-hidden="true"></div>
+  <script type="module" src="js/print/app.js"></script>
+</body>
+</html>

@@ -14,6 +14,7 @@
 
 - **魔法變身器主頁**：https://yun011017.github.io/Magic-Transformer-Awareness-of-Body-and-Mind/
 - **角色、配件與背景展示（pets.html）**：https://yun011017.github.io/Magic-Transformer-Awareness-of-Body-and-Mind/pets.html
+- **3D 列印輸出平台（print.html）**：https://yun011017.github.io/Magic-Transformer-Awareness-of-Body-and-Mind/print.html
 
 網站由 GitHub Actions 自動發布（`.github/workflows/pages.yml`），`web/` 合併到 main 後約一兩分鐘就會更新。
 
@@ -104,6 +105,18 @@ python3 -m http.server 8000
 | `web/js/pets/accessories.js` | 單品資料 `ITEMS`（48 款：穩定 id、名稱、主要分類、主題標籤、佔用位置 `zones`、`build(a)` 模型）、套裝資料 `SETS`（16 套：id、名稱、推薦角色、單品 id）、分類 `CATEGORIES`，以及配件共用的造型工具 |
 | `web/js/pets/fit.js` | 每隻角色的適配資料：頭頂／額頭／脖子／腰／背／側邊／下方／頭頂上方的高度，角、觸角、翅膀、腳、尾巴、螺殼等部位的掛法；沒有該部位時改用替代掛法 |
 | `web/js/pets/scenes.js` | 3D 程式背景的初版（展示頁目前用 `web/bg/` 的背景圖） |
+
+### 3D 列印輸出平台（`web/print.html`）
+
+選好角色和配件後，自動整理成可以列印的實心模型：以一體成型為主，大件又突出的配件分開印並加上接榫；單位是 mm，可調整成品高度與底座，匯出 3MF（含顏色）或 STL。所有計算都在瀏覽器裡完成，不會上傳任何資料。
+
+| 檔案 | 內容 |
+| --- | --- |
+| `web/js/print/app.js`、`viewer.js`、`labels.js`、`web/print.css` | 介面、3D 預覽與零件名稱 |
+| `web/js/print/source.js` | 從 `PetStage` 取出角色與配件的網格 |
+| `web/js/print/shape.js` | 列印前的造型調整：貝貝收進殼內、浮光魟的實心身體 |
+| `web/js/print/engine.js`、`geom.js`、`worker.js` | 加厚、修鈍尖端、補連接、合併與分件（在 Web Worker 執行，布林運算用 `web/vendor/manifold/`） |
+| `web/js/print/export.js` | 輸出 3MF、STL |
 
 **背景與配件（`pets.html`）**
 
