@@ -3,7 +3,6 @@
 
 const bbox = (list) => { const lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9]; for (const P of list) for (let i = 0; i < P.length; i++) { const k = i % 3; if (P[i] < lo[k]) lo[k] = P[i]; if (P[i] > hi[k]) hi[k] = P[i]; } return { lo, hi }; };
 const each = (P, f) => { for (let i = 0; i < P.length; i += 3) { const q = f(P[i], P[i + 1], P[i + 2]); P[i] = q[0]; P[i + 1] = q[1]; P[i + 2] = q[2]; } };
-const mix = (a, b, t) => a + (b - a) * t;
 
 // wall：列印時的殼厚（佔總高的比例）；殼的厚度往內側長
 export function reshape(input, wall = 0.015) {
