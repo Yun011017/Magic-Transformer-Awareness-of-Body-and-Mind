@@ -170,6 +170,7 @@ export function fitFor(a) {
 export function anchorFor(pet) {
   const a = { ...pet.anchor };
   a.fit = fitFor(a);
+  if (pet.refit) a.refit = (obj) => pet.refit(obj);
   // 角色在「臉那一層」座標裡的最高點（遮棚、集雨傘要架在角、葉子、觸角的上面）
   pet.root.updateMatrixWorld(true);
   const box = new THREE.Box3().setFromObject(pet.root, true);
@@ -178,6 +179,15 @@ export function anchorFor(pet) {
   a.top = box.max.y - m.y;
   a.bottom = box.min.y - m.y;
   return a;
+}
+
+// 建立一件配件；外形和配件版型不同的角色（浮光魟）再移到實際外形上
+export function buildItem(def, a) {
+  const obj = def.build(a);
+  if (!a.refit) return obj;
+  const out = a.refit(obj);
+  out.traverse((o) => o.userData.reshape?.()); // 移過去之後需要重新整形的零件（睡帽帽身）
+  return out;
 }
 
 // 縮圖用的中性錨點：一顆球，沒有任何部位，配件會用替代掛法呈現

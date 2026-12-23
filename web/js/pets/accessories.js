@@ -109,21 +109,37 @@ function capCrown(a, y, { lift, tilt, clear = 0.022 }, bandW, h, bendX, droop, c
   const out = (p) => { const d = p.clone().sub(C0), l = d.length(), need = reach(d.normalize()) + clear; return l >= need ? p : C0.clone().addScaledVector(d, need); };
   const rim = (dy) => Array.from({ length: n }, (_, i) => loopPoint(a, y, (i / n) * Math.PI * 2, lift, tilt).add(V(0, dy, 0)));
   const top = rim(bandW * 0.4), tip = V(C.x + bendX, C.y + y + h - droop, C.z - 0.01);
-  const rings = [rim(-bandW * 0.2), top];
-  for (const f of [0.14, 0.3, 0.48, 0.66, 0.84]) rings.push(top.map((p) => {
-    const k = 1 - f ** 1.25, flat = C.y + y + bandW * 0.4; // 傾斜的底邊往上逐漸轉平
-    return out(V(C.x + (p.x - C.x) * k + bendX * f * f, p.y + (flat - p.y) * f + (tip.y - flat + 0.05) * f - 0.05 * f ** 3, C.z + (p.z - C.z) * k - 0.01 * f));
-  }));
-  const pos = [], tri = (...v) => { for (const p of v) pos.push(p.x, p.y, p.z); };
-  for (let i = 0; i < n; i++) {
-    const j = (i + 1) % n, e = rings.length - 1;
-    for (let q = 0; q < e; q++) { const u = rings[q], v = rings[q + 1]; tri(u[i], u[j], v[j]); tri(u[i], v[j], v[i]); }
-    tri(rings[e][i], rings[e][j], tip);
-  }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  g.computeVertexNormals();
-  return new THREE.Mesh(g, mat(color, { side: THREE.DoubleSide }));
+  const FS = [0.14, 0.3, 0.48, 0.66, 0.84], step = (FS.length + 1) * 6 + 3; // 每一瓣的頂點數
+  const shape = (foot, top, tip, out) => {
+    const mid = top.reduce((s, p) => s.add(p), V(0, 0, 0)).divideScalar(n), rings = [foot, top];
+    for (const f of FS) rings.push(top.map((p) => {
+      const k = 1 - f ** 1.25; // 傾斜的底邊往上逐漸轉平
+      return out(V(mid.x + (p.x - mid.x) * k + (tip.x - mid.x) * f * f, p.y + (mid.y - p.y) * f + (tip.y - mid.y + 0.05) * f - 0.05 * f ** 3, mid.z + (p.z - mid.z) * k + (tip.z - mid.z) * f));
+    }));
+    const pos = [], tri = (...v) => { for (const p of v) pos.push(p.x, p.y, p.z); };
+    for (let i = 0; i < n; i++) {
+      const j = (i + 1) % n, e = rings.length - 1;
+      for (let q = 0; q < e; q++) { const u = rings[q], v = rings[q + 1]; tri(u[i], u[j], v[j]); tri(u[i], v[j], v[i]); }
+      tri(rings[e][i], rings[e][j], tip);
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.computeVertexNormals();
+    return g;
+  };
+  const crown = new THREE.Mesh(shape(rim(-bandW * 0.2), top, tip, out), mat(color, { side: THREE.DoubleSide }));
+  // 浮光魟：逐點移到實際外形後帽身會皺，改用移好的底邊和帽尖重新撐出平順的帽身，並依實際的頭檢查高度
+  crown.userData.reshape = () => {
+    const p = crown.geometry.attributes.position, at = (i) => V(p.getX(i), p.getY(i), p.getZ(i)), all = (q) => Array.from({ length: n }, (_, i) => at(i * step + q));
+    const foot = all(0), top2 = all(2).map((_, i, l) => l[(i - 1 + n) % n]), from = foot.reduce((s, v) => s.add(v), V(0, 0, 0)).divideScalar(n);
+    const b = a.parts?.body, head = b?.isMesh ? new THREE.Mesh(b.geometry, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide })) : null;
+    if (head) { head.position.copy(b.position); head.quaternion.copy(b.quaternion); head.scale.copy(b.scale); head.updateMatrixWorld(true); }
+    const over = (v) => { const d = v.clone().sub(from), l = d.length(), hit = head && new THREE.Raycaster(from, d.normalize()).intersectObject(head).pop(), need = hit ? hit.distance + clear : 0; return l >= need ? v : from.clone().addScaledVector(d, need); };
+    const g = shape(foot, top2, at(step - 1), over);
+    crown.geometry.dispose(); crown.geometry = g;
+    crown.userData.after?.();
+  };
+  return crown;
 }
 // 開口斗篷片：θ=0 正前方，從 th0 到 th1
 function capePanel(rTop, rBot, h, th0, th1, color, zScale = 1) {
@@ -428,7 +444,8 @@ export const ITEMS = [
       const g = G(this.id), f = { ...a.fit.crown, ...a.fit.nightcap };
       const y = f.y;
       g.add(loopBand(a, y, 0.06, 0.04, mat(CREAM), { lift: f.lift, tilt: f.tilt, n: 28 }));
-      g.add(capCrown(a, y, f, 0.06, 0.32, 0.16, 0.07, LAV));
+      const crown = capCrown(a, y, f, 0.06, 0.32, 0.16, 0.07, LAV);
+      g.add(crown);
       // 貝貝的上蓋緊貼在頭後面：帽子後緣收在頭的範圍內，不從殼背後穿出去
       if (f.rear) for (const m of g.children) {
         const p = m.geometry.attributes.position, zMin = a.C.z - a.R.z * f.rear;
@@ -439,10 +456,11 @@ export const ITEMS = [
       const front = (x, py) => { g.updateMatrixWorld(true); return new THREE.Raycaster(V(x, py, a.C.z + 2), V(0, 0, -1)).intersectObject(g, true)[0]; };
       // 額頭的寶石被帽子蓋住時，戴帽子期間移到帽子正面（脫下時 stage 會移回原位）
       const cr = a.parts?.crystal, cp = cr && cr.parent === a.mounts?.body?.parent ? cr.position : null;
-      if (cp && cp.z > a.C.z && cp.y > a.C.y + y + 0.05) {
+      const gemOut = () => {
         const hit = front(cp.x, cp.y);
-        if (hit && hit.point.z > cp.z) g.userData.moves = [[cr, V(cp.x, cp.y, hit.point.z + 0.005)]];
-      }
+        g.userData.moves = hit && hit.point.z > cp.z ? [[cr, V(cp.x, cp.y, hit.point.z + 0.005)]] : [];
+      };
+      if (cp && cp.z > a.C.z && cp.y > a.C.y + y + 0.05) { gemOut(); crown.userData.after = gemOut; }
       const s = star(0.042, GOLD, 0.02), hit = f.starFront && front(0.05, a.C.y + y + 0.11);
       if (hit) { // 芽芽靈：帽尖被葉子蓋住，星星改別在帽子正面
         add(g, s, hit.point.x, hit.point.y, hit.point.z + 0.004);

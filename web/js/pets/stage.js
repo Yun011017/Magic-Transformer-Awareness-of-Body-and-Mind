@@ -7,7 +7,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { PETS, petById } from './data.js';
 import { ITEMS, SETS, CATEGORIES, itemById, setById, zonesFor } from './accessories.js';
-import { anchorFor, neutralAnchor } from './fit.js';
+import { anchorFor, neutralAnchor, buildItem } from './fit.js';
 import { SCENES, buildScene } from './scenes.js';
 import { STATES, damp, starGeometry, lowBall, Surface } from './core.js';
 import { cellsOf, clashes } from './overlap.js';
@@ -209,7 +209,7 @@ export class PetStage {
     const mount = this.pet.mounts.body;
     if (!mount || !this.anchor) return null;
     let obj;
-    try { obj = def.build(this.anchor); } catch (e) { console.warn('配件建立失敗', def.id, e); return null; }
+    try { obj = buildItem(def, this.anchor); } catch (e) { console.warn('配件建立失敗', def.id, e); return null; }
     obj.name = `acc_${def.id}`;
     obj.traverse((o) => { if (o.isMesh) o.userData.pet = this.def.id; });
     mount.add(obj);
@@ -564,7 +564,7 @@ export class PetStage {
     const ghost = new THREE.MeshBasicMaterial({ color: '#cbbfe8', transparent: true, opacity: 0.5 });
     for (const it of items) {
       let obj;
-      try { obj = it.build(a); } catch (e) { console.warn(it.id, e); continue; }
+      try { obj = buildItem(it, a); } catch (e) { console.warn(it.id, e); continue; }
       const parts = [obj];
       if (pet) {
         pet.mounts.body.add(obj);
@@ -602,7 +602,7 @@ export class PetStage {
       const pet = new def.cls(def);
       const a = anchorFor(pet);
       for (const id of set.items) {
-        const obj = itemById(id).build(a);
+        const obj = buildItem(itemById(id), a);
         pet.mounts.body.add(obj);
         for (const [parent, o] of obj.userData.extra || []) parent.add(o);
       }
