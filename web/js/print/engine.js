@@ -23,6 +23,7 @@ export const RULES = {
 };
 // 分開印的大件
 export const SPLIT = ['bakery_awning', 'dew_umbrella', 'axolotl_bubble_helmet', 'rabbit_nightcap', 'jelly_clear_hat', 'snail_leaf_cap'];
+const WHOLE = new Set(['rabbit_nightcap']), HEAD = /^(body|head|head_tip|bell|bell_dome|bell_rim)$/; // 會被其他部位割出缺口時就不分開印
 const SOLID = new Set(['bell_dome']); // 本體上本來就要封成實心的罩子
 const STRUT = [0.86, 0.83, 0.92], BASE = [0.88, 0.85, 0.95];
 const EPS = 0.02; // 小於這個體積（mm³）的碎屑不算零件
@@ -115,7 +116,7 @@ export function buildPrint(M, input, opts = {}, progress = () => {}) {
           }
           kind = 'fat'; stat.fat++;
         }
-        c = p.gem ? soft(c, true) : chamfer(soft(c)); // 寶石的切面和稜線要清楚，不削斜面
+        c = p.own === input.jar?.own ? c : p.gem ? soft(c, true) : chamfer(soft(c)); // 寶石的切面和稜線要清楚，不削斜面
       }
       const cls = w < RULES.fail ? 'fail' : w < RULES.weak - 0.04 ? 'weak' : 'ok';
       let man;
@@ -133,7 +134,7 @@ export function buildPrint(M, input, opts = {}, progress = () => {}) {
   if (!keep.length) throw new Error('所有零件都被刪除了');
 
   // ---------- 4. 分成一體的本體和分開印的件 ----------
-  const owns = [...new Set(keep.map((u) => u.part.own))];
+  const jar = input.jar, owns = [...new Set(keep.map((u) => u.part.own))].sort((a, b) => (a === jar?.own) - (b === jar?.own)); // 玻璃罩最後才罩上去
   const clearOwn = (own) => keep.some((u) => u.part.own === own && u.part.clear);
   const wantSplit = owns.filter((w) => w !== 'body' && !(o._keep || []).includes(w) && (SPLIT.includes(w) || (o.splitClear && clearOwn(w))));
   const pos = (man) => man.decompose().filter((c) => c.volume() > EPS).sort((a, b) => b.volume() - a.volume());
@@ -384,11 +385,14 @@ export function buildPrint(M, input, opts = {}, progress = () => {}) {
     r.warnings.unshift(...[...refuse].map(([k, why]) => ({ id: 'nosplit', text: `「${names[k] || k}」${why}，所以維持和角色一體成型（同材料）。` })));
     return r;
   }
+  // 頭以外的部位（角、觸角、葉子…）穿過這件配件的體積
+  const pierced = (g) => { const own = keep.filter((u) => u.part.own === 'body'), out = own.filter((u) => !HEAD.test(u.part.name)), head = own.filter((u) => HEAD.test(u.part.name)); if (!out.length || !head.length) return 0; return uni(out.map((u) => u.man)).intersect(g.man).subtract(uni(head.map((u) => u.man))).volume(); };
   for (const own of split) {
     progress(`分件：${names[own] || own}`, 0.6);
     const g = groups.get(own);
     if (!obstacle) { obsParts = fatParts(main, RULES.gap); obstacle = uni(obsParts.map((q) => q.man)); obstacleRaw = main.man; }
     const orig = g.man, must = SPLIT.includes(own), plan = [];
+    if (own === jar?.own) { place(own, { list: [{ d: 'up', man: orig }] }, orig, g); continue; }
     const single = (d) => { const c = carve(orig, DIRS[d]); return { list: [{ d, man: c.man, cut: c.cut }], lost: c.lost }; };
     plan.push(single('up'));
     if (plan[0].lost > 0.035) {
@@ -402,6 +406,8 @@ export function buildPrint(M, input, opts = {}, progress = () => {}) {
       for (const d of ['front', 'back']) plan.push(single(d));
     }
     plan.sort((x, y) => x.lost - y.lost); globalThis.DBG && console.log(own, plan.map((x) => x.list.map((y) => y.d).join('+') + ' ' + x.lost.toFixed(3)).join(', '));
+    // 帽身要保持完整：角、觸角、葉子會在帽子上割出長缺口的，就和角色一體成型
+    if (WHOLE.has(own) && pierced(g) > 30 * (o.height / 80) ** 3) { refuse.set(own, '被頭上的耳朵、角、觸角、葉子或寶石穿過，分開印會留下缺口'); return again(); }
     if (!must && plan[0].lost > 0.12) { refuse.set(own, '包得太緊，拆開後裝不回去'); return again(); }
     place(own, plan[0], orig, g);
   }
@@ -419,8 +425,15 @@ export function buildPrint(M, input, opts = {}, progress = () => {}) {
     const inside = hull.intersect(M.CrossSection.square([2 * m, 2 * m], true).translate([G[0], G[1]])).area() > 4 * m * m * 0.95;
     if (inside && b.max[0] - b.min[0] > 6) { stable = true; trim = t; contact = area; }
   }
-  const useBase = o.base === 'always' || (o.base === 'auto' && (input.floating || !stable));
-  if (useBase) {
+  const useBase = o.base === 'always' || (o.base === 'auto' && (input.floating || !stable || pieces.some((p) => p.own === jar?.own)));
+  if (useBase && jar) {
+    // 玻璃罩：罩口站在底座外圈，中間凸起的圓台卡住罩口，不會滑動
+    const at = [(jar.x - cx) * s, -(jar.z - cz) * s], rim = Math.min(...solidPieces.filter((p) => p.own === jar.own).map((p) => bb(p.man).lo[2]), z0), H = 3, r = jar.out * s + 2, step = Math.max(rim, z0) + 1.5;
+    const foot = uni([solid(prism([...at, rim - H], [...at, rim], r - 0.8, r, 64, BASE)), solid(prism([...at, rim - 1], [...at, step], jar.r * s - RULES.gap, jar.r * s - RULES.gap - 0.4, 64, BASE))]);
+    const ps = pos(uni([main.man, foot])); main.man = ps[0];
+    if (ps.length > 1) warnings.push({ id: 'base', level: 'bad', text: '底座沒有接到角色，請換一種底座設定。' });
+    trim = 0; z0 = rim - H; stable = true; baseMan = { r, H, posts: 0 };
+  } else if (useBase) {
     const r = Math.max(12, Math.min(0.5 * Math.hypot(mb.hi[0] - mb.lo[0], mb.hi[1] - mb.lo[1]) * 0.62, 60)), H = 3, cxy = [G[0], G[1]]; let top = 0;
     // 站著的角色直接沉進底座；最低點不在底座上（例如垂下來的配件）時，改用支撐柱
     for (const gapB of input.floating ? [Math.max(3, o.height * 0.05)] : [-0.8, 1.5]) {
@@ -451,6 +464,7 @@ export function buildPrint(M, input, opts = {}, progress = () => {}) {
     const body = units.find((u) => u.part.own === 'body' && bounds(u.mesh.V).lo[2] < z0 + trim) || units[0];
     main.man = pos(main.man.subtract(boxMan([-1e3, -1e3, z0 - 99], [1e3, 1e3, z0 + trim], colorOf(body.id))))[0];
     z0 += trim;
+    for (const p of pieces) if (p.own === jar?.own) { p.how = '由上往下罩住整個貝殼，罩口直接站在桌面上'; p.man = p.man.subtract(boxMan([-1e3, -1e3, z0 - 99], [1e3, 1e3, z0], Array.from(p.man.getMesh().vertProperties.slice(3, 6)))); } // 沒有底座時，罩口和角色站在同一個平面
   }
   // 含配件總高調成指定尺寸（不含底座）
   const all = [main.man, ...pieces.map((p) => p.man)], topZ = Math.max(...all.map((m) => bb(m).hi[2])), figBottom = useBase ? mb.lo[2] : z0, k = o.height / (topZ - figBottom);
@@ -464,7 +478,7 @@ export function buildPrint(M, input, opts = {}, progress = () => {}) {
   // 分件列印時的擺法：六個方向裡，挑貼床面積大、懸空少的
   const ROT = [[0, 0, 0], [180, 0, 0], [90, 0, 0], [-90, 0, 0], [0, 90, 0], [0, -90, 0]];
   function lay(p) {
-    if (p.main) return p.man;
+    if (p.main || p.own === jar?.own) return p.man;
     let best = null;
     for (const r of ROT) {
       const m = p.man.rotate(...r), b = bb(m), { V, F } = arr(m); let over = 0;
@@ -502,7 +516,7 @@ export function buildPrint(M, input, opts = {}, progress = () => {}) {
     const fitsBed = (size[0] <= o.bed[0] && size[1] <= o.bed[1] || size[1] <= o.bed[0] && size[0] <= o.bed[1]) && size[2] <= o.bed[2];
     for (let i = 0; i < L.V.length; i += 3) { L.V[i] -= (b.lo[0] + b.hi[0]) / 2; L.V[i + 1] -= (b.lo[1] + b.hi[1]) / 2; L.V[i + 2] -= b.lo[2]; }
     L.V = separate(L.V, L.F); // 移到原點之後尾數會變，再確認一次沒有剛好重疊的點
-    return { own: p.own, name: p.name, main: !!p.main, pin: !!p.pin, how: p.how, pegs: p.pegs, dir: p.dir, asm: A, print: L, size, volume: one.volume(), check: { closed, holes: !closed, single: parts.length === 1, bed: fitsBed, fit: p.fit } };
+    return { own: p.own, name: p.name, main: !!p.main, pin: !!p.pin, how: p.how, pegs: p.pegs, dir: p.dir, glass: p.own === jar?.own, asm: A, print: L, size, volume: one.volume(), check: { closed, holes: !closed, single: parts.length === 1, bed: fitsBed, fit: p.fit } };
   });
   for (const p of outPieces) {
     if (!p.check.closed) warnings.push({ id: 'closed', level: 'bad', text: `「${p.name}」有破洞或沒有封閉。` });
@@ -574,16 +588,16 @@ export function buildPrint(M, input, opts = {}, progress = () => {}) {
       if (big.length > 1) { man = pos(connect(uni(big)).man.subtract(x.cut))[0]; } else man = big[0] || man;
       if (two) man = pos(man.subtract(x.cut))[0] || man; // 定位耳片也不能擋路
       if (man.volume() < vol * 0.9) warnings.push({ id: 'trimmed', text: `「${names[own] || own}」為了裝得上，讓開了部分形狀（少了約 ${Math.round((1 - man.volume() / vol) * 100)}%），請在預覽確認。` });
-      if (!two) {
-        const spots = pegSpots(man, dir), use = [];
+      if (!two && own !== jar?.own) {
+        const spots = pegSpots(man, dir), use = [], skinCol = Array.from(g.units.reduce((a, u) => (u.vol > a.vol ? u : a)).mesh.K.slice(0, 3)); // 最大那塊（帽身）的顏色
         for (const t of spots) { if (use.length >= 2) break; if (use.length && Math.hypot(t.a - use[0].a, t.b - use[0].b) < 7) continue; if (use.length && t.gap > use[0].gap + 4) continue; use.push(t); }
         for (const t of use) {
-          const col = t.pinCol;
+          const col = WHOLE.has(own) ? skinCol : t.pinCol;
           const hole = boxMan(...pegBox(t, RULES.gap, 0.4, t.base + 40), t.holeCol);
           const tip = boxMan(...pegBox(t, 0, 0, t.bottom + 0.3), col);
           // 卡榫上端收在配件外形以內，不會從帽子外面冒出來
           const root = boxMan(...pegBox({ ...t, base: t.bottom - 0.8, d: 0 }, 0, 0, t.top), col);
-          const test = uni([man, tip, t.collar ? root : root.intersect(tint(man.hull(), col))]);
+          const test = uni([man, tip, t.collar ? root : root.intersect(tint(WHOLE.has(own) ? orig : man.hull(), col))]);
           const cutMain = main.man.subtract(hole), after = pos(cutMain);
           if (after.length !== 1 || (main.man.volume() - after[0].volume()) > RULES.peg * RULES.peg * 14) continue;
           const save = obstacleRaw; obstacleRaw = after[0];
@@ -594,9 +608,9 @@ export function buildPrint(M, input, opts = {}, progress = () => {}) {
       }
       const bump = insertOk(man, dir), nm = names[own] || own;
       if (bump > 0.6) warnings.push({ id: 'insert', level: 'bad', text: `「${nm}」裝上時會卡到（重疊 ${bump.toFixed(1)} mm³），請改尺寸或換配件。` });
-      if (!two && !pegs) warnings.push({ id: 'peg', text: `「${nm}」找不到夠厚的位置放卡榫，需要用膠黏合。` });
+      if (!two && !pegs && own !== jar?.own) warnings.push({ id: 'peg', text: `「${nm}」找不到夠厚的位置放卡榫，需要用膠黏合。` });
       if (two && !i && !lugs) warnings.push({ id: 'peg', text: `「${nm}」的兩半沒有空間放定位榫，需要用膠黏合。` });
-      made.push({ own, name: nm + (two ? (i ? '（後片 B）' : '（前片 A）') : ''), man, pegs: two ? (i ? 0 : lugs) : pegs, fit: bump <= 0.6, how: two ? (plan.cut.n[0] ? '左右兩片，用定位銷合起來' : '前後兩片，用定位銷合起來') : dirName[x.d], dir });
+      made.push({ own, name: nm + (two ? (i ? '（後片 B）' : '（前片 A）') : ''), man, pegs: two ? (i ? 0 : lugs) : pegs, fit: bump <= 0.6, how: two ? (plan.cut.n[0] ? '左右兩片，用定位銷合起來' : '前後兩片，用定位銷合起來') : own === jar?.own ? '由上往下罩住整個貝殼，罩口卡在底座圓台外圍' : dirName[x.d], dir });
     });
     if (two) { const n0 = plan.cut.n; if (n0[0]) { made[0].name = `${names[own] || own}（右片）`; made[1].name = `${names[own] || own}（左片）`; } else { made[0].name = `${names[own] || own}（後片）`; made[1].name = `${names[own] || own}（前片）`; } }
     for (const m of made) { m.cutN = two ? plan.cut.n.map((v) => v * (m === made[0] ? -1 : 1)) : null; m.strutIds = g.made; pieces.push(m); obstacleRaw = uni([obstacleRaw, m.man]); }

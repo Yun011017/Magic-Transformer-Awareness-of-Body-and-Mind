@@ -215,6 +215,8 @@ export class PetStage {
     mount.add(obj);
     // 有些配件的一部分要掛在會動的部位上（角、翅膀、尾巴…），跟著動畫一起動
     for (const [parent, o] of obj.userData.extra || []) { o.traverse((m) => { if (m.isMesh) m.userData.pet = this.def.id; }); parent.add(o); }
+    // 有些配件會讓角色身上的小零件讓位（例如睡帽下的額頭寶石），脫下時移回原位
+    for (const m of obj.userData.moves || []) { m[2] = m[0].position.clone(); m[0].position.copy(m[1]); }
     this.pet.root.updateMatrixWorld(true);
     tickDrape(obj, this.clock.elapsedTime, 0); // 剛穿上：直接擺到靜止姿勢
     const w = { def, obj, zones: this.zonesOf(def) };
@@ -229,6 +231,7 @@ export class PetStage {
     w.obj.parent?.remove(w.obj);
     w.obj.traverse(free);
     for (const [parent, o] of w.obj.userData.extra || []) { parent.remove(o); o.traverse(free); }
+    for (const [o, , back] of w.obj.userData.moves || []) o.position.copy(back);
     this.worn.delete(id);
   }
   // 戴上一件；回傳因位置重疊被換下的單品（後選的優先）
