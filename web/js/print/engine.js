@@ -25,6 +25,7 @@ export const RULES = {
 // 分開印的大件
 export const SPLIT = ['bakery_awning', 'dew_umbrella', 'axolotl_bubble_helmet', 'rabbit_nightcap', 'jelly_clear_hat', 'snail_leaf_cap'];
 const WHOLE = new Set(['rabbit_nightcap']), HEAD = /^(body|head|head_tip|bell|bell_dome|bell_rim)$/; // 會被其他部位割出缺口時就不分開印
+const SHEER = new Set(['dew_umbrella', 'jelly_clear_hat']); // 預覽時把透明的部分（傘面、帽身）畫成半透明
 const SOLID = new Set(['bell_dome']); // 本體上本來就要封成實心的罩子
 const STRUT = [0.86, 0.83, 0.92], BASE = [0.88, 0.85, 0.95];
 const EPS = 0.02; // 小於這個體積（mm³）的碎屑不算零件
@@ -507,6 +508,8 @@ export function buildPrint(M, input, opts = {}, progress = () => {}) {
     };
     const A = conv(one), L = conv(laid);
     const tag = (T) => Uint8Array.from(T, (id) => { const u = unitById.get(id); if (u) { visible.add(u); return u.cls === 'fail' ? 4 : u.cls === 'weak' ? 3 : fat.has(id) ? 1 : 0; } return strutSet.has(id) ? 2 : 0; });
+    const sheer = (T) => Uint8Array.from(T, (id) => { const q = unitById.get(id)?.part; return q && q.clear && SHEER.has(q.own) ? 1 : 0; });
+    A.S = sheer(A.T); L.S = sheer(L.T);
     A.T = tag(A.T); L.T = tag(L.T);
     const closed = watertight(L.V, L.F) === true, b = bounds(L.V), size = b.size;
     const fitsBed = (size[0] <= o.bed[0] && size[1] <= o.bed[1] || size[1] <= o.bed[0] && size[0] <= o.bed[1]) && size[2] <= o.bed[2];
