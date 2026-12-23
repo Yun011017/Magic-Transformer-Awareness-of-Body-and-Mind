@@ -5,6 +5,9 @@ import { PetStage, PETS } from '../pets/stage.js';
 import { ITEMS, SETS, itemById } from '../pets/accessories.js';
 import { tickDrape } from '../pets/drape.js';
 
+// 零件掛在哪個部位上（重建外形、收進貝殼時要一起移動）
+const ON = /^(shell_lid|shell_bottom|motion|fin_[LR]|tail(_\d+)?)$/;
+
 export { PETS, SETS, ITEMS, PetStage };
 
 export function makeSource(host) {
@@ -17,6 +20,8 @@ export function makeSource(host) {
     pet.setState('calm'); pet.setArousal(0); pet.arousal = 0; pet.glow = 0; pet.react = -1; pet.blinkAt = 9;
     pet.w = { calm: 1, happy: 0, comfort: 0 };
     pet.update(0, 0);
+    // 魟魚：身體擺正、雙鰭攤平，重建外形時才有固定的基準
+    if (pet.fins) { pet.lean.rotation.set(0, 0, 0); pet.lean.position.x = 0; for (const f of pet.fins) f.rotation.set(0, 0, 0); }
     pet.root.updateMatrixWorld(true);
     for (const w of stage.worn.values()) { w.obj.userData.sway?.(0, 0); tickDrape(w.obj, 0, 0); }
     pet.root.updateMatrixWorld(true);
@@ -32,8 +37,8 @@ export function makeSource(host) {
     for (const id of stage.worn.keys()) names[id] = itemById(id).name;
     root.traverse((o) => {
       if (!o.isMesh) return;
-      let own = 'body', name = '';
-      for (let q = o; q; q = q.parent) { if (!q.visible) return; if (own === 'body' && ownerOf.has(q)) own = ownerOf.get(q); if (!name && q.name) name = q.name; }
+      let own = 'body', name = '', on = '';
+      for (let q = o; q; q = q.parent) { if (!q.visible) return; if (own === 'body' && ownerOf.has(q)) own = ownerOf.get(q); if (!name && q.name) name = q.name; if (!on && ON.test(q.name)) on = q.name; }
       const m = Array.isArray(o.material) ? o.material[0] : o.material, pos = o.geometry?.attributes?.position;
       if (!pos || m?.visible === false) return;
       const col = m.vertexColors ? o.geometry.attributes.color : null, ix = o.geometry.index, n = ix ? ix.count : pos.count;
@@ -50,7 +55,7 @@ export function makeSource(host) {
           c.convertLinearToSRGB();
           P.set([v.x, v.y, v.z], i * 3); C.set([c.r, c.g, c.b], i * 3);
         }
-        parts.push({ key: `${own}/${name}`, name, own, bead: !!inst, clear, P, C });
+        parts.push({ key: `${own}/${name}`, name, own, on, bead: !!inst, clear, P, C });
       }
     });
     return { petId: stage.def.id, petName: stage.def.name, floating: stage.pet.floating, names, parts };

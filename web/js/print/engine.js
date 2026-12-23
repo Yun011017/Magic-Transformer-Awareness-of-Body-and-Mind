@@ -2,9 +2,11 @@
 // 不碰 DOM，worker 和 Node 測試都能用。
 //   buildPrint(Manifold, input, opts, progress) → { pieces, risks, warnings, … }
 //   input.parts：[{ key, name, own, bead, clear, P, C }]，P 是模型座標（Y 軸朝上），C 是 sRGB 0–1
-// 流程：換算成 mm、Z 軸朝上 → 薄面加厚 → 細件加粗 → 重新量寬度判斷風險 → 大件分開 → 合成一體並補連接
+// 流程：外形調整 → 換算成 mm、Z 軸朝上 → 薄面加厚、細件加粗、尖端修鈍 → 重新量寬度判斷風險
+//      → 大件分開 → 懸空的配件貼到表面、合成一體並補連接
 //      → 底部貼平／底座 → 做卡榫、確認裝得上 → 匯出前檢查
-import { weld, components, openEdges, bounds, volumeArea, flipAll, offsetNormals, moved, wallSamples, median, capHoles, solidify, prism, box, surfacePoints, PointGrid } from './geom.js';
+import { weld, components, openEdges, bounds, volumeArea, flipAll, offsetNormals, moved, wallSamples, median, capHoles, solidify, prism, box, surfacePoints, PointGrid, blunt, sharpCorners, flatness } from './geom.js';
+import { reshape } from './shape.js';
 
 export const RULES = {
   sheet: 1.2, // 沒厚度的面加到 1.2 mm
@@ -13,6 +15,8 @@ export const RULES = {
   bead: 1.6, // 珠子加粗的目標
   grow: 0.8, growRatio: 1.5, // 加粗上限：最多 +0.8 mm、最多變成原本的 2.5 倍；再粗就會糊成一團
   fail: 0.8, weak: 1.2, // <0.8 印不出；0.8–1.2 易失敗
+  tip: 1.1, // 尖端修成的圓頭半徑（80 mm 高時；其他尺寸依比例，最少 0.8）
+  embed: 0.55, // 貼到表面時沉進去的深度，印出來才黏得住
   gap: 0.2, // 卡榫與分件的間隙（每一側）
   peg: 3.2, pegDepth: 5,
 };
@@ -24,8 +28,12 @@ const EPS = 0.02; // 小於這個體積（mm³）的碎屑不算零件
 
 export function buildPrint(M, input, opts = {}, progress = () => {}) {
   const o = { height: 80, base: 'auto', delFail: false, delWeak: false, omit: [], splitClear: false, bed: [256, 256, 256], ...opts };
+  const { Manifold } = M, uni = (list) => (list.length === 1 ? list[0] : Manifold.union(list));
   const warnings = [], infos = [];
   const omit = new Set(o.omit);
+
+  // ---------- 0. 外形調整（貝貝坐進殼裡、魟魚重建） ----------
+  if (!input.shaped) input = reshape(input, RULES.sheet / o.height);
 
   // ---------- 1. 換算 ----------
   let lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
@@ -59,8 +67,22 @@ export function buildPrint(M, input, opts = {}, progress = () => {}) {
   // 建不成封閉實體時的備案：用外包的凸形代替
   const hullOf = (m) => { const pts = []; for (let i = 0; i < m.V.length; i += 3) pts.push([m.V[i], m.V[i + 1], m.V[i + 2]]); const c = m.K.slice(0, 3); return M.Manifold.hull(pts).setProperties(3, (n) => { n[0] = c[0]; n[1] = c[1]; n[2] = c[2]; }).asOriginal(); };
 
+  // 片狀造型的尖角用三個小斜面削成圓角
+  const chamfer = (m) => {
+    const cuts = sharpCorners(m, tipR); if (!cuts.length) return m;
+    try {
+      if (volumeArea(m).vol < 0) flipAll(m);
+      const v0 = volumeArea(m).vol, man = solid(m).subtract(uni(cuts.map((c) => solid(prism(c.p, c.p.map((v, k) => v + c.n[k] * 20), 60, 60, 4, c.color))))), q = man.getMesh();
+      if (man.volume() < v0 * 0.7 || man.decompose().length !== 1) return m;
+      const P = [], C = []; for (const v of q.triVerts) { P.push(...q.vertProperties.slice(v * 6, v * 6 + 3)); C.push(...q.vertProperties.slice(v * 6 + 3, v * 6 + 6)); }
+      const w = weld(P, C, 1e-4); if (openEdges(w).length) return m;
+      stat.tips += cuts.length / 3; return w;
+    } catch { return m; }
+  };
+
   const units = []; // 每一塊實體：{ man, mesh, part, w, cls, kind }
-  const stat = { sheet: 0, fat: 0, cap: 0, hull: 0 };
+  const stat = { sheet: 0, fat: 0, cap: 0, hull: 0, tips: 0, settled: 0 }, tipR = Math.max(0.8, (RULES.tip * o.height) / 80);
+  const soft = (m) => { const q = blunt(m, tipR); stat.tips += q.tips; return q; };
   src.forEach((p, pi) => {
     if (pi % 40 === 0) progress(`處理零件 ${pi + 1}／${src.length}`, 0.05 + 0.35 * (pi / src.length));
     for (let c of components(weld(p.Q, p.C))) {
@@ -78,7 +100,7 @@ export function buildPrint(M, input, opts = {}, progress = () => {}) {
       }
       let w;
       // 分開印的帽子、罩子往外加厚，裡面才不會擠到頭；其他往內
-      if (sheet) { c = solidify(c, RULES.sheet, ctr, SPLIT.includes(p.own)); kind = 'sheet'; stat.sheet++; w = RULES.sheet; } else {
+      if (sheet) { c = solidify(soft(c), RULES.sheet, ctr, SPLIT.includes(p.own)); kind = 'sheet'; stat.sheet++; w = RULES.sheet; } else {
         if (volumeArea(c).vol < 0) { flipAll(c); h = wallSamples(c); }
         w = median(h);
         // 分開印的大件：直立的支柱（傘柄、遮棚柱）要撐住整件，加粗到 3 mm
@@ -92,6 +114,7 @@ export function buildPrint(M, input, opts = {}, progress = () => {}) {
           }
           kind = 'fat'; stat.fat++;
         }
+        c = chamfer(soft(c));
       }
       const cls = w < RULES.fail ? 'fail' : w < RULES.weak - 0.04 ? 'weak' : 'ok';
       let man;
@@ -112,11 +135,81 @@ export function buildPrint(M, input, opts = {}, progress = () => {}) {
   const owns = [...new Set(keep.map((u) => u.part.own))];
   const clearOwn = (own) => keep.some((u) => u.part.own === own && u.part.clear);
   const wantSplit = owns.filter((w) => w !== 'body' && !(o._keep || []).includes(w) && (SPLIT.includes(w) || (o.splitClear && clearOwn(w))));
-  const { Manifold } = M;
-  const uni = (list) => (list.length === 1 ? list[0] : Manifold.union(list));
   const pos = (man) => man.decompose().filter((c) => c.volume() > EPS).sort((a, b) => b.volume() - a.volume());
   const arr = (man) => { const g = man.getMesh(), n = g.numProp, V = new Float64Array((g.vertProperties.length / n) * 3); for (let i = 0, j = 0; i < g.vertProperties.length; i += n) { V[j++] = g.vertProperties[i]; V[j++] = g.vertProperties[i + 1]; V[j++] = g.vertProperties[i + 2]; } return { V, F: g.triVerts, g, n }; };
   const strutIds = new Set();
+
+  // 懸空的配件不用長柱子撐著：整塊移到最近的表面貼住。小的往大的靠，零散的小件先自己併成一塊再一起移
+  function settle(us) {
+    const info = { n: 0, max: 0, list: [], man: uni(us.map((u) => u.man)) }; if (us.length < 2) return info;
+    const of = new Map(us.map((u) => [u.id, u])), isl = pos(info.man).map((man) => { const a = arr(man); return { list: [...new Set(a.g.runOriginalID.filter((_, k) => a.g.runIndex[k + 1] > a.g.runIndex[k]))].map((id) => of.get(id)).filter(Boolean), pts: surfacePoints(a.V, a.F, 12000, 3), vol: man.volume() }; });
+    if (isl.length < 2) return info;
+    let C = isl.map((c) => ({ ...c, own: c.list.every((u) => u.part.own === c.list[0].part.own) ? c.list[0].part.own : '' }));
+    let skin = null;
+    for (let round = 0; round < 40 && C.length > 1; round++) {
+      const grid = new PointGrid(1.5); C.forEach((c, i) => grid.add(c.pts, i));
+      const closest = (c, ok, limit = Infinity) => { const step = Math.max(1, Math.floor(c.pts.length / 3 / 900)) * 3; let b = null; for (let j = 0; j < c.pts.length; j += step) { const r = grid.nearest(c.pts[j], c.pts[j + 1], c.pts[j + 2], ok, b ? b.d : limit); if (r && (!b || r.d < b.d)) b = { ...r, a: c.pts.slice(j, j + 3) }; } return b; };
+      const want = [];
+      C.forEach((c, i) => {
+        let b = closest(c, (l) => l !== i);
+        // 離表面還有一段距離時，同一件配飾的零件先併起來，才不會各走各的
+        if (b && b.d > 1 && c.own !== 'body') { const m = closest(c, (l) => l !== i && C[l].own === c.own, Math.max(2.5, b.d * 1.3)); if (m) b = m; }
+        if (b && (c.vol < C[b.label].vol || (c.vol === C[b.label].vol && i > b.label))) want.push({ i, ...b });
+      });
+      want.sort((x, y) => x.d - y.d);
+      const used = new Set(), still = new Set(), into = new Map();
+      for (let w of want) {
+        if (used.has(w.i) || still.has(w.i) || used.has(w.label)) continue;
+        used.add(w.i); still.add(w.label); into.set(w.i, w.label);
+        const c = C[w.i];
+        if (w.d > 1 && C[w.label].own !== c.own && lean(c, w, grid)) w = { ...closest(c, (l) => l === w.label), i: w.i };
+        const mid = [0, 1, 2].map((k) => { let t = 0; for (let j = k; j < c.pts.length; j += 3) t += c.pts[j]; return t / (c.pts.length / 3); });
+        let d = w.p.map((v, k) => v - w.a[k]), l = w.d; if (l < 0.15) { d = w.a.map((v, k) => v - mid[k]); l = Math.hypot(...d) || 1; }
+        const go = w.d + RULES.embed, t = d.map((v) => (v / l) * go);
+        for (let j = 0; j < c.pts.length; j++) c.pts[j] += t[j % 3];
+        for (const u of c.list) u.shift = (u.shift || [0, 0, 0]).map((v, k) => v + t[k]);
+        if (w.d > 0.3 && C[w.label].own !== c.own) { skin ||= uni(us.filter((u) => u.part.own === 'body').map((u) => u.man)); drape(c, d.map((v) => -v / l), skin); }
+        info.n++; info.max = Math.max(info.max, w.d); globalThis.DBG && info.list.push(`${c.list[0].part.key}×${c.list.length}→${C[w.label].list[0].part.key} ${w.d.toFixed(1)}`);
+      }
+      if (!used.size) break;
+      for (const [i, j] of into) { const a = C[i], b = C[j]; b.list.push(...a.list); for (const v of a.pts) b.pts.push(v); b.vol += a.vol; if (a.own !== b.own) b.own = ''; }
+      C = C.filter((_, i) => !used.has(i));
+    }
+    for (const u of us) bake(u);
+    if (info.n) info.man = uni(us.map((u) => u.man));
+    return info;
+  }
+
+  function bake(u) { const t = u.shift; if (!t) return; u.man = u.man.translate(...t); u.mesh = { ...u.mesh, V: u.mesh.V.map((v, i) => v + t[i % 3]) }; u.shift = null; }
+  // 扁平的配件（星圖冊、徽章）側著懸空時，先轉成平貼表面的角度再移過去
+  function lean(c, w, grid) {
+    if (!c.own || c.own === 'body' || Math.max(...bounds(c.pts).size) < 5) return false;
+    const f = flatness(c.pts); if (f.thin > 0.1 || f.mid < 0.15) return false;
+    const q = grid.nearest(...f.center, (l) => l === w.label), out = f.center.map((v, k) => (v - q.p[k]) / (q.d || 1)); let a = f.axis, cos = a[0] * out[0] + a[1] * out[1] + a[2] * out[2];
+    if (cos < 0) { a = a.map((v) => -v); cos = -cos; }
+    if (cos > 0.9) return false;
+    const x = [a[1] * out[2] - a[2] * out[1], a[2] * out[0] - a[0] * out[2], a[0] * out[1] - a[1] * out[0]], k = 1 / (1 + cos), m = f.center;
+    const turn = [0, 1, 2].map((i) => [0, 1, 2].map((j) => (i === j ? cos : 0) + x[i] * x[j] * k + (i === j ? 0 : (j === (i + 1) % 3 ? -1 : 1) * x[3 - i - j])));
+    const go = (P) => { for (let i = 0; i < P.length; i += 3) { const v = [P[i] - m[0], P[i + 1] - m[1], P[i + 2] - m[2]]; for (let r = 0; r < 3; r++) P[i + r] = m[r] + turn[r][0] * v[0] + turn[r][1] * v[1] + turn[r][2] * v[2]; } return P; };
+    const at = go([0, 0, 0]); go(c.pts);
+    for (const u of c.list) { bake(u); u.man = u.man.transform([turn[0][0], turn[1][0], turn[2][0], 0, turn[0][1], turn[1][1], turn[2][1], 0, turn[0][2], turn[1][2], turn[2][2], 0, ...at, 1]); u.mesh = { ...u.mesh, V: go(Array.from(u.mesh.V)) }; }
+    globalThis.DBG && console.log('lean', c.list[0].part.key, (Math.acos(cos) * 57.3).toFixed(0));
+    return true;
+  }
+
+  // 貼住之後，扁平又軟的配件（蝴蝶結、緞帶）順著表面彎，兩端才不會翹在半空中
+  function drape(c, out, skin) {
+    const f = flatness(c.pts), size = Math.max(...bounds(c.pts).size); if (!c.own || c.own === 'body' || f.thin > 0.1 || f.mid < 0.04 || size < 5 || size > o.height * 0.45) return;
+    if (Math.abs(f.axis[0] * out[0] + f.axis[1] * out[1] + f.axis[2] * out[2]) < 0.8) return;
+    const dot = (P, i) => P[i] * out[0] + P[i + 1] * out[1] + P[i + 2] * out[2], down = (P, i) => { const p = [P[i], P[i + 1], P[i + 2]], h = skin.rayCast(p.map((v, k) => v + out[k] * 40), p.map((v, k) => v - out[k] * 40)); return h.length ? dot(h[0].position, 0) : null; };
+    const all = []; for (let i = 0; i < c.pts.length; i += 3 * Math.max(1, Math.floor(c.pts.length / 1500))) all.push(dot(c.pts, i)); all.sort((a, b) => a - b);
+    const back = all[Math.floor(all.length * 0.03)], hs = []; for (let i = 0; i < c.pts.length; i += 3 * Math.max(1, Math.floor(c.pts.length / 600))) { const h = down(c.pts, i); if (h !== null) hs.push(h); }
+    if (hs.length < 20) return; const lo = Math.min(...hs), hi = Math.max(...hs); if (hi - lo < 0.6 || hi - lo > size * 0.36) return;
+    const bend = (P) => { for (let i = 0; i < P.length; i += 3) { const h = down(P, i), t = (h === null ? lo : h) - RULES.embed - back; for (let k = 0; k < 3; k++) P[i + k] += out[k] * t; } return P; }, next = [];
+    for (const u of c.list) { bake(u); const mesh = { ...u.mesh, V: bend(Array.from(u.mesh.V)) }; try { const man = solid(mesh); if (man.volume() < u.man.volume() * 0.6) return; next.push([u, mesh, man]); } catch { return; } }
+    for (const [u, mesh, man] of next) { u.mesh = mesh; u.man = man; u.id = man.originalID(); }
+    bend(c.pts); globalThis.DBG && console.log('drape', c.own, (hi - lo).toFixed(1), 'size', size.toFixed(1));
+  }
 
   // 把分離的塊用短柱接成一塊
   function connect(U) {
@@ -137,7 +230,7 @@ export function buildPrint(M, input, opts = {}, progress = () => {}) {
         const joints = [b];
         if (size > 12) { // 大塊接兩點才不會轉動
           let c = null;
-          for (let j = 0; j < q.length; j += step) { if (Math.hypot(q[j] - b.a[0], q[j + 1] - b.a[1], q[j + 2] - b.a[2]) < size * 0.45) continue; const r = grid.nearest(q[j], q[j + 1], q[j + 2], (l) => l !== i, c ? c.d : b.d + 2.5); if (r && (!c || r.d < c.d)) c = { ...r, a: q.slice(j, j + 3) }; }
+          for (let j = 0; j < q.length; j += step) { if (Math.hypot(q[j] - b.a[0], q[j + 1] - b.a[1], q[j + 2] - b.a[2]) < size * 0.45) continue; const r = grid.nearest(q[j], q[j + 1], q[j + 2], (l) => l !== i, c ? c.d : Math.max(1, b.d)); if (r && (!c || r.d < c.d)) c = { ...r, a: q.slice(j, j + 3) }; }
           if (c) joints.push(c);
         }
         for (const t of joints) {
@@ -147,7 +240,7 @@ export function buildPrint(M, input, opts = {}, progress = () => {}) {
         }
       }
       if (!add.length) break;
-      U = uni([U, ...add]);
+      U = uni([...C, ...add]); // 用化簡過的繼續接，後面幾輪才不會越來越慢
     }
     const C = pos(U);
     return { man: U, first, made, maxGap, failed: C.length > 1 };
@@ -158,7 +251,8 @@ export function buildPrint(M, input, opts = {}, progress = () => {}) {
   const split = wantSplit;
   // 接好之後再補強：每個零件往內縮 0.1 mm 還連得住才算接牢，只輕輕碰到的地方加一小段連接，印出來才不會一碰就斷
   const joinGroup = (us) => {
-    const g = { ...connect(uni(us.map((u) => u.man))), units: us }, thin = (m) => { try { const q = solid(moved(m, offsetNormals(m), -0.1)); return q.volume() > EPS ? q : null; } catch { return null; } };
+    const near = settle(us); stat.settled += near.n; globalThis.DBG && console.log('settle', near.n, near.max.toFixed(1), near.list.join(' | '));
+    const g = { near, ...connect(near.man), units: us }, thin = (m) => { try { const q = solid(moved(m, offsetNormals(m), -0.1)); return q.volume() > EPS ? q : null; } catch { return null; } };
     const core = connect(uni([...us.map((u) => (u.w < 0.4 ? u.man : thin(u.mesh) || u.man)), ...g.made.map((t) => thin(t.mesh) || solid(t.mesh))]));
     if (!core.made.length) return g;
     return { ...g, man: pos(uni([g.man, ...core.made.map((t) => t.man)]))[0], made: [...g.made, ...core.made], weld: core.made.length };
@@ -169,8 +263,8 @@ export function buildPrint(M, input, opts = {}, progress = () => {}) {
   let dangling = 0;
   if (dropped.length) {
     const before = pos(uni([...mainUnits(), ...dropped.filter((u) => !split.includes(u.part.own))].map((u) => u.man))).length;
-    dangling = Math.max(0, main.first - before);
-    if (dangling) warnings.push({ id: 'dangling', text: `刪除零件後有 ${dangling} 處變成懸空，已自動補上連接柱（最長 ${main.maxGap.toFixed(1)} mm）。請在預覽確認位置。` });
+    dangling = Math.max(0, main.near.n + 1 - before);
+    if (dangling) warnings.push({ id: 'dangling', text: `刪除零件後有 ${dangling} 處變成懸空，已自動移到最近的表面貼住（最遠移動 ${main.near.max.toFixed(1)} mm）。請在預覽確認位置。` });
   }
 
   // ---------- 5. 分開印的件：間隙、能不能裝上、卡榫 ----------
@@ -205,8 +299,10 @@ export function buildPrint(M, input, opts = {}, progress = () => {}) {
       const len = sg > 0 ? q.b.hi[ax] - p.lo[ax] : p.hi[ax] - q.b.lo[ax];
       if (len <= 0) continue;
       if (q.convex) { list.push(M.Manifold.hull([q.man, q.man.translate(...add3(dir, -len))])); continue; }
-const near = q.man.intersect(boxMan(l, h)); if (near.isEmpty()) continue;
-      list.push(near, ...sweepTris(near.simplify(0.03), dir, len));
+      const near = q.man.intersect(boxMan(l, h)); if (near.isEmpty()) continue;
+      // 面很多的布料先化簡再掃，誤差仍在 0.2 mm 間隙以內；最後會用原始形狀實際走一遍
+      let rough = near.simplify(0.03); if (rough.numTri() > 300) rough = near.simplify(0.1);
+      list.push(near, ...sweepTris(rough, dir, len));
     }
     if (!list.length || travel <= 0) { const cut = tint(obstacle, own); return { man: piece.subtract(cut), lost: 0, cut }; }
     const cut = tint(uni([obstacle, uni(list).intersect(boxMan(p.lo.map((v) => v - 9), p.hi.map((v) => v + 9)))]), own), man = piece.subtract(cut);
@@ -277,7 +373,7 @@ const near = q.man.intersect(boxMan(l, h)); if (near.isEmpty()) continue;
   for (const [own, g] of groups) {
     if (SPLIT.includes(own)) continue;
     const v = g.man.volume();
-    if (g.made.length && g.maxGap > 2.5) refuse.set(own, '由分散的小零件組成，拆開後要靠長連接條才拿得起來');
+    if (Math.max(g.near.max, g.maxGap) > 2.5) refuse.set(own, '由分散的小零件組成，拆開後要靠長連接條才拿得起來');
     else if (v < 100) refuse.set(own, '太小，拆開後不好黏');
   }
   globalThis.DBG && console.log([...groups].map(([k, g]) => `${k} gap=${g.maxGap.toFixed(1)} made=${g.made.length} vol=${g.man.volume().toFixed(0)}`).join(' | '));
@@ -294,7 +390,7 @@ const near = q.man.intersect(boxMan(l, h)); if (near.isEmpty()) continue;
     const orig = g.man, must = SPLIT.includes(own), plan = [];
     const single = (d) => { const c = carve(orig, DIRS[d]); return { list: [{ d, man: c.man, cut: c.cut }], lost: c.lost }; };
     plan.push(single('up'));
-    if (plan[0].lost > 0.015) {
+    if (plan[0].lost > 0.035) {
       // 開口太小、套不進去：剖成兩片，從兩側合起來
       const b = bb(orig), mid = [(b.lo[0] + b.hi[0]) / 2, (b.lo[1] + b.hi[1]) / 2];
       const half = (n, off, d1, d2) => {
@@ -404,6 +500,7 @@ const near = q.man.intersect(boxMan(l, h)); if (near.isEmpty()) continue;
     const closed = watertight(L.V, L.F) === true, b = bounds(L.V), size = b.size;
     const fitsBed = (size[0] <= o.bed[0] && size[1] <= o.bed[1] || size[1] <= o.bed[0] && size[0] <= o.bed[1]) && size[2] <= o.bed[2];
     for (let i = 0; i < L.V.length; i += 3) { L.V[i] -= (b.lo[0] + b.hi[0]) / 2; L.V[i + 1] -= (b.lo[1] + b.hi[1]) / 2; L.V[i + 2] -= b.lo[2]; }
+    L.V = separate(L.V, L.F); // 移到原點之後尾數會變，再確認一次沒有剛好重疊的點
     return { own: p.own, name: p.name, main: !!p.main, pin: !!p.pin, how: p.how, pegs: p.pegs, dir: p.dir, asm: A, print: L, size, volume: one.volume(), check: { closed, holes: !closed, single: parts.length === 1, bed: fitsBed, fit: p.fit } };
   });
   for (const p of outPieces) {
@@ -514,14 +611,16 @@ function outer({ V, F, C, T }) {
   const n = new Map(); for (let t = 0; t < F.length; t += 3) { const r = root(F[t]), a = F[t] * 3, b = F[t + 1] * 3, c = F[t + 2] * 3; n.set(r, (n.get(r) || 0) + V[a] * (V[b + 1] * V[c + 2] - V[b + 2] * V[c + 1]) + V[a + 1] * (V[b + 2] * V[c] - V[b] * V[c + 2]) + V[a + 2] * (V[b] * V[c + 1] - V[b + 1] * V[c])); }
   const keep = [...n].sort((x, y) => y[1] - x[1])[0]?.[0], re = new Int32Array(V.length / 3).fill(-1), W = [], G = [], K = [], U = [];
   for (let t = 0; t < F.length; t += 3) { if (root(F[t]) !== keep) continue; for (let k = 0; k < 3; k++) { const v = F[t + k]; if (re[v] < 0) { re[v] = W.length / 3; W.push(V[v * 3], V[v * 3 + 1], V[v * 3 + 2]); } G.push(re[v]); K.push(C[t + k]); } U.push(T[t / 3]); }
-  return { V: separate(W, G), F: new Uint32Array(G), C: new Uint8Array(K), T: U };
+  return { V: separate(W, G, 1e-3), F: new Uint32Array(G), C: new Uint8Array(K), T: U };
 }
 
 // 兩塊表面剛好碰在同一點或同一條邊時，切片軟體會當成「非流形」。把這些點往各自的內側挪 0.004 mm 分開
-function separate(V, F) {
+// grid：差多近算同一點；0 表示存成 float32 之後完全相同
+function separate(V, F, grid = 0) {
+  const near = grid ? (v) => Math.round(v / grid) : Math.fround;
   for (let round = 0; round < 8; round++) {
     const at = new Map(), same = new Set();
-    for (let i = 0; i < V.length / 3; i++) { const k = `${Math.fround(V[i * 3])},${Math.fround(V[i * 3 + 1])},${Math.fround(V[i * 3 + 2])}`; if (at.has(k)) { same.add(i); same.add(at.get(k)); } else at.set(k, i); }
+    for (let i = 0; i < V.length / 3; i++) { const k = `${near(V[i * 3])},${near(V[i * 3 + 1])},${near(V[i * 3 + 2])}`; if (at.has(k)) { same.add(i); same.add(at.get(k)); } else at.set(k, i); }
     if (!same.size) break;
     const sum = new Map([...same].map((i) => [i, [0, 0, 0]]));
     for (let t = 0; t < F.length; t += 3) for (let k = 0; k < 3; k++) { const q = sum.get(F[t + k]); if (!q) continue; const a = F[t + k] * 3; for (const o of [F[t + (k + 1) % 3] * 3, F[t + (k + 2) % 3] * 3]) { const d = [0, 1, 2].map((j) => V[o + j] - V[a + j]), l = Math.hypot(...d) || 1; for (let j = 0; j < 3; j++) q[j] += d[j] / l; } }

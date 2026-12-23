@@ -274,3 +274,89 @@ export class PointGrid {
     return bi < 0 ? null : { d: Math.sqrt(best), p: this.P.slice(bi * 3, bi * 3 + 3), label: this.L[bi] };
   }
 }
+
+// 把過尖的頂點修成小圓頭（耳朵、角、寶石、葉尖）。R 是圓頭半徑；封閉的實體和沒有厚度的面都能用
+export function blunt(m, R) {
+  const { V, F, K } = m, n = V.length / 3, nb = Array.from({ length: n }, () => new Set());
+  for (let i = 0; i < F.length; i += 3) for (let k = 0; k < 3; k++) { nb[F[i + k]].add(F[i + ((k + 1) % 3)]); nb[F[i + k]].add(F[i + ((k + 2) % 3)]); }
+  const tips = new Map();
+  for (let v = 0; v < n; v++) {
+    const E = [...nb[v]].map((w) => { const d = [0, 1, 2].map((k) => V[w * 3 + k] - V[v * 3 + k]), l = Math.hypot(...d) || 1e-9; return { w, l, d: d.map((x) => x / l) }; });
+    if (E.length < 2) continue;
+    const a = [0, 0, 0]; for (const e of E) for (let k = 0; k < 3; k++) a[k] += e.d[k];
+    const al = Math.hypot(...a); if (al < 1e-6) continue; for (let k = 0; k < 3; k++) a[k] /= al;
+    const cos = E.map((e) => e.d[0] * a[0] + e.d[1] * a[1] + e.d[2] * a[2]);
+    if (Math.min(...cos) < 0.42) continue; // 有任何一條邊張開超過 65° 就不算尖
+    const th = Math.max(0.12, cos.reduce((s, c) => s + Math.acos(Math.min(1, c)), 0) / E.length);
+    if (th > 0.87) continue; // 半角 50° 以上已經夠鈍
+    const room = Math.min(...E.map((e, i) => e.l * cos[i])) * 0.46;
+    // 越大的角圓頭越大，遠遠看才看得出是圓的
+    let r = Math.min(R * 2, Math.max(R, Math.min(...E.map((e) => e.l)) * 0.085)), depth = (r * Math.cos(th) ** 2) / Math.sin(th); if (depth > room) { r *= room / depth; depth = room; }
+    if (r < 0.12) continue;
+    const top = r / Math.sin(th) - r, mid = top + (depth - top) * 0.32, tan = Math.tan(th), mr = Math.sqrt(Math.max(0, r * r - (r / Math.sin(th) - mid) ** 2)) / (mid * tan || 1);
+    // 切面上的點、圓頭中段的點、圓頭頂點
+    const at = (t) => [0, 1, 2].map((k) => V[v * 3 + k] + a[k] * t), c = at(depth), h = at(mid), P = new Map();
+    E.forEach((e, i) => { const t = depth / cos[i], q = [0, 1, 2].map((k) => V[v * 3 + k] + e.d[k] * t), f = (mid / depth) * mr; P.set(e.w, { q, h: q.map((x, k) => h[k] + (x - c[k]) * f) }); });
+    tips.set(v, { P, top: at(top), r });
+  }
+  if (!tips.size) return { ...m, tips: 0 };
+  const o = { V: Array.from(V), F: [], K: [] }, add = (p) => { o.V.push(...p); return o.V.length / 3 - 1; };
+  for (const t of tips.values()) { t.top = add(t.top); for (const p of t.P.values()) { p.q = add(p.q); p.h = add(p.h); } }
+  const tri = (a, b, c, ka, kb, kc) => { o.F.push(a, b, c); o.K.push(...ka, ...kb, ...kc); };
+  for (let i = 0; i < F.length; i += 3) {
+    const poly = [], col = [];
+    for (let k = 0; k < 3; k++) {
+      const v = F[i + k], nx = F[i + ((k + 1) % 3)], pv = F[i + ((k + 2) % 3)], c = Array.from(K.slice((i + k) * 3, (i + k) * 3 + 3)), t = tips.get(v);
+      if (!t) { poly.push(v); col.push(c); continue; }
+      const A = t.P.get(pv), B = t.P.get(nx); poly.push(A.q, B.q); col.push(c, c);
+      // 圓頭：切面 → 中段 → 頂點
+      tri(B.q, A.q, A.h, c, c, c); tri(B.q, A.h, B.h, c, c, c); tri(B.h, A.h, t.top, c, c, c);
+    }
+    for (let k = 1; k + 1 < poly.length; k++) tri(poly[0], poly[k], poly[k + 1], col[0], col[k], col[k + 1]);
+  }
+  // 去掉沒用到的舊尖點
+  const re = new Int32Array(o.V.length / 3).fill(-1), W = []; o.F = o.F.map((v) => { if (re[v] < 0) { re[v] = W.length / 3; W.push(o.V[v * 3], o.V[v * 3 + 1], o.V[v * 3 + 2]); } return re[v]; });
+  return { V: W, F: o.F, K: o.K, tips: tips.size };
+}
+
+// 找出片狀造型的尖角（翅膀、背鰭、星星），回傳要削掉的平面：{ p, n, color }，三個面合起來接近半徑 R 的圓角
+export function sharpCorners(m, R, len = 3.5) {
+  const { V, F, K } = m, n = V.length / 3, up = Array.from({ length: n }, (_, i) => i), at = (v) => [V[v * 3], V[v * 3 + 1], V[v * 3 + 2]], out = [];
+  const root = (i) => { while (up[i] !== i) i = up[i] = up[up[i]]; return i; }, dist = (a, b) => Math.hypot(V[a * 3] - V[b * 3], V[a * 3 + 1] - V[b * 3 + 1], V[a * 3 + 2] - V[b * 3 + 2]);
+  const size = Math.max(...bounds(V).size); if (size < 5 || F.length > 1500) return out;
+  const E = new Map(), near = Math.min(len, size * 0.3);
+  for (let i = 0; i < F.length; i += 3) for (let k = 0; k < 3; k++) { const a = F[i + k], b = F[i + ((k + 1) % 3)]; E.set(ekey(a, b), [a, b]); }
+  for (const [a, b] of E.values()) if (dist(a, b) < near) up[root(a)] = root(b);
+  const G = new Map(); for (let v = 0; v < n; v++) { const r = root(v); if (!G.has(r)) G.set(r, { v: [], e: [] }); G.get(r).v.push(v); }
+  for (const [a, b] of E.values()) if (root(a) !== root(b)) for (const [p, q] of [[a, b], [b, a]]) { const l = dist(p, q); G.get(root(p)).e.push({ l, d: at(q).map((x, k) => (x - V[p * 3 + k]) / l) }); }
+  for (const g of G.values()) {
+    if (g.v.length < 2 || g.e.length < 3 || Math.max(...g.v.map((v) => dist(v, g.v[0]))) > len * 2) continue;
+    const a = [0, 1, 2].map((k) => g.e.reduce((s, e) => s + e.d[k], 0)), al = Math.hypot(...a); if (al < 1e-6) continue;
+    // 軸線取兩條最外側的邊的角平分線
+    let pair = null; for (const p of g.e) for (const q of g.e) { const c = p.d[0] * q.d[0] + p.d[1] * q.d[1] + p.d[2] * q.d[2]; if (!pair || c < pair.c) pair = { c, p: p.d, q: q.d }; }
+    const th = Math.acos(Math.max(-1, Math.min(1, pair.c))) / 2; if (th > 0.7 || th < 0.08) continue; // 夾角 80° 以上不用修
+    const x = [0, 1, 2].map((k) => -(pair.p[k] + pair.q[k])), xl = Math.hypot(...x), nn = x.map((v) => v / xl), u = [0, 1, 2].map((k) => pair.p[k] - pair.q[k]), ul = Math.hypot(...u) || 1, uu = u.map((v) => v / ul);
+    if (nn[0] * a[0] + nn[1] * a[1] + nn[2] * a[2] > -0.8 * al) continue;
+    const dot = (v) => V[v * 3] * nn[0] + V[v * 3 + 1] * nn[1] + V[v * 3 + 2] * nn[2], tip = g.v.reduce((b, v) => (dot(v) > dot(b) ? v : b)), room = Math.min(...g.e.map((e) => e.l)) * 0.4;
+    const wide = g.v.map((v) => V[v * 3] * uu[0] + V[v * 3 + 1] * uu[1] + V[v * 3 + 2] * uu[2]); if (Math.max(...wide) - Math.min(...wide) > R * 2) continue; // 末端本來就夠寬
+    let r = R; const depth = (r * Math.cos(th) ** 2) / Math.sin(th); if (depth > room) r *= room / depth;
+    if (r < 0.3) continue;
+    const top = at(tip), c = top.map((v, k) => v - nn[k] * (r / Math.sin(th))), plane = dot(tip) - (r / Math.sin(th) - r), own = new Set(g.v);
+    let clean = true; for (let v = 0; v < n && clean; v++) if (!own.has(v) && dot(v) > plane - r * 0.6) clean = false;
+    if (!clean) continue;
+    const j = F.indexOf(tip) * 3, color = Array.from(K.slice(j, j + 3));
+    for (const f of [0, -1, 1]) { const w = f * (Math.PI / 2 - th) * 0.5, q = nn.map((v, k) => v * Math.cos(w) + uu[k] * Math.sin(w)); out.push({ p: c.map((v, k) => v + q[k] * r), n: q, color }); }
+  }
+  return out;
+}
+
+// 一群點有多扁：最薄的方向 axis、三個方向的變異佔比（thin 最小、mid 居中）
+export function flatness(P) {
+  const n = P.length / 3, c = [0, 0, 0], M = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
+  for (let i = 0; i < P.length; i++) c[i % 3] += P[i] / n;
+  for (let i = 0; i < P.length; i += 3) for (let a = 0; a < 3; a++) for (let b = 0; b < 3; b++) M[a][b] += ((P[i + a] - c[a]) * (P[i + b] - c[b])) / n;
+  const tr = M[0][0] + M[1][1] + M[2][2] || 1, mul = (m, v) => m.map((r) => r[0] * v[0] + r[1] * v[1] + r[2] * v[2]);
+  const top = (m, v) => { for (let i = 0; i < 200; i++) { v = mul(m, v); const l = Math.hypot(...v) || 1; v = v.map((x) => x / l); } return v; }, val = (v) => mul(M, v).reduce((s, x, k) => s + x * v[k], 0);
+  const axis = top(M.map((r, i) => r.map((x, j) => (i === j ? tr : 0) - x)), [0.36, 0.48, 0.8]), thin = val(axis) / tr, long = val(top(M, [0.8, 0.36, 0.48])) / tr;
+  return { axis, center: c, thin, mid: 1 - thin - long };
+}
