@@ -69,7 +69,7 @@
     <aside class="panel" id="panel">
       <header class="ph">
         <h1>3D 列印輸出平台</h1>
-        <p class="about">專門支援 3D 列印模型檔案（3MF、STL）</p>
+        <p class="about">專門支援 3D 列印模型檔案（3MF、STL、STEP）</p>
         <p id="who"></p>
       </header>
 
@@ -112,6 +112,7 @@
       <div class="out">
         <button class="go" id="out3mf" disabled><b>全彩 3MF</b><small>沿用網頁配色，所有零件在同一個檔案</small></button>
         <button class="go alt" id="outStl" disabled><b>單色 STL</b><small id="stlNote">一件一個檔案</small></button>
+        <button class="go alt wide" id="outStep" disabled><b>CAD 編輯 .stp</b><small>要在 Fusion、SolidWorks 等軟體改模型時用。直接列印請選 3MF 或 STL</small></button>
       </div>
       <p class="note" id="outNote">單位 mm，Z 軸朝上。標示線不會寫入檔案。</p>
       </div>

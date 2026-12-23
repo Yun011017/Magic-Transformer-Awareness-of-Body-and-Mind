@@ -84,6 +84,7 @@ i.sw { width: 14px; height: 14px; margin: 0 3px; border-radius: 4px; } i.sw.thic
 .go b, .go small { display: block; }
 .go small { font-size: .74rem; line-height: 1.4; opacity: .92; }
 .go.alt { background: #fff; color: var(--ink); }
+.go.wide { grid-column: 1 / -1; }
 .go:disabled { opacity: .45; cursor: default; }
 .print button:focus-visible, .print input:focus-visible, .print select:focus-visible { outline: 2px solid #5b47c2; outline-offset: 2px; }
 
