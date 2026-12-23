@@ -14,7 +14,7 @@
 
 - **魔法變身器主頁**：https://yun011017.github.io/Magic-Transformer-Awareness-of-Body-and-Mind/
 - **角色、配件與背景展示（pets.html）**：https://yun011017.github.io/Magic-Transformer-Awareness-of-Body-and-Mind/pets.html
-- **3D 列印輸出平台（print.html）**：https://yun011017.github.io/Magic-Transformer-Awareness-of-Body-and-Mind/print.html
+- **3D 列印輸出平台（print.html）**，專門支援 3D 列印模型檔案（3MF、STL）：https://yun011017.github.io/Magic-Transformer-Awareness-of-Body-and-Mind/print.html
 
 網站由 GitHub Actions 自動發布（`.github/workflows/pages.yml`），`web/` 合併到 main 後約一兩分鐘就會更新。
 
@@ -108,7 +108,7 @@ python3 -m http.server 8000
 
 ### 3D 列印輸出平台（`web/print.html`）
 
-選好角色和配件後，自動整理成可以列印的實心模型：以一體成型為主，大件又突出的配件分開印並加上接榫；單位是 mm，可調整成品高度與底座，匯出 3MF（含顏色）或 STL。所有計算都在瀏覽器裡完成，不會上傳任何資料。
+專門支援 3D 列印模型檔案的平台，和角色展示頁分開。選好角色和配件後，自動整理成可以列印的實心模型：以一體成型為主，大件又突出的配件分開印並加上接榫；單位是 mm，可調整成品高度與底座，匯出 3MF（含顏色）或 STL。所有計算都在瀏覽器裡完成，不會上傳任何資料。
 
 | 檔案 | 內容 |
 | --- | --- |

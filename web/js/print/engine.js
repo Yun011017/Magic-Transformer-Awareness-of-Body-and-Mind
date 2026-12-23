@@ -16,6 +16,7 @@ export const RULES = {
   grow: 0.8, growRatio: 1.5, // 加粗上限：最多 +0.8 mm、最多變成原本的 2.5 倍；再粗就會糊成一團
   fail: 0.8, weak: 1.2, // <0.8 印不出；0.8–1.2 易失敗
   tip: 1.1, // 尖端修成的圓頭半徑（80 mm 高時；其他尺寸依比例，最少 0.8）
+  gemTip: 0.4, // 寶石的角只稍微收一點（80 mm 高時，其他尺寸依比例），切面和輪廓要保留
   embed: 0.55, // 貼到表面時沉進去的深度，印出來才黏得住
   gap: 0.2, // 卡榫與分件的間隙（每一側）
   peg: 3.2, pegDepth: 5,
@@ -82,7 +83,7 @@ export function buildPrint(M, input, opts = {}, progress = () => {}) {
 
   const units = []; // 每一塊實體：{ man, mesh, part, w, cls, kind }
   const stat = { sheet: 0, fat: 0, cap: 0, hull: 0, tips: 0, settled: 0 }, tipR = Math.max(0.8, (RULES.tip * o.height) / 80);
-  const soft = (m) => { const q = blunt(m, tipR); stat.tips += q.tips; return q; };
+  const soft = (m, gem = false) => { const q = blunt(m, tipR, gem ? (RULES.gemTip * o.height) / 80 : 0); stat.tips += q.tips; return q; };
   src.forEach((p, pi) => {
     if (pi % 40 === 0) progress(`處理零件 ${pi + 1}／${src.length}`, 0.05 + 0.35 * (pi / src.length));
     for (let c of components(weld(p.Q, p.C))) {
@@ -114,7 +115,7 @@ export function buildPrint(M, input, opts = {}, progress = () => {}) {
           }
           kind = 'fat'; stat.fat++;
         }
-        c = chamfer(soft(c));
+        c = p.gem ? soft(c, true) : chamfer(soft(c)); // 寶石的切面和稜線要清楚，不削斜面
       }
       const cls = w < RULES.fail ? 'fail' : w < RULES.weak - 0.04 ? 'weak' : 'ok';
       let man;

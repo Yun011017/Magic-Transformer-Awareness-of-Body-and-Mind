@@ -55,7 +55,7 @@ export function makeSource(host) {
           c.convertLinearToSRGB();
           P.set([v.x, v.y, v.z], i * 3); C.set([c.r, c.g, c.b], i * 3);
         }
-        parts.push({ key: `${own}/${name}`, name, own, on, bead: !!inst, clear, P, C });
+        parts.push({ key: `${own}/${name}`, name, own, on, bead: !!inst, clear, gem: o.geometry.type === 'OctahedronGeometry', P, C });
       }
     });
     return { petId: stage.def.id, petName: stage.def.name, floating: stage.pet.floating, names, parts };
