@@ -97,17 +97,32 @@ function sideStrap(a, phiFront, phiBack, yLow, yTop, lift, w, color, extraLift =
   }
   return ribbon(pts, nrms, w, w * 0.45, mat(color), false);
 }
-// 往下彎、尖端下垂的圓錐（睡帽、葉帽）
-function bentCone(r, h, segs, bendX, droop, color) {
-  const g = new THREE.ConeGeometry(r, h, segs, 4, true);
-  const p = g.attributes.position;
-  for (let i = 0; i < p.count; i++) {
-    const f = (p.getY(i) + h / 2) / h;
-    p.setX(i, p.getX(i) + bendX * f * f);
-    p.setY(i, p.getY(i) - droop * f * f * f);
+// 睡帽的帽身：底邊整圈接在帽簷（loopBand 同樣的 y、lift、tilt）中間，跟著帽簷一起傾斜，
+// 往上收成圓弧再彎向 +x；每一點都推到頭的表面外面，頭頂才不會穿出來
+function capCrown(a, y, { lift, tilt, clear = 0.022 }, bandW, h, bendX, droop, color, n = 14) {
+  const C = a.C, C0 = V(C.x, C.y + y - bandW / 2, C.z);
+  // 從頭裡面的 C0 往外，到橢圓表面的距離
+  const reach = (d) => {
+    const o = C0.y - C.y, A = (d.x / a.R.x) ** 2 + (d.y / a.R.y) ** 2 + (d.z / a.R.z) ** 2, B = (o * d.y) / a.R.y ** 2;
+    return (-B + Math.sqrt(Math.max(0, B * B - A * ((o / a.R.y) ** 2 - 1)))) / A;
+  };
+  const out = (p) => { const d = p.clone().sub(C0), l = d.length(), need = reach(d.normalize()) + clear; return l >= need ? p : C0.clone().addScaledVector(d, need); };
+  const rim = (dy) => Array.from({ length: n }, (_, i) => loopPoint(a, y, (i / n) * Math.PI * 2, lift, tilt).add(V(0, dy, 0)));
+  const top = rim(bandW * 0.4), tip = V(C.x + bendX, C.y + y + h - droop, C.z - 0.01);
+  const rings = [rim(-bandW * 0.2), top];
+  for (const f of [0.14, 0.3, 0.48, 0.66, 0.84]) rings.push(top.map((p) => {
+    const k = 1 - f ** 1.25, flat = C.y + y + bandW * 0.4; // 傾斜的底邊往上逐漸轉平
+    return out(V(C.x + (p.x - C.x) * k + bendX * f * f, p.y + (flat - p.y) * f + (tip.y - flat + 0.05) * f - 0.05 * f ** 3, C.z + (p.z - C.z) * k - 0.01 * f));
+  }));
+  const pos = [], tri = (...v) => { for (const p of v) pos.push(p.x, p.y, p.z); };
+  for (let i = 0; i < n; i++) {
+    const j = (i + 1) % n, e = rings.length - 1;
+    for (let q = 0; q < e; q++) { const u = rings[q], v = rings[q + 1]; tri(u[i], u[j], v[j]); tri(u[i], v[j], v[i]); }
+    tri(rings[e][i], rings[e][j], tip);
   }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   g.computeVertexNormals();
-  g.translate(0, h / 2, 0);
   return new THREE.Mesh(g, mat(color, { side: THREE.DoubleSide }));
 }
 // 開口斗篷片：θ=0 正前方，從 th0 到 th1
@@ -410,15 +425,32 @@ export const ITEMS = [
   {
     id: 'rabbit_nightcap', name: '小睡帽', cat: 'head', tags: ['睡前'], zones: ['crown'],
     build(a) {
-      const g = G(this.id), f = a.fit.crown;
+      const g = G(this.id), f = { ...a.fit.crown, ...a.fit.nightcap };
       const y = f.y;
       g.add(loopBand(a, y, 0.06, 0.04, mat(CREAM), { lift: f.lift, tilt: f.tilt, n: 28 }));
-      const k = Math.sqrt(Math.max(0.05, 1 - (y / a.R.y) ** 2));
-      const cone = bentCone(a.R.x * k + 0.01, 0.3, 8, 0.16, 0.07, LAV);
-      cone.scale.z = a.R.z / a.R.x;
-      add(g, cone, a.C.x, a.C.y + y + 0.02, a.C.z - 0.01);
-      const s = add(g, star(0.042, GOLD, 0.02), a.C.x + 0.17, a.C.y + y + 0.25, a.C.z);
-      s.rotation.z = -0.4;
+      g.add(capCrown(a, y, f, 0.06, 0.32, 0.16, 0.07, LAV));
+      // 貝貝的上蓋緊貼在頭後面：帽子後緣收在頭的範圍內，不從殼背後穿出去
+      if (f.rear) for (const m of g.children) {
+        const p = m.geometry.attributes.position, zMin = a.C.z - a.R.z * f.rear;
+        for (let i = 0; i < p.count; i++) if (p.getZ(i) < zMin) p.setZ(i, zMin);
+        m.geometry.computeVertexNormals();
+      }
+      // 從正前方看，帽子在 (x, y) 的表面
+      const front = (x, py) => { g.updateMatrixWorld(true); return new THREE.Raycaster(V(x, py, a.C.z + 2), V(0, 0, -1)).intersectObject(g, true)[0]; };
+      // 額頭的寶石被帽子蓋住時，戴帽子期間移到帽子正面（脫下時 stage 會移回原位）
+      const cr = a.parts?.crystal, cp = cr && cr.parent === a.mounts?.body?.parent ? cr.position : null;
+      if (cp && cp.z > a.C.z && cp.y > a.C.y + y + 0.05) {
+        const hit = front(cp.x, cp.y);
+        if (hit && hit.point.z > cp.z) g.userData.moves = [[cr, V(cp.x, cp.y, hit.point.z + 0.005)]];
+      }
+      const s = star(0.042, GOLD, 0.02), hit = f.starFront && front(0.05, a.C.y + y + 0.11);
+      if (hit) { // 芽芽靈：帽尖被葉子蓋住，星星改別在帽子正面
+        add(g, s, hit.point.x, hit.point.y, hit.point.z + 0.004);
+        facing(s, hit.face.normal.z < 0 ? hit.face.normal.clone().negate() : hit.face.normal);
+      } else {
+        add(g, s, a.C.x + 0.17, a.C.y + y + 0.25, a.C.z);
+        s.rotation.z = -0.4;
+      }
       return g;
     },
   },

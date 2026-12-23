@@ -15,6 +15,7 @@ export const FIT = {
   beibei: {
     helmet: { back: true, rho: 0.6, dy: 0.06 }, // 耳朵短，整個包在泡泡裡
     crown: { y: 0.2, tilt: -0.05 },
+    nightcap: { rear: 0.72 }, // 上蓋緊貼在頭後面，睡帽後緣要收進來
     neck: { y: -0.15 },
     waist: { y: -0.25 },
     side: { y: -0.12 },
@@ -61,6 +62,7 @@ export const FIT = {
   dragon: {
     helmet: { ports: [{ part: 'horn_L', r: 0.07 }, { part: 'horn_R', r: 0.07 }, { part: 'wing_L', r: 0.1, oval: 1.6 }, { part: 'wing_R', r: 0.1, oval: 1.6 }] },
     crown: { y: 0.41 },
+    nightcap: { lift: 0.042, clear: 0.05 }, // 睡帽稍微大一點，蓋過頭頂的背棘
     neck: { y: -0.1, tilt: -0.07, lift: 0.03 },
     waist: { y: -0.27 },
     back: { y: -0.1 },
@@ -90,6 +92,7 @@ export const FIT = {
   sprout: {
     helmet: { rho: 0.82, dy: 0.12, open: 0.45, ports: [{ part: 'leaf_L', r: 0.09 }, { part: 'leaf_R', r: 0.09 }] },
     crown: { y: 0.4 },
+    nightcap: { starFront: true },
     neck: { y: -0.045, lift: 0.022, pend: 0.62 },
     waist: { y: -0.25 },
     chest: { lift: 0.075 },
