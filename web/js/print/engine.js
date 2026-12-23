@@ -25,7 +25,8 @@ export const RULES = {
 // 分開印的大件
 export const SPLIT = ['bakery_awning', 'dew_umbrella', 'axolotl_bubble_helmet', 'rabbit_nightcap', 'jelly_clear_hat', 'snail_leaf_cap'];
 const WHOLE = new Set(['rabbit_nightcap']), HEAD = /^(body|head|head_tip|bell|bell_dome|bell_rim)$/; // 會被其他部位割出缺口時就不分開印
-const SHEER = new Set(['dew_umbrella', 'jelly_clear_hat']); // 預覽時把透明的部分（傘面、帽身）畫成半透明
+const SHEER = new Set(['dew_umbrella', 'jelly_clear_hat']); // 透明的部分（傘面、帽身）和玻璃罩用同樣的呈現方式
+const GLASS = [0xdc / 255, 0xf5 / 255, 1];
 const SOLID = new Set(['bell_dome']); // 本體上本來就要封成實心的罩子
 const STRUT = [0.86, 0.83, 0.92], BASE = [0.88, 0.85, 0.95];
 const EPS = 0.02; // 小於這個體積（mm³）的碎屑不算零件
@@ -38,6 +39,8 @@ export function buildPrint(M, input, opts = {}, progress = () => {}) {
 
   // ---------- 0. 外形調整（貝貝坐進殼裡、魟魚重建） ----------
   if (!input.shaped) input = reshape(input, RULES.sheet / o.height);
+  // 傘面、透明帽身和玻璃罩同一種顏色，才看得出是同一種透明材料
+  input = { ...input, parts: input.parts.map((p) => (p.clear && SHEER.has(p.own) ? { ...p, C: Float32Array.from(p.C, (_, i) => GLASS[i % 3]) } : p)) };
 
   // ---------- 1. 換算 ----------
   let lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
