@@ -1,6 +1,8 @@
 // 列印用的外形調整（只影響列印平台，網頁上的角色不變）。輸入、輸出都是網頁模型座標（Y 軸朝上）。
+//   貝貝：戴泡泡頭罩時改成罩住整個貝殼的玻璃罩（jar.js）
 //   貝貝：上蓋往後打開、身體坐進殼裡，珍珠和配件移到殼的內側，不會穿過貝殼
 import { nightcap } from './nightcap.js';
+import { takeJar, putJar } from './jar.js';
 
 const bbox = (list) => { const lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9]; for (const P of list) for (let i = 0; i < P.length; i++) { const k = i % 3; if (P[i] < lo[k]) lo[k] = P[i]; if (P[i] > hi[k]) hi[k] = P[i]; } return { lo, hi }; };
 const each = (P, f) => { for (let i = 0; i < P.length; i += 3) { const q = f(P[i], P[i + 1], P[i + 2]); P[i] = q[0]; P[i + 1] = q[1]; P[i + 2] = q[2]; } };
@@ -9,8 +11,10 @@ const each = (P, f) => { for (let i = 0; i < P.length; i += 3) { const q = f(P[i
 export function reshape(input, wall = 0.015) {
   const parts = input.parts.map((p) => ({ ...p, P: Float32Array.from(p.P) }));
   const out = { ...input, parts, shaped: true };
-  if (input.petId === 'beibei') shell(out, wall);
+  const jar = takeJar(out); // 貝貝的泡泡頭罩：最後換成罩住整個貝殼的玻璃罩
+  if (input.petId === 'beibei') shell(out, jar ? wall * 1.15 : wall);
   nightcap(out, wall * 1.5);
+  if (jar) putJar(out, jar, wall / 1.2);
   return out;
 }
 

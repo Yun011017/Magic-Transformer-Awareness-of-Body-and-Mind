@@ -92,7 +92,8 @@ export function makeViewer(host) {
       g.setAttribute('position', new THREE.BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.BufferAttribute(N, 3));
       const col = { structure: new THREE.BufferAttribute(S, 3), color: new THREE.BufferAttribute(K, 3) };
       g.setAttribute('color', col[mode]);
-      const obj = new THREE.Group(), mesh = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }));
+      const obj = new THREE.Group(), mesh = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1, ...(p.glass ? { transparent: true, opacity: 0.28, depthWrite: false } : {}) })); // 玻璃罩畫成透明，才看得到裡面
+      if (p.glass) mesh.renderOrder = 1;
       obj.add(mesh);
       const cg = new THREE.BufferGeometry(); cg.setAttribute('position', new THREE.Float32BufferAttribute(e.crease, 3));
       const crease = new THREE.LineSegments(cg, new THREE.LineBasicMaterial({ color: '#3a3352', transparent: true, opacity: 0.3 })); obj.add(crease);
