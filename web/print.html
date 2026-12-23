@@ -7,8 +7,15 @@
   <link rel="stylesheet" href="pets.css" />
   <link rel="stylesheet" href="outfit.css" />
   <link rel="stylesheet" href="print.css" />
+  <!-- 改過的模組加版本號，重新整理時瀏覽器才不會拿到暫存的舊檔 -->
   <script type="importmap">
-    { "imports": { "three": "./vendor/three.module.min.js", "three/addons/": "./vendor/addons/" } }
+    { "imports": { "three": "./vendor/three.module.min.js", "three/addons/": "./vendor/addons/",
+        "./js/pets/accessories.js": "./js/pets/accessories.js?v=2",
+        "./js/pets/fit.js": "./js/pets/fit.js?v=2",
+        "./js/pets/refit.js": "./js/pets/refit.js?v=2",
+        "./js/pets/stage.js": "./js/pets/stage.js?v=2",
+        "./js/pets/species/ray.js": "./js/pets/species/ray.js?v=2",
+        "./js/pets/species/ray_shape.js": "./js/pets/species/ray_shape.js?v=2" } }
   </script>
 </head>
 <body>

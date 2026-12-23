@@ -18,7 +18,7 @@ export class GlowRay extends Creature {
     lean.position.y = 0.95;
     this.lean = lean;
     // 身體和雙翼是同一個封閉網格，拍翅時彎曲頂點
-    const body = this.part('body', new THREE.Mesh(rayGeometry(), mat('#ffffff', { vertexColors: true, emissive: '#c9c6ff', emissiveIntensity: 0.08 })), lean); // 微微自發光：腹面在陰影裡也看得出淺色
+    const body = this.part('body', new THREE.Mesh(rayGeometry(), mat('#ffffff', { vertexColors: true, emissive: '#c9c6ff', emissiveIntensity: 0.2 })), lean); // 自發光：腹面和背面在陰影裡也維持淺色，和列印平台看到的一樣
     this.flat = Float32Array.from(body.geometry.attributes.position.array);
 
     // 雙鰭的掛點：固定在鰭根，掛在上面的配件由 flap() 逐件帶著走。
@@ -53,7 +53,7 @@ export class GlowRay extends Creature {
     }
     const tube = new THREE.BufferGeometry(), faces = ((RINGS - 1) * 2 + 2) * SIDES - 4;
     tube.setAttribute('position', new THREE.BufferAttribute(new Float32Array(faces * 9), 3));
-    this.tube = new THREE.Mesh(tube, mat(BELLY));
+    this.tube = new THREE.Mesh(tube, mat(BELLY, { emissive: '#c9c6ff', emissiveIntensity: 0.2 }));
     this.tube.name = 'tail_skin';
     this.tube.frustumCulled = false;
     lean.add(this.tube);
