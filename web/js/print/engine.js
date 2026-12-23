@@ -22,6 +22,7 @@ export const RULES = {
 };
 // 分開印的大件
 export const SPLIT = ['bakery_awning', 'dew_umbrella', 'axolotl_bubble_helmet', 'rabbit_nightcap', 'jelly_clear_hat', 'snail_leaf_cap'];
+const WHOLE = new Set(['rabbit_nightcap']), HEAD = /^(body|head|head_tip|bell|bell_dome|bell_rim)$/; // 會被其他部位割出缺口時就不分開印
 const SOLID = new Set(['bell_dome', 'fin_L', 'fin_R']); // 本體上本來就要封成實心的罩子和鰭
 const STRUT = [0.86, 0.83, 0.92], BASE = [0.88, 0.85, 0.95];
 const EPS = 0.02; // 小於這個體積（mm³）的碎屑不算零件
@@ -383,6 +384,8 @@ export function buildPrint(M, input, opts = {}, progress = () => {}) {
     r.warnings.unshift(...[...refuse].map(([k, why]) => ({ id: 'nosplit', text: `「${names[k] || k}」${why}，所以維持和角色一體成型（同材料）。` })));
     return r;
   }
+  // 頭以外的部位（角、觸角、葉子…）穿過這件配件的體積
+  const pierced = (g) => { const own = keep.filter((u) => u.part.own === 'body'), out = own.filter((u) => !HEAD.test(u.part.name)), head = own.filter((u) => HEAD.test(u.part.name)); if (!out.length || !head.length) return 0; return uni(out.map((u) => u.man)).intersect(g.man).subtract(uni(head.map((u) => u.man))).volume(); };
   for (const own of split) {
     progress(`分件：${names[own] || own}`, 0.6);
     const g = groups.get(own);
@@ -401,6 +404,8 @@ export function buildPrint(M, input, opts = {}, progress = () => {}) {
       for (const d of ['front', 'back']) plan.push(single(d));
     }
     plan.sort((x, y) => x.lost - y.lost); globalThis.DBG && console.log(own, plan.map((x) => x.list.map((y) => y.d).join('+') + ' ' + x.lost.toFixed(3)).join(', '));
+    // 帽身要保持完整：角、觸角、葉子會在帽子上割出長缺口的，就和角色一體成型
+    if (WHOLE.has(own) && pierced(g) > 30 * (o.height / 80) ** 3) { refuse.set(own, '被頭上的耳朵、角、觸角、葉子或寶石穿過，分開印會留下缺口'); return again(); }
     if (!must && plan[0].lost > 0.12) { refuse.set(own, '包得太緊，拆開後裝不回去'); return again(); }
     place(own, plan[0], orig, g);
   }
@@ -574,15 +579,15 @@ export function buildPrint(M, input, opts = {}, progress = () => {}) {
       if (two) man = pos(man.subtract(x.cut))[0] || man; // 定位耳片也不能擋路
       if (man.volume() < vol * 0.9) warnings.push({ id: 'trimmed', text: `「${names[own] || own}」為了裝得上，讓開了部分形狀（少了約 ${Math.round((1 - man.volume() / vol) * 100)}%），請在預覽確認。` });
       if (!two) {
-        const spots = pegSpots(man, dir), use = [];
+        const spots = pegSpots(man, dir), use = [], skinCol = Array.from(g.units.reduce((a, u) => (u.vol > a.vol ? u : a)).mesh.K.slice(0, 3)); // 最大那塊（帽身）的顏色
         for (const t of spots) { if (use.length >= 2) break; if (use.length && Math.hypot(t.a - use[0].a, t.b - use[0].b) < 7) continue; if (use.length && t.gap > use[0].gap + 4) continue; use.push(t); }
         for (const t of use) {
-          const col = t.pinCol;
+          const col = WHOLE.has(own) ? skinCol : t.pinCol;
           const hole = boxMan(...pegBox(t, RULES.gap, 0.4, t.base + 40), t.holeCol);
           const tip = boxMan(...pegBox(t, 0, 0, t.bottom + 0.3), col);
           // 卡榫上端收在配件外形以內，不會從帽子外面冒出來
           const root = boxMan(...pegBox({ ...t, base: t.bottom - 0.8, d: 0 }, 0, 0, t.top), col);
-          const test = uni([man, tip, t.collar ? root : root.intersect(tint(man.hull(), col))]);
+          const test = uni([man, tip, t.collar ? root : root.intersect(tint(WHOLE.has(own) ? orig : man.hull(), col))]);
           const cutMain = main.man.subtract(hole), after = pos(cutMain);
           if (after.length !== 1 || (main.man.volume() - after[0].volume()) > RULES.peg * RULES.peg * 14) continue;
           const save = obstacleRaw; obstacleRaw = after[0];

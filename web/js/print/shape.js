@@ -2,6 +2,7 @@
 //   貝貝：上蓋往後打開、身體坐進殼裡，珍珠和配件移到殼的內側，不會穿過貝殼
 //   浮光魟：依六視圖重建成有厚度、邊緣圓潤的菱形身體，配件沿新的外形重新貼上
 import { flatness } from './geom.js';
+import { nightcap } from './nightcap.js';
 
 const bbox = (list) => { const lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9]; for (const P of list) for (let i = 0; i < P.length; i++) { const k = i % 3; if (P[i] < lo[k]) lo[k] = P[i]; if (P[i] > hi[k]) hi[k] = P[i]; } return { lo, hi }; };
 const each = (P, f) => { for (let i = 0; i < P.length; i += 3) { const q = f(P[i], P[i + 1], P[i + 2]); P[i] = q[0]; P[i + 1] = q[1]; P[i + 2] = q[2]; } };
@@ -15,6 +16,7 @@ export function reshape(input, wall = 0.015) {
   const out = { ...input, parts, shaped: true };
   if (input.petId === 'beibei') shell(out, wall);
   if (input.petId === 'ray') ray(out);
+  nightcap(out, wall * 1.5);
   return out;
 }
 
