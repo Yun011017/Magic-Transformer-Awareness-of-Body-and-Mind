@@ -76,7 +76,7 @@ python -m http.server 8000
 
 ### 網頁放在哪裡？可以放 3D 模型嗎？
 
-- **網頁存在 ESP32 的快閃記憶體（LittleFS）裡**，ESP32 自己開 Wi-Fi 熱點並當網頁伺服器，不需要網路。原始碼放在 `web/`，用 `tools/build_web_data.py` 壓縮後放進 `firmware/magic_transformer/data/` 上傳。整個網頁（含 three.js）壓縮後約 230 KB，4 MB 的 ESP32-S3 放得下。
+- **網頁存在 ESP32 的快閃記憶體（LittleFS）裡**，ESP32 自己開 Wi-Fi 熱點並當網頁伺服器，不需要網路。原始碼放在 `web/`，用 `tools/build_web_data.py` 壓縮後放進 `firmware/magic_transformer/data/` 上傳。ESP32 上只放主頁和角色頁，大張背景圖會自動縮小，合計約 1.1 MB，放得進 1.4 MB 的分割區；3D 列印平台只在 GitHub Pages 上使用。
 - 也可以在電腦上開 `web/`，再透過 WebSocket 或 USB 連到 ESP32；兩種方式用的是同一份網頁。
 - **3D 夥伴角色**：用 [three.js](https://threejs.org/) 程式建模的九款低多邊形魔法生物：貝貝（最早的貝殼小精靈）、月眠兔、泡泡螈、晶角龍、星鈴水母、芽芽靈、夢織蛾、浮光魟、晶殼蝸（`web/js/pets/`）。舞台左上角「選擇夥伴」可以切換。
   - 每一次心跳：水晶亮一下、身體微微脹一下。訊號強度越大，動作幅度與速度越大。

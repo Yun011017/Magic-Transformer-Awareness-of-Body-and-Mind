@@ -49,7 +49,7 @@
 python tools/build_web_data.py
 ```
 
-它會把 `web/` 複製到 `magic_transformer/data/` 並 gzip 壓縮，再重新上傳 LittleFS 即可。
+它會把 `web/` 複製到 `magic_transformer/data/` 並 gzip 壓縮，再重新上傳 LittleFS 即可。第一次使用要先裝 Pillow（`pip install pillow`），用來縮小背景圖。3D 列印平台和低多邊形試做頁不會放進 ESP32；放不下時腳本會直接報錯。
 
 ## 資料格式
 
