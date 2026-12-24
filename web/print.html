@@ -6,17 +6,20 @@
   <title>魔法生物寵物 · 3D 列印輸出平台</title>
   <link rel="stylesheet" href="pets.css" />
   <link rel="stylesheet" href="outfit.css" />
-  <link rel="stylesheet" href="print.css?v=2" />
+  <link rel="stylesheet" href="print.css?v=3" />
   <!-- 改過的模組加版本號，重新整理時瀏覽器才不會拿到暫存的舊檔 -->
   <script type="importmap">
     { "imports": { "three": "./vendor/three.module.min.js", "three/addons/": "./vendor/addons/",
+        "./js/print/source.js": "./js/print/source.js?v=2",
+        "./js/print/labels.js": "./js/print/labels.js?v=2",
+        "./js/pets/core.js": "./js/pets/core.js?v=2",
         "./js/pets/accessories.js": "./js/pets/accessories.js?v=3",
         "./js/pets/fit.js": "./js/pets/fit.js?v=3",
         "./js/pets/refit.js": "./js/pets/refit.js?v=3",
         "./js/pets/stage.js": "./js/pets/stage.js?v=4",
         "./js/pets/meshio.js": "./js/pets/meshio.js?v=2",
         "./js/pets/stp.js": "./js/pets/stp.js?v=2",
-        "./js/pets/species/ray.js": "./js/pets/species/ray.js?v=2",
+        "./js/pets/species/ray.js": "./js/pets/species/ray.js?v=4",
         "./js/pets/species/ray_shape.js": "./js/pets/species/ray_shape.js?v=2" } }
   </script>
 </head>
@@ -82,6 +85,14 @@
         <p id="who"></p>
       </header>
 
+      <h2>表情</h2>
+      <div class="seg mood" id="moodSeg" role="group" aria-label="匯出的表情">
+        <button data-mood="calm" class="on" aria-pressed="true">平靜</button>
+        <button data-mood="happy" aria-pressed="false">開心</button>
+        <button data-mood="comfort" aria-pressed="false">安撫</button>
+      </div>
+      <p class="note">預覽和匯出的檔案都會用選好的表情，身體姿勢不變。</p>
+
       <h2>尺寸</h2>
       <div class="row size"><label for="hRange">總高</label><input type="range" id="hRange" min="40" max="200" step="1" value="80" /><input type="number" id="hNum" min="40" max="200" step="1" value="80" aria-label="總高（mm）" /><span>mm</span></div>
       <p class="note">包含配件、不含底座。改尺寸後會重新加粗，並重新判斷哪些零件印不出來。</p>
@@ -128,6 +139,6 @@
     </aside>
   </main>
   <div id="src" aria-hidden="true"></div>
-  <script type="module" src="js/print/app.js?v=2"></script>
+  <script type="module" src="js/print/app.js?v=3"></script>
 </body>
 </html>

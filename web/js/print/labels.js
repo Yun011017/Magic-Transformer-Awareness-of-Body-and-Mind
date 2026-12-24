@@ -9,6 +9,7 @@ const L = {
   bootie: '小靴', berries: '莓果', autumn_brooch: '秋葉胸針', boot: '雨靴', bottle: '瓶子', acorn: '橡果',
   body: '身體', tail: '尾巴', crystal: '水晶', blush: '腮紅', shell: '貝殼', shell_bottom: '下貝殼', shell_lid: '上貝殼', pearl: '珍珠', belly: '肚子', horn: '角', crest: '背棘', wing: '翅膀', tail_skin: '尾巴', tail_crystal: '尾端水晶', foot: '腳', bell: '傘體', bell_dome: '傘體', bell_rim: '傘緣', tentacle: '觸手', crystal_hanger: '水晶吊座',
   moon: '月牙', paw: '手', head: '頭', head_tip: '頭尖', stem: '莖', leaf: '葉子', collar: '領口', root: '根', gill: '外鰓', leg: '腿', eye: '眼睛', ear: '耳朵',
+  eyes_happy: '笑眼', eyelid: '眼皮', eye_half: '眼睛', brow: '眉毛', mouth: '嘴巴', lid_line: '眼皮線', glint: '眼睛高光',
 };
 export function partLabel(name) {
   if (!name || name.startsWith('acc_')) return '主體與細節';
