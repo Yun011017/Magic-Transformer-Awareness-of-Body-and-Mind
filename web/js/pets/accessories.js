@@ -1916,8 +1916,9 @@ function shortCape(g, a, color, collarColor, claspColor, stars) {
   const rTop = a.R.x * k + 0.03;
   add(cape, capePanel(rTop, rTop + 0.13, h, 0.42, Math.PI * 2 - 0.42, color, zs), 0, y + 0.01, 0);
   cape.add(loopBand(A0, y + 0.015, 0.055, 0.035, mat(collarColor), { lift: 0.035, n: 30 }));
-  const f = loopPoint(A0, y + 0.015, 0, 0.06);
-  const clasp = add(cape, gem(claspColor, 0.03), f.x, f.y, f.z);
+  const f = loopPoint(A0, y + 0.015, 0, 0.09);
+  const clasp = add(cape, gem(claspColor, 0.036), f.x, f.y, f.z);
+  clasp.scale.z = 1.25; // 後側插進領子，前面露得夠多，加厚列印時才不會被領子埋住
   if (claspColor === GOLD) clasp.material = gold();
   if (stars) for (const [th, yy] of [[1.2, -0.1], [-1.2, -0.1], [2.1, -0.07], [-2.1, -0.07], [Math.PI, -0.12], [1.7, -0.17], [-1.7, -0.17], [2.6, -0.17], [-2.6, -0.17]]) {
     const r = rTop + ((-yy - 0.01) / h) * 0.13 + 0.014;
