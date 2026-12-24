@@ -17,7 +17,7 @@ import os
 import cadquery as cq
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-VERSION = "v16"          # 目前版本（只記在這裡和 README 的版本表，檔名不帶版本號）
+VERSION = "v17"          # 目前版本（只記在這裡和 README 的版本表，檔名不帶版本號）
 
 # ---------------------------------------------------------------- 參數
 # ── 待量測（改這裡再重跑） ─────────────────────────────
@@ -458,9 +458,7 @@ def bottom_shell():
              .rotate((0, 0, 0), (0, 0, 1), LATCH_ANG))
     s = s.cut(thumb)
 
-    # 底部止滑腳
-    for a in (55, 145, 215, 305):
-        s = s.union(cyl(4.0, -1.2, 0.5, polar(36, a)))
+    # v17：拿掉底部 4 個止滑腳，底面整片平的（要止滑可以貼矽膠腳墊）
 
     # 方向記號：底板內側一個箭頭指向 SuperMini USB-C 開口
     arrow = (cq.Workplane("XY").workplane(offset=FLOOR - 0.1)
