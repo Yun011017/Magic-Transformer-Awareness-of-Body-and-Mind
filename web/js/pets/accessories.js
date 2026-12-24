@@ -504,29 +504,7 @@ export const ITEMS = [
   },
   {
     id: 'rabbit_star_cape', name: '星紋短披風', cat: 'clothes', tags: ['星星'], zones: ['back'],
-    build(a) {
-      const g = G(this.id);
-      const zs = a.R.z / a.R.x;
-      if (a.fit.wings) return mantle(g, a, PURPLE, '#9c82d6', MINT, true);
-      const cape = G('cape');
-      const A0 = { ...a, C: V(0, 0, 0) };
-      const y = a.fit.neck.y + 0.13, h = 0.22;
-      const k = Math.sqrt(Math.max(0.05, 1 - (y / a.R.y) ** 2));
-      const rTop = a.R.x * k + 0.03;
-      add(cape, capePanel(rTop, rTop + 0.13, h, 0.42, Math.PI * 2 - 0.42, PURPLE, zs), 0, y + 0.01, 0);
-      cape.add(loopBand(A0, y + 0.015, 0.055, 0.035, mat('#9c82d6'), { lift: 0.035, n: 30 }));
-      const f = loopPoint(A0, y + 0.015, 0, 0.06);
-      add(cape, gem(MINT, 0.03), f.x, f.y, f.z);
-      for (const [th, yy] of [[1.2, -0.1], [-1.2, -0.1], [2.1, -0.07], [-2.1, -0.07], [Math.PI, -0.12], [1.7, -0.17], [-1.7, -0.17], [2.6, -0.17], [-2.6, -0.17]]) {
-        const r = rTop + ((-yy - 0.01) / h) * 0.13 + 0.014;
-        const s = add(cape, star(0.026, GOLD, 0.012), Math.sin(th) * r, y + yy, Math.cos(th) * r * zs);
-        facing(s, outward(th));
-      }
-      cape.position.copy(a.C);
-      cape.rotation.x = 0.3;
-      g.add(cape);
-      return g;
-    },
+    build(a) { return shortCape(G(this.id), a, PURPLE, '#9c82d6', MINT, true); },
   },
   {
     id: 'axolotl_bubble_helmet', name: '透明泡泡頭罩', cat: 'head', tags: ['泡泡'], zones: ['helmet'],
@@ -665,7 +643,7 @@ export const ITEMS = [
   },
   {
     id: 'dragon_cape', name: '冒險短披風', cat: 'clothes', tags: ['冒險'], zones: ['back'],
-    build(a) { return mantle(G(this.id), a, MAUVE, '#b47ea8', GOLD, false); },
+    build(a) { return shortCape(G(this.id), a, MAUVE, '#b47ea8', GOLD, false); },
   },
   {
     id: 'dragon_bag', name: '斜背小包', cat: 'backside', tags: ['冒險'], zones: ['side_r'],
@@ -1927,6 +1905,30 @@ export const ITEMS = [
   },
 ];
 
+// 短披風的共用版型（星紋短披風、冒險短披風）：領口往前傾，前緣落在臉的下方，不擋眼睛和腮紅
+function shortCape(g, a, color, collarColor, claspColor, stars) {
+  if (a.fit.wings) return mantle(g, a, color, collarColor, claspColor, stars);
+  const zs = a.R.z / a.R.x;
+  const cape = G('cape');
+  const A0 = { ...a, C: V(0, 0, 0) };
+  const y = a.fit.neck.y + 0.13, h = 0.22;
+  const k = Math.sqrt(Math.max(0.05, 1 - (y / a.R.y) ** 2));
+  const rTop = a.R.x * k + 0.03;
+  add(cape, capePanel(rTop, rTop + 0.13, h, 0.42, Math.PI * 2 - 0.42, color, zs), 0, y + 0.01, 0);
+  cape.add(loopBand(A0, y + 0.015, 0.055, 0.035, mat(collarColor), { lift: 0.035, n: 30 }));
+  const f = loopPoint(A0, y + 0.015, 0, 0.06);
+  const clasp = add(cape, gem(claspColor, 0.03), f.x, f.y, f.z);
+  if (claspColor === GOLD) clasp.material = gold();
+  if (stars) for (const [th, yy] of [[1.2, -0.1], [-1.2, -0.1], [2.1, -0.07], [-2.1, -0.07], [Math.PI, -0.12], [1.7, -0.17], [-1.7, -0.17], [2.6, -0.17], [-2.6, -0.17]]) {
+    const r = rTop + ((-yy - 0.01) / h) * 0.13 + 0.014;
+    const s = add(cape, star(0.026, GOLD, 0.012), Math.sin(th) * r, y + yy, Math.cos(th) * r * zs);
+    facing(s, outward(th));
+  }
+  cape.position.copy(a.C);
+  cape.rotation.x = 0.3;
+  g.add(cape);
+  return g;
+}
 // 有翅膀（或大鰭）的角色：披風改成披在肩上、背後留開口
 function mantle(g, a, color, collarColor, claspColor, stars) {
   const f = a.fit.neck, y = f.y, h = 0.22, tilt = a.fit.wings ? -0.07 : -0.04;
