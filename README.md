@@ -15,6 +15,7 @@
 - **魔法變身器主頁**：https://yun011017.github.io/Magic-Transformer-Awareness-of-Body-and-Mind/
 - **角色、配件與背景展示（pets.html）**：https://yun011017.github.io/Magic-Transformer-Awareness-of-Body-and-Mind/pets.html
 - **3D 列印輸出平台（print.html）**，專門支援 3D 列印模型檔案（3MF、STL、STEP）：https://yun011017.github.io/Magic-Transformer-Awareness-of-Body-and-Mind/print.html
+- **列印平台使用教學（print-guide.html）**，用圖示說明操作步驟和每個按鈕：https://yun011017.github.io/Magic-Transformer-Awareness-of-Body-and-Mind/print-guide.html
 
 網站由 GitHub Actions 自動發布（`.github/workflows/pages.yml`），`web/` 合併到 main 後約一兩分鐘就會更新。
 
@@ -113,6 +114,7 @@ python3 -m http.server 8000
 | 檔案 | 內容 |
 | --- | --- |
 | `web/js/print/app.js`、`viewer.js`、`labels.js`、`web/print.css` | 介面、3D 預覽與零件名稱 |
+| `web/print-guide.html`、`web/guide.css`、`web/guide/` | 使用教學的內容、樣式和圖示 |
 | `web/js/print/source.js` | 從 `PetStage` 取出角色與配件的網格 |
 | `web/js/print/shape.js` | 列印前的造型調整：貝貝收進殼內、浮光魟的實心身體 |
 | `web/js/print/engine.js`、`geom.js`、`worker.js` | 加厚、修鈍尖端、補連接、合併與分件（在 Web Worker 執行，布林運算用 `web/vendor/manifold/`） |

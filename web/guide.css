@@ -1,0 +1,44 @@
+/* 列印平台使用教學：獨立頁（print-guide.html）和平台裡的教學視窗共用 */
+.guide { --mark: #e2552c; color: var(--ink); font-size: 1rem; line-height: 1.75; }
+.guide h1 { margin: 0; font-size: 1.7rem; line-height: 1.35; }
+.guide .lead { margin: .4rem 0 0; color: var(--muted); }
+.guide h2 { margin: 2.4rem 0 .6rem; font-size: 1.22rem; line-height: 1.4; }
+.guide p { margin: .6rem 0; }
+.guide a { color: #5b47c2; }
+
+.guide .steps { list-style: none; counter-reset: s; margin: 0; padding: 0; display: grid; gap: .7rem; }
+.guide .steps li { counter-increment: s; position: relative; padding-left: 2.5rem; }
+.guide .steps li::before { content: counter(s); position: absolute; left: 0; top: .1rem; width: 1.65rem; height: 1.65rem; border-radius: 50%; background: var(--accent); color: #fff; font-weight: 700; font-size: .9rem; line-height: 1.65rem; text-align: center; }
+
+.guide .shot { display: block; margin: 1rem 0; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; background: #f8f5fd; }
+.guide .shot img { display: block; width: 100%; height: auto; }
+.guide .shot.narrow { max-width: 640px; }
+
+.guide table { width: 100%; border-collapse: collapse; font-size: .95rem; line-height: 1.6; }
+.guide th, .guide td { padding: .55rem .7rem; text-align: left; vertical-align: top; border-bottom: 1px solid var(--line); }
+.guide th { font-size: .85rem; color: var(--muted); font-weight: 600; white-space: nowrap; }
+.guide .keys td:nth-child(1) { width: 3.2rem; }
+.guide .keys td:nth-child(2) { width: 11rem; font-weight: 600; }
+.guide .n { display: inline-block; min-width: 1.6rem; height: 1.6rem; border-radius: .8rem; background: var(--mark); color: #fff; font-weight: 700; font-size: .85rem; line-height: 1.6rem; text-align: center; }
+.guide .files td:first-child { font-weight: 600; white-space: nowrap; }
+.guide .files td:nth-child(3) { white-space: nowrap; }
+
+.guide .faq { margin: 0; }
+.guide .faq dt { font-weight: 700; margin-top: .9rem; }
+.guide .faq dd { margin: .1rem 0 0; }
+
+@media (max-width: 600px) {
+  .guide h1 { font-size: 1.4rem; }
+  .guide th, .guide td { padding: .5rem .4rem; }
+  .guide .keys td:nth-child(1) { width: 2.4rem; }
+  .guide .keys td:nth-child(2) { width: 6.6rem; }
+  .guide .files { font-size: .86rem; }
+  .guide .files td:first-child { white-space: normal; }
+}
+
+/* 獨立頁 */
+.guide-page { height: auto; background: #fff; }
+.guide-page main { max-width: 860px; margin: 0 auto; padding: 2.4rem 1.2rem 4rem; }
+.guide-page .open { display: inline-block; margin: 1rem 0 0; padding: .55rem 1.1rem; border-radius: 12px; background: var(--accent); color: #fff; font-weight: 600; text-decoration: none; }
+.guide-page .open:hover { background: #7c67d3; }
+.guide-page a:focus-visible { outline: 2px solid #5b47c2; outline-offset: 2px; }
