@@ -114,7 +114,7 @@ python3 -m http.server 8000
 | 檔案 | 內容 |
 | --- | --- |
 | `web/js/print/app.js`、`viewer.js`、`labels.js`、`web/print.css` | 介面、3D 預覽與零件名稱 |
-| `web/print-guide.html`、`web/guide.css`、`web/guide/` | 使用教學的內容、樣式和圖示 |
+| `web/print-guide.html`、`web/guide.css`、`web/guide/`、`web/js/print/guide.js` | 使用教學的內容、樣式、圖示，以及平台上的「使用教學」視窗（內容讀 `print-guide.html`，只要改那一份） |
 | `web/js/print/source.js` | 從 `PetStage` 取出角色與配件的網格 |
 | `web/js/print/shape.js` | 列印前的造型調整：貝貝收進殼內、浮光魟的實心身體 |
 | `web/js/print/engine.js`、`geom.js`、`worker.js` | 加厚、修鈍尖端、補連接、合併與分件（在 Web Worker 執行，布林運算用 `web/vendor/manifold/`） |
