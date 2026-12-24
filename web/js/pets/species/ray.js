@@ -72,9 +72,9 @@ export class GlowRay extends Creature {
   }
 
   // 五官：從正前方投影到新的臉上，正面看是圓的，側面看順著斜面
-  setFace(surf, { now }) {
+  setFace(surf, { now, normal }) {
     const F = this.faceParts, GROW = 1.1;
-    const EYE = [[F.eyeX, F.eyeY], [0.172, 0.1]], BLUSH = [[F.blushX, F.blushY], [0.278, -0.026]], MOUTH = [[0, F.eyeY], [0, EYE[1][1]]];
+    const EYE = [[F.eyeX, F.eyeY], [0.172, 0.1]], BLUSH = [[F.blushX, F.blushY], [0.278, -0.026]], MID = [[0, F.eyeY], [0, EYE[1][1]]];
     const place = (node, [from, to], s) => {
       const move = (p) => {
         const x = to[0] * s + (p.x - from[0] * s) * GROW, y = to[1] + (p.y - from[1]) * GROW;
@@ -95,10 +95,38 @@ export class GlowRay extends Creature {
       bake(node, old, node.matrix);
     };
     const side = (node) => { node.updateMatrix(); const x = boundsOf(node, node.matrix, { chains: new Map() }).getCenter(V()).x; return Math.abs(x) < 0.02 ? 0 : Math.sign(x); };
-    const put = (node, map) => { const s = side(node); place(node, s ? map : MOUTH, s); };
+    const put = (node, map) => { const s = side(node); place(node, s ? map : MID, s); };
+    for (const l of F.lids) l.removeFromParent();
     for (const e of F.eyes) put(e, EYE);
-    for (const g of [F.closed, F.happy, F.sulky]) for (const c of g.children) put(c, EYE);
+    for (const g of [F.closed, F.happy]) for (const c of g.children) put(c, EYE);
     for (const b of F.blush.children) put(b, BLUSH);
+    // 安撫表情的眉毛和嘟嘴：額頭是往後倒的斜面，靠近眼睛一點，看起來的距離才和其他生物一樣。
+    // 眉毛依新的臉重畫一條平順的弧線（端點、中間貼著表面，跨過折角的地方整條墊高）
+    const w = F.eyeR * GROW * 0.85, [ox, oy] = [EYE[1][0], 0.213];
+    for (const c of F.sulky.children) {
+      const s = side(c);
+      if (!s) { place(c, [[0, F.eyeY - F.eyeR * 1.75], [0, 0.002]], s); continue; }
+      const curve = new THREE.QuadraticBezierCurve3(...[[1, -0.3], [0.1, 0.16], [-0.8, 0.2]].map(([u, v]) => V((ox + u * w) * s, oy + v * w, now.z((ox + u * w) * s, oy + v * w, true))));
+      const n = normal(ox * s, oy), lift = Math.max(...curve.getPoints(20).map((p) => (now.z(p.x, p.y, true) - p.z) * n.z)) + 0.004;
+      for (const p of [curve.v0, curve.v1, curve.v2]) p.addScaledVector(n, lift);
+      const [line, ...ends] = c.children;
+      line.geometry = new THREE.TubeGeometry(curve, 12, 0.0082, 6, false);
+      ends.forEach((e, i) => e.position.copy(curve.getPoint(i)));
+    }
+    // 半垂的眼睛和其他生物同一個做法：眼球、眼皮保持原形，整組貼著臉的斜面，不跟著斜面拉長
+    for (const [i, eye] of F.eyes.entries()) {
+      const s = i ? 1 : -1, [x, y] = EYE[1], lid = F.lids[i], n = normal(x * s, y);
+      const at = V(x * s, y, now.z(x * s, y, true)).addScaledVector(n, -F.eyeR * GROW * 0.35);
+      const ball = new THREE.Mesh(new THREE.SphereGeometry(F.eyeR, 20, 14), eye.children[0].material);
+      ball.name = 'eye_half';
+      ball.scale.z = 0.75 / lid.scale.z;
+      lid.add(ball);
+      const turn = eye.quaternion.clone().invert();
+      lid.position.copy(at).sub(eye.position).applyQuaternion(turn);
+      lid.quaternion.premultiply(new THREE.Quaternion().setFromUnitVectors(Z, n)).premultiply(turn);
+      lid.scale.multiplyScalar(GROW);
+      eye.add(lid);
+    }
   }
 
   // 翼上離身體 s 的地方：中線位置（x 往外、y 往上）與角度
@@ -216,5 +244,11 @@ export class GlowRay extends Creature {
     this.lean.position.x = glide * 0.25;
     this.lean.rotation.z = -glide * 0.25;
     this.lean.rotation.x = shrink * 0.2;
+  }
+
+  // 半垂的眼睛自帶眼球（見 setFace），原本的眼球先收起來
+  showFace(o) {
+    super.showFace(o);
+    for (const e of this.faceParts.eyes) e.children[0].visible = !o.sulk;
   }
 }

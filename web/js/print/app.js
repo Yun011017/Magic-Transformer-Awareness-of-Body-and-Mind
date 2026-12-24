@@ -1,5 +1,5 @@
 // 3D 列印輸出平台（print.html）的介面：選角色和配件 → 背景執行緒建模 → 預覽、標示、檢查、匯出
-import { makeSource, PETS, PetStage } from './source.js';
+import { makeSource, MOODS, PETS, PetStage } from './source.js';
 import { mountOutfitPanel } from '../pets/outfit_ui.js';
 import { makeViewer } from './viewer.js';
 import { to3MF, toSTL, zip } from './export.js';
@@ -9,7 +9,7 @@ const $ = (id) => document.getElementById(id);
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
 const src = makeSource($('src')), stage = src.stage, viewer = makeViewer($('view'));
 const omit = new Set();
-let res = null, worker = null, job = 0, timer = 0, refit = true, stale = true, anyway = false;
+let res = null, worker = null, job = 0, timer = 0, refit = true, stale = true, anyway = false, mood = 'calm';
 
 // ---------- 角色與配件 ----------
 const thumbs = PetStage.renderThumbs(120), dock = $('petDock');
@@ -46,7 +46,7 @@ function queue(ms = 350) {
 }
 function run() {
   worker?.terminate(); // 設定又變了：上一次還沒算完的直接停掉
-  const id = ++job, input = src.collect({ moon: $('moon').checked }), opts = { height: height(), base: $('base').value, delFail: $('delFail').checked, delWeak: $('delWeak').checked, omit: [...omit], splitClear: $('splitClear').checked, bed: bedOf() };
+  const id = ++job, input = src.collect({ moon: $('moon').checked, mood }), opts = { height: height(), base: $('base').value, delFail: $('delFail').checked, delWeak: $('delWeak').checked, omit: [...omit], splitClear: $('splitClear').checked, bed: bedOf() };
   const clear = [...new Set(input.parts.filter((p) => p.clear && p.own !== 'body').map((p) => input.names[p.own]))];
   $('clearNote').textContent = clear.length ? `預設和角色同一種材料。勾選後，${clear.join('、')}會分開輸出，可換透明材料。` : '這組沒有透明零件。';
   $('clearRow').classList.toggle('off', !clear.length); $('splitClear').disabled = !clear.length;
@@ -58,7 +58,7 @@ function run() {
     if (data.progress) return busy(data.progress, data.k);
     worker.terminate(); worker = null;
     if (data.error) return failed(data.error);
-    res = data.res; res.input = { pet: input.petId, name: input.petName, names: input.names };
+    res = data.res; res.input = { pet: input.petId, name: input.petName, names: input.names, mood: MOODS[mood] };
     stale = false; $('busy').hidden = true; viewer.dim(false);
     viewer.show(res, opts.bed, refit); refit = false;
     report(); buttons();
@@ -75,7 +75,7 @@ function failed(msg) {
 const mm = (v) => v.toFixed(1);
 function report() {
   const main = res.pieces[0], total = res.pieces.length;
-  $('who').textContent = `${res.input.name} · ${$('accCurName').textContent}`;
+  $('who').textContent = `${res.input.name} · ${res.input.mood} · ${$('accCurName').textContent}`;
   const vol = res.pieces.reduce((a, p) => a + p.volume, 0) / 1000;
   const d = $('dims'); d.replaceChildren(el('b', '', `總高 ${mm(res.height)} mm`), el('small', '', res.base ? `底座與支撐另加 ${mm(Math.max(0, res.total - figure()))} mm` : '沒有底座'), el('span', '', `主體 ${main.size.map(mm).join(' × ')} mm`), el('small', '', `${total} 件 · 實心體積 ${mm(vol)} cm³`));
 
@@ -129,7 +129,7 @@ const makeSTEP = (pieces, title) => new Promise((ok, no) => {
 async function out(kind) {
   if (!res || stale) return;
   if (!res.ok && !anyway) { anyway = true; $('outNote').textContent = '檢查還有紅色項目，直接列印可能會失敗。確定要匯出的話，請再按一次。'; return; }
-  const r = res, base = `${r.input.name}_${r.height}mm`, safe = (s) => s.replace(/[\\/:*?"<>|]/g, '_');
+  const r = res, base = `${r.input.name}_${r.input.mood}_${r.height}mm`, safe = (s) => s.replace(/[\\/:*?"<>|]/g, '_');
   lock(true);
   try {
     if (kind === '3mf') { const f = await to3MF(r.pieces, base); save(f.blob, `${base}.3mf`); $('outNote').textContent = `已匯出 ${base}.3mf（${r.pieces.length} 件、${f.colors} 種顏色、${(f.blob.size / 1e6).toFixed(1)} MB）。`; }
@@ -147,6 +147,13 @@ $('outStl').onclick = () => out('stl');
 $('outStep').onclick = () => out('step');
 
 // ---------- 設定 ----------
+// 表情：只換臉，尺寸和配件不變。記住上次的選擇，換角色也沿用
+function setMood(m) {
+  mood = m in MOODS ? m : 'calm';
+  for (const b of $('moodSeg').children) { const on = b.dataset.mood === mood; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); }
+  try { localStorage.setItem('magicPrintMood', mood); } catch { /* 不能存就算了 */ }
+}
+for (const b of $('moodSeg').children) b.onclick = () => { if (b.dataset.mood === mood) return; setMood(b.dataset.mood); omit.clear(); queue(30); };
 $('hRange').oninput = () => { $('hNum').value = $('hRange').value; queue(); };
 $('hNum').onchange = () => { $('hNum').value = height(); $('hRange').value = height(); queue(50); };
 $('bed').onchange = () => { $('bedCustom').hidden = $('bed').value !== 'custom'; queue(50); };
@@ -164,6 +171,7 @@ $('showRisk').onchange = (e) => viewer.setRisk(e.target.checked);
 for (const r of document.querySelectorAll('[data-axis]')) r.oninput = () => { r.nextElementSibling.textContent = `${r.value}°`; viewer.rotate(r.dataset.axis, +r.value); };
 $('axReset').onclick = () => { for (const r of document.querySelectorAll('[data-axis]')) { r.value = 0; r.nextElementSibling.textContent = '0°'; } viewer.resetRot(); };
 
-window.printApp = { stage, viewer, get res() { return res; }, get stale() { return stale; }, choose, to3MF, toSTL };
-let first = 'beibei'; try { first = localStorage.getItem('magicPrintPet') || first; } catch { /* 用預設 */ }
+window.printApp = { stage, viewer, get res() { return res; }, get stale() { return stale; }, choose, setMood, to3MF, toSTL };
+let first = 'beibei', face = 'calm'; try { first = localStorage.getItem('magicPrintPet') || first; face = localStorage.getItem('magicPrintMood') || face; } catch { /* 用預設 */ }
+setMood(face);
 choose(PETS.some((p) => p.id === first) ? first : PETS[0].id);
