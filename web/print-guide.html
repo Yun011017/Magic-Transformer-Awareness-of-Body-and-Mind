@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>3D 列印輸出平台使用教學</title>
+  <link rel="stylesheet" href="pets.css" />
+  <link rel="stylesheet" href="guide.css" />
+</head>
+<body class="guide-page">
+  <main class="guide">
+    <h1>3D 列印輸出平台使用教學</h1>
+    <p class="lead">在網頁上選好角色、配件和表情，就能下載可以 3D 列印的檔案，不用安裝軟體。</p>
+    <a class="open" href="print.html">開啟列印平台</a>
+
+    <!-- 平台裡的教學視窗也讀這一段 -->
+    <div id="guideBody">
+      <h2>五個步驟完成</h2>
+      <ol class="steps">
+        <li><b>選角色和配件</b>：按左上角的「選擇角色」，再按旁邊的「配件」穿上套裝或單品。</li>
+        <li><b>選表情</b>：在右側選「平靜」、「開心」或「安撫」。</li>
+        <li><b>設定大小</b>：拉動「總高」。第一次印建議用 80 mm，太小的話，細節容易印不出來。</li>
+        <li><b>看檢查結果</b>：往下捲到「匯出前檢查」，確認每一項都是綠色的 ✓。</li>
+        <li><b>下載檔案</b>：按「全彩 3MF」或「單色 STL」，再用切片軟體打開檔案，準備列印。</li>
+      </ol>
+
+      <h2>左邊：選角色、看預覽</h2>
+      <p>用滑鼠拖曳模型，就能從不同角度查看。</p>
+      <a class="shot" href="guide/print-left.jpg" target="_blank" title="點圖看大圖"><img src="guide/print-left.jpg" width="2000" height="1265" loading="lazy" alt="列印平台左邊的預覽畫面，按鈕標上 1 到 8 號" /></a>
+      <table class="keys">
+        <thead><tr><th>編號</th><th>按鈕</th><th>用途</th></tr></thead>
+        <tbody>
+          <tr><td><span class="n">1</span></td><td>選擇角色</td><td>從九隻生物裡選一隻</td></tr>
+          <tr><td><span class="n">2</span></td><td>配件</td><td>穿上整套套裝，或自由搭配單品</td></tr>
+          <tr><td><span class="n">3</span></td><td>模型結構／全彩</td><td>「全彩」看成品配色；「模型結構」用藍色標出加厚的地方，綠色標出補上的連接</td></tr>
+          <tr><td><span class="n">4</span></td><td>組裝／拆開／列印板</td><td>看成品、看分件怎麼接、看零件擺在列印板上的樣子</td></tr>
+          <tr><td><span class="n">5</span></td><td>尺寸資訊</td><td>成品總高、主體大小和件數</td></tr>
+          <tr><td><span class="n">6</span></td><td>視角</td><td>切換觀看方向，＋ 和 － 可以放大、縮小</td></tr>
+          <tr><td><span class="n">7</span></td><td>X／Y／Z</td><td>轉動預覽中的模型，按「歸零」轉回來。不會影響匯出的檔案</td></tr>
+          <tr><td><span class="n">8</span></td><td>標示線</td><td>紅線代表太細、印不出；橘線代表容易失敗。取消勾選可以隱藏</td></tr>
+        </tbody>
+      </table>
+      <p>同一個模型，按 3 號和 4 號的按鈕會看到這些畫面：</p>
+      <a class="shot" href="guide/print-views.jpg" target="_blank" title="點圖看大圖"><img src="guide/print-views.jpg" width="2000" height="559" loading="lazy" alt="模型結構、全彩、拆開、列印板四種預覽畫面" /></a>
+
+      <h2>右邊：設定和匯出</h2>
+      <p>每次改設定，模型都會重新計算。等進度條跑完，就能按匯出按鈕。</p>
+      <a class="shot narrow" href="guide/print-right.jpg" target="_blank" title="點圖看大圖"><img src="guide/print-right.jpg" width="1500" height="1265" loading="lazy" alt="列印平台右邊的設定面板，按鈕標上 9 到 16 號" /></a>
+      <table class="keys">
+        <thead><tr><th>編號</th><th>按鈕</th><th>用途</th></tr></thead>
+        <tbody>
+          <tr><td><span class="n">9</span></td><td>表情</td><td>選「平靜」、「開心」或「安撫」，匯出的模型會用同一個表情</td></tr>
+          <tr><td><span class="n">10</span></td><td>總高</td><td>40 到 200 mm，包含配件，不含底座</td></tr>
+          <tr><td><span class="n">11</span></td><td>列印範圍</td><td>選你的印表機能印的最大尺寸</td></tr>
+          <tr><td><span class="n">12</span></td><td>底座</td><td>「自動」只在模型站不穩時加底座，也可以選一定要加或不加</td></tr>
+          <tr><td><span class="n">13</span></td><td>透明零件分開印</td><td>把雨傘、罩子等透明零件另外輸出，方便換成透明材料</td></tr>
+          <tr><td><span class="n">14</span></td><td>風險零件</td><td>列出太細的零件，可以整批刪除，或逐項勾選「省略」</td></tr>
+          <tr><td><span class="n">15</span></td><td>匯出前檢查</td><td>綠色 ✓ 代表通過，紅色 ✕ 代表需要調整</td></tr>
+          <tr><td><span class="n">16</span></td><td>匯出</td><td>下載 3MF、STL 或 .stp 檔案</td></tr>
+        </tbody>
+      </table>
+      <p>選「月眠兔」時會多一個「包含月牙」選項，取消勾選就只印兔子。</p>
+
+      <h2>要下載哪一種檔案</h2>
+      <p>多色印表機選 3MF，單色印表機選 STL。</p>
+      <table class="files">
+        <thead><tr><th>檔案</th><th>適合的用途</th><th>顏色</th><th>有多個零件時</th></tr></thead>
+        <tbody>
+          <tr><td>全彩 3MF</td><td>直接列印</td><td>有</td><td>都在同一個檔案</td></tr>
+          <tr><td>單色 STL</td><td>直接列印</td><td>沒有</td><td>每件一個檔案，打包成 zip</td></tr>
+          <tr><td>CAD 編輯 .stp</td><td>用 Fusion、SolidWorks 等軟體修改模型</td><td>有</td><td>都在同一個檔案</td></tr>
+        </tbody>
+      </table>
+
+      <h2>遇到問題怎麼辦</h2>
+      <dl class="faq">
+        <dt>出現紅線</dt><dd>把總高調大，或勾選「刪除印不出」。</dd>
+        <dt>「放得進列印範圍」是紅色 ✕</dt><dd>把總高調小，並確認列印範圍選對了。</dd>
+        <dt>下載後有好幾件</dt><dd>雨傘、罩子等大件會分開印，印好再用卡榫裝上。畫面提示沒有卡榫時，用膠黏合。</dd>
+        <dt>匯出按鈕按不下去</dt><dd>模型還在計算，等進度條跑完再按。</dd>
+      </dl>
+      <p>正式列印前，先在切片軟體裡預覽一次，確認支撐和細小的零件。</p>
+    </div>
+  </main>
+</body>
+</html>
