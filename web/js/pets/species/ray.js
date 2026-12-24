@@ -198,8 +198,12 @@ export class GlowRay extends Creature {
     this.flap(null);
   }
 
+  // 版型上的一點 → 實際外形上的位置
+  place(p) { return rayFit().move(p); }
+
   // 穿上配件：從橢球版型移到實際外形。配件建好、掛到部位之前呼叫一次
   refit(obj) {
+    if (obj.userData.rigid) return obj; // 雨傘、遮棚、泡泡：已經照實際外形擺好，不變形
     const fit = rayFit(), K = motionsOf(obj), I = new THREE.Matrix4(), { R } = FORM;
     // 版型上的法線 → 新表面的法線
     const formNormal = (p) => (Math.abs(p.x) < R[0] && Math.abs(p.y) < R[1] ? V(p.x / R[0] ** 2, p.y / R[1] ** 2, p.z / R[2] ** 2).normalize() : V(0, 0, Math.sign(p.z) || 1));

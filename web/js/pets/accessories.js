@@ -233,6 +233,20 @@ function aboveBase(a) {
   const f = a.fit.above;
   return surfaceHit(a, V(0, f.y, f.z));
 }
+// 直立的支架（集雨傘、遮棚）：底座站在實際外形上，整件維持原本的形狀，不逐點貼著身體變形
+function standBase(a, g) {
+  g.userData.rigid = true;
+  return a.place ? a.place(aboveBase(a)) : aboveBase(a);
+}
+// 硬殼的帽子和皇冠：頭頂是尖的角色（浮光魟）整頂戴在頭頂，不逐點貼著身體變形；額頭的寶石先往下讓開（脫下時移回）
+function perch(a, g, hat, up) {
+  if (!a.place) return;
+  g.userData.rigid = true;
+  hat.position.copy(a.place(V(a.C.x, a.C.y + a.R.y, a.C.z))).add(V(0, up, 0));
+  hat.rotation.set(0, 0, 0);
+  const cr = a.parts?.crystal;
+  if (cr) g.userData.moves = [[cr, a.place(surfaceHit(a, V(0, 1.5, 1)))]];
+}
 // 尾部配件：有尾巴的角色套在尾巴上，沒有的改掛在身體後下方的小支架
 // 配件以「Y 軸 = 尾巴方向、+Z = 朝上/朝外」建立
 function placeTail(g, a, obj) {
@@ -244,6 +258,7 @@ function placeTail(g, a, obj) {
     (g.userData.extra ||= []).push([m, obj]);
     return 'tail';
   }
+  if (a.fit.tailEnd) { const o = G('tail_end'); o.add(obj); if (onPart(g, a, a.fit.tailEnd, o)) return 'tail'; }
   const y = Math.max(a.fit.below.y * 0.55, -0.6 * a.R.y);
   const base = a.surf.point(0, y, 0, true);
   const nrm = a.surf.normal(0, y, true);
@@ -518,6 +533,7 @@ export const ITEMS = [
     build(a) {
       const g = G(this.id);
       const H = a.fit.helmet || {};
+      g.userData.rigid = true; // 泡泡維持圓形
       const rho = H.rho ?? Math.max(a.R.x, a.R.y) * 1.35 + 0.02;
       const S = a.C.clone().add(V(0, H.dy ?? 0.03, H.dz ?? 0));
       const yOpen = -(H.open ?? 0.5) * rho; // 下方開口（相對 S）
@@ -642,6 +658,7 @@ export const ITEMS = [
       }
       crown.position.copy(surfaceHit(a, V(0, 1, 0.3))).add(V(0, 0.005, 0));
       crown.rotation.x = 0.32;
+      perch(a, g, crown, 0.08);
       g.add(crown);
       return g;
     },
@@ -715,6 +732,7 @@ export const ITEMS = [
       hat.scale.setScalar(Math.max(0.7, Math.min(1, a.R.x / 0.5)));
       hat.position.copy(surfaceHit(a, V(0.08, 1, 0))).add(V(0, -0.02, 0));
       hat.rotation.z = -0.12;
+      perch(a, g, hat, 0.05);
       g.add(hat);
       return g;
     },
@@ -872,6 +890,11 @@ export const ITEMS = [
     id: 'ray_star_back', name: '星形背飾', cat: 'backside', tags: ['星星'], zones: ['back'],
     build(a) {
       const g = G(this.id), y = a.fit.back.y;
+      if (a.fit.shellBack) { // 晶殼蝸的背被殼蓋住：星星別在殼的後面
+        const o = G('shell_star');
+        o.add(star(0.085, '#f6dc86', 0.035)); add(o, gem(MINT, 0.022), 0, 0, 0.03);
+        if (onPart(g, a, a.fit.shellBack, o)) return g;
+      }
       g.add(loopBand(a, y, 0.045, 0.022, mat(LAV), { lift: 0.012, from: Math.PI - 0.9, to: Math.PI + 0.9, n: 14 }));
       const p = loopPoint(a, y, Math.PI, 0.03);
       add(g, star(0.085, '#f6dc86', 0.035), p.x, p.y, p.z).rotation.y = Math.PI;
@@ -908,6 +931,7 @@ export const ITEMS = [
       cap.add(stem);
       cap.position.set(a.C.x, a.C.y + y, a.C.z - 0.01);
       cap.rotation.x = -0.08;
+      perch(a, g, cap, 0.03);
       g.add(cap);
       return g;
     },
@@ -1284,7 +1308,7 @@ export const ITEMS = [
     id: 'dew_umbrella', name: '透明集雨傘', cat: 'head', tags: ['雨滴', '露水'], zones: ['above'],
     build(a) {
       const g = G(this.id);
-      const base = aboveBase(a);
+      const base = standBase(a, g);
       const topY = Math.max(a.top + 0.13, base.y + 0.28);
       const R = Math.max(0.46, a.R.x * 1.35), TH = 1.15, SY = 0.62; // 圓頂透明傘
       const rimY = topY - R * SY * (1 - Math.cos(TH)) * 0.35;
@@ -1540,7 +1564,7 @@ export const ITEMS = [
         add(o, gem('#f2d9f5', 0.02), 0.17 * sx, 0.0, 0.025);
       }
       if (!onPart(g, a, a.fit.shellTop, o)) {
-        const base = aboveBase(a);
+        const base = standBase(a, g);
         const lift = Math.max(0, a.top - base.y - 0.12);
         o.position.copy(base);
         o.children.forEach((c) => { c.position.y += lift; });
@@ -1889,6 +1913,7 @@ export const ITEMS = [
       g.userData.sway = (t) => { for (const [i, d] of drops.entries()) { d.rotation.x = Math.sin(t * 1.6 + i * 0.9) * 0.1; d.rotation.z = Math.sin(t * 1.3 + i * 1.4) * 0.06; } };
       // 貝貝：固定在扇貝前緣，露滴朝外垂下
       if (a.fit.trim && onPart(g, a, a.fit.trim, make(0.26, 0.95))) return g;
+      if (a.fit.trimBack && onPart(g, a, a.fit.trimBack, make(0.75, 0.24))) return g;
       // 其他角色：背部下緣的短弧形掛飾（不和前面的裙飾擠在一起）
       const y = Math.max(a.fit.waist.y - 0.06, -0.8 * a.R.y);
       const k = Math.sqrt(Math.max(0.05, 1 - (y / a.R.y) ** 2));

@@ -7,6 +7,7 @@
 //      → 底部貼平／底座 → 做卡榫、確認裝得上 → 匯出前檢查
 import { weld, components, openEdges, bounds, volumeArea, flipAll, offsetNormals, moved, wallSamples, median, capHoles, solidify, prism, box, surfacePoints, PointGrid, blunt, sharpCorners, flatness } from './geom.js';
 import { reshape } from './shape.js';
+import { JAR } from './jar.js';
 
 export const RULES = {
   sheet: 1.2, // 沒厚度的面加到 1.2 mm
@@ -25,6 +26,8 @@ export const RULES = {
 // 分開印的大件
 export const SPLIT = ['bakery_awning', 'dew_umbrella', 'axolotl_bubble_helmet', 'rabbit_nightcap', 'jelly_clear_hat', 'snail_leaf_cap'];
 const WHOLE = new Set(['rabbit_nightcap']), HEAD = /^(body|head|head_tip|bell|bell_dome|bell_rim)$/; // 會被其他部位割出缺口時就不分開印
+const SHEER = new Set(['dew_umbrella', 'jelly_clear_hat']); // 透明的部分（傘面、帽身）和玻璃罩用同樣的呈現方式
+const GLASS = [0xdc / 255, 0xf5 / 255, 1];
 const SOLID = new Set(['bell_dome']); // 本體上本來就要封成實心的罩子
 const STRUT = [0.86, 0.83, 0.92], BASE = [0.88, 0.85, 0.95];
 const EPS = 0.02; // 小於這個體積（mm³）的碎屑不算零件
@@ -37,6 +40,8 @@ export function buildPrint(M, input, opts = {}, progress = () => {}) {
 
   // ---------- 0. 外形調整（貝貝坐進殼裡、魟魚重建） ----------
   if (!input.shaped) input = reshape(input, RULES.sheet / o.height);
+  // 傘面、透明帽身和玻璃罩同一種顏色，才看得出是同一種透明材料
+  input = { ...input, parts: input.parts.map((p) => (p.clear && SHEER.has(p.own) ? { ...p, C: Float32Array.from(p.C, (_, i) => GLASS[i % 3]) } : p)) };
 
   // ---------- 1. 換算 ----------
   let lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
@@ -135,7 +140,9 @@ export function buildPrint(M, input, opts = {}, progress = () => {}) {
   if (!keep.length) throw new Error('所有零件都被刪除了');
 
   // ---------- 4. 分成一體的本體和分開印的件 ----------
-  const jar = input.jar, owns = [...new Set(keep.map((u) => u.part.own))].sort((a, b) => (a === jar?.own) - (b === jar?.own)); // 玻璃罩最後才罩上去
+  // 由裡到外裝：帽子先戴，雨傘和遮棚其次，罩子最後才罩上去；順序反了，裡面的配件會被罩子擋掉整件消失
+  const layer = (own) => (own === JAR ? 2 : own === 'dew_umbrella' || own === 'bakery_awning' ? 1 : 0);
+  const jar = input.jar, owns = [...new Set(keep.map((u) => u.part.own))].sort((a, b) => layer(a) - layer(b));
   const clearOwn = (own) => keep.some((u) => u.part.own === own && u.part.clear);
   const wantSplit = owns.filter((w) => w !== 'body' && !(o._keep || []).includes(w) && (SPLIT.includes(w) || (o.splitClear && clearOwn(w))));
   const pos = (man) => man.decompose().filter((c) => c.volume() > EPS).sort((a, b) => b.volume() - a.volume());
@@ -427,19 +434,14 @@ export function buildPrint(M, input, opts = {}, progress = () => {}) {
     if (inside && b.max[0] - b.min[0] > 6) { stable = true; trim = t; contact = area; }
   }
   const useBase = o.base === 'always' || (o.base === 'auto' && (input.floating || !stable || pieces.some((p) => p.own === jar?.own)));
-  if (useBase && jar) {
-    // 玻璃罩：罩口站在底座外圈，中間凸起的圓台卡住罩口，不會滑動
-    const at = [(jar.x - cx) * s, -(jar.z - cz) * s], rim = Math.min(...solidPieces.filter((p) => p.own === jar.own).map((p) => bb(p.man).lo[2]), z0), H = 3, r = jar.out * s + 2, step = Math.max(rim, z0) + 1.5;
-    const foot = uni([solid(prism([...at, rim - H], [...at, rim], r - 0.8, r, 64, BASE)), solid(prism([...at, rim - 1], [...at, step], jar.r * s - RULES.gap, jar.r * s - RULES.gap - 0.4, 64, BASE))]);
-    const ps = pos(uni([main.man, foot])); main.man = ps[0];
-    if (ps.length > 1) warnings.push({ id: 'base', level: 'bad', text: '底座沒有接到角色，請換一種底座設定。' });
-    trim = 0; z0 = rim - H; stable = true; baseMan = { r, H, posts: 0 };
-  } else if (useBase) {
-    const r = Math.max(12, Math.min(0.5 * Math.hypot(mb.hi[0] - mb.lo[0], mb.hi[1] - mb.lo[1]) * 0.62, 60)), H = 3, cxy = [G[0], G[1]]; let top = 0;
+  if (useBase) {
+    const r = Math.max(12, Math.min(0.5 * Math.hypot(mb.hi[0] - mb.lo[0], mb.hi[1] - mb.lo[1]) * 0.62, 60)), H = 3, cxy = jar ? [(jar.x - cx) * s, -(jar.z - cz) * s] : [G[0], G[1]]; let top = 0;
+    // 玻璃罩：罩口站在底座外圈，中間凸起的圓台卡住罩口，不會滑動；角色站在圓台上
+    const glass = jar && pieces.find((p) => p.own === jar.own), rim = glass ? bb(glass.man).lo[2] : 0, big = glass && jar.out * s + 2, plug = glass && jar.r * s - RULES.gap;
     // 站著的角色直接沉進底座；最低點不在底座上（例如垂下來的配件）時，改用支撐柱
-    for (const gapB of input.floating ? [Math.max(3, o.height * 0.05)] : [-0.8, 1.5]) {
+    for (const gapB of glass ? [z0 - rim - 1.5] : input.floating ? [Math.max(3, o.height * 0.05)] : [-0.8, 1.5]) {
       top = z0 - gapB; posts = [];
-      const parts = [solid(prism([...cxy, top - H], [...cxy, top], r, r - 0.8, 48, BASE))];
+      const parts = glass ? [solid(prism([...cxy, rim - H], [...cxy, rim], big - 0.8, big, 64, BASE)), solid(prism([...cxy, rim - 1], [...cxy, top], plug, plug - 0.4, 64, BASE))] : [solid(prism([...cxy, top - H], [...cxy, top], r, r - 0.8, 48, BASE))];
       if (gapB > 0) {
         // 支撐柱：從底座往上找到本體底面，插進去 1.5 mm
         const at = (x, y) => { const h = main.man.rayCast([x, y, top - 1], [x, y, mb.hi[2] + 5]); return h.length ? h[0].position[2] : null; };
@@ -459,16 +461,16 @@ export function buildPrint(M, input, opts = {}, progress = () => {}) {
       for (const p of solidPieces) { const v = p.man.intersect(uni(parts)).volume(); if (v > 0.05) p.man = p.man.subtract(uni(parts)); }
       break;
     }
-    trim = 0; z0 = top - H; stable = true; baseMan = { r, H, posts: posts.length };
+    trim = 0; z0 = (glass ? rim : top) - H; stable = true; baseMan = { r: glass ? big : r, H, posts: posts.length };
   } else {
     if (!stable) { trim = 0.6; warnings.push({ id: 'stand', text: input.floating ? '這隻是漂浮角色，沒有底座站不住。請在切片軟體加支撐，或把底座改成「自動」。' : '底部接觸面太小，可能站不穩。請在切片軟體加支撐或邊緣（brim），或加底座。' }); }
     const body = units.find((u) => u.part.own === 'body' && bounds(u.mesh.V).lo[2] < z0 + trim) || units[0];
     main.man = pos(main.man.subtract(boxMan([-1e3, -1e3, z0 - 99], [1e3, 1e3, z0 + trim], colorOf(body.id))))[0];
     z0 += trim;
-    for (const p of pieces) if (p.own === jar?.own) { p.how = '由上往下罩住整個貝殼，罩口直接站在桌面上'; p.man = p.man.subtract(boxMan([-1e3, -1e3, z0 - 99], [1e3, 1e3, z0], Array.from(p.man.getMesh().vertProperties.slice(3, 6)))); } // 沒有底座時，罩口和角色站在同一個平面
+    for (const p of pieces) if (p.own === jar?.own) { p.how = '由上往下罩住整隻，罩口直接站在桌面上'; p.man = p.man.subtract(boxMan([-1e3, -1e3, z0 - 99], [1e3, 1e3, z0], Array.from(p.man.getMesh().vertProperties.slice(3, 6)))); } // 沒有底座時，罩口和角色站在同一個平面
   }
   // 含配件總高調成指定尺寸（不含底座）
-  const all = [main.man, ...pieces.map((p) => p.man)], topZ = Math.max(...all.map((m) => bb(m).hi[2])), figBottom = useBase ? mb.lo[2] : z0, k = o.height / (topZ - figBottom);
+  const all = [main.man, ...pieces.map((p) => p.man)], topZ = Math.max(...all.map((m) => bb(m).hi[2])), figBottom = useBase ? (jar ? z0 + 3 : mb.lo[2]) : z0, k = o.height / (topZ - figBottom);
   const norm = (man) => man.translate(0, 0, -z0).scale(k);
 
   // ---------- 7. 匯出前檢查 ----------
@@ -512,12 +514,14 @@ export function buildPrint(M, input, opts = {}, progress = () => {}) {
     };
     const A = conv(one), L = conv(laid);
     const tag = (T) => Uint8Array.from(T, (id) => { const u = unitById.get(id); if (u) { visible.add(u); return u.cls === 'fail' ? 4 : u.cls === 'weak' ? 3 : fat.has(id) ? 1 : 0; } return strutSet.has(id) ? 2 : 0; });
+    const sheer = (T) => Uint8Array.from(T, (id) => { const q = unitById.get(id)?.part; return q && q.clear && SHEER.has(q.own) ? 1 : 0; });
+    A.S = sheer(A.T); L.S = sheer(L.T);
     A.T = tag(A.T); L.T = tag(L.T);
     const closed = watertight(L.V, L.F) === true, b = bounds(L.V), size = b.size;
     const fitsBed = (size[0] <= o.bed[0] && size[1] <= o.bed[1] || size[1] <= o.bed[0] && size[0] <= o.bed[1]) && size[2] <= o.bed[2];
     for (let i = 0; i < L.V.length; i += 3) { L.V[i] -= (b.lo[0] + b.hi[0]) / 2; L.V[i + 1] -= (b.lo[1] + b.hi[1]) / 2; L.V[i + 2] -= b.lo[2]; }
     L.V = separate(L.V, L.F); // 移到原點之後尾數會變，再確認一次沒有剛好重疊的點
-    return { own: p.own, name: p.name, main: !!p.main, pin: !!p.pin, how: p.how, pegs: p.pegs, dir: p.dir, glass: p.own === jar?.own, asm: A, print: L, size, volume: one.volume(), check: { closed, holes: !closed, single: parts.length === 1, bed: fitsBed, fit: p.fit } };
+    return { own: p.own, name: p.name, main: !!p.main, pin: !!p.pin, how: p.how, pegs: p.pegs, dir: p.dir, glass: p.own === JAR && !p.pin, asm: A, print: L, size, volume: one.volume(), check: { closed, holes: !closed, single: parts.length === 1, bed: fitsBed, fit: p.fit } };
   });
   for (const p of outPieces) {
     if (!p.check.closed) warnings.push({ id: 'closed', level: 'bad', text: `「${p.name}」有破洞或沒有封閉。` });
@@ -593,7 +597,7 @@ export function buildPrint(M, input, opts = {}, progress = () => {}) {
         const spots = pegSpots(man, dir), use = [], skinCol = Array.from(g.units.reduce((a, u) => (u.vol > a.vol ? u : a)).mesh.K.slice(0, 3)); // 最大那塊（帽身）的顏色
         for (const t of spots) { if (use.length >= 2) break; if (use.length && Math.hypot(t.a - use[0].a, t.b - use[0].b) < 7) continue; if (use.length && t.gap > use[0].gap + 4) continue; use.push(t); }
         for (const t of use) {
-          const col = WHOLE.has(own) ? skinCol : t.pinCol;
+          const col = WHOLE.has(own) || own === 'jelly_clear_hat' ? skinCol : t.pinCol; // 透明帽的卡榫看得到，跟帽身同色
           const hole = boxMan(...pegBox(t, RULES.gap, 0.4, t.base + 40), t.holeCol);
           const tip = boxMan(...pegBox(t, 0, 0, t.bottom + 0.3), col);
           // 卡榫上端收在配件外形以內，不會從帽子外面冒出來
@@ -611,7 +615,7 @@ export function buildPrint(M, input, opts = {}, progress = () => {}) {
       if (bump > 0.6) warnings.push({ id: 'insert', level: 'bad', text: `「${nm}」裝上時會卡到（重疊 ${bump.toFixed(1)} mm³），請改尺寸或換配件。` });
       if (!two && !pegs && own !== jar?.own) warnings.push({ id: 'peg', text: `「${nm}」找不到夠厚的位置放卡榫，需要用膠黏合。` });
       if (two && !i && !lugs) warnings.push({ id: 'peg', text: `「${nm}」的兩半沒有空間放定位榫，需要用膠黏合。` });
-      made.push({ own, name: nm + (two ? (i ? '（後片 B）' : '（前片 A）') : ''), man, pegs: two ? (i ? 0 : lugs) : pegs, fit: bump <= 0.6, how: two ? (plan.cut.n[0] ? '左右兩片，用定位銷合起來' : '前後兩片，用定位銷合起來') : own === jar?.own ? '由上往下罩住整個貝殼，罩口卡在底座圓台外圍' : dirName[x.d], dir });
+      made.push({ own, name: nm + (two ? (i ? '（後片 B）' : '（前片 A）') : ''), man, pegs: two ? (i ? 0 : lugs) : pegs, fit: bump <= 0.6, how: two ? (plan.cut.n[0] ? '左右兩片，用定位銷合起來' : '前後兩片，用定位銷合起來') : own === jar?.own ? '由上往下罩住整隻，罩口卡在底座圓台外圍' : dirName[x.d], dir });
     });
     if (two) { const n0 = plan.cut.n; if (n0[0]) { made[0].name = `${names[own] || own}（右片）`; made[1].name = `${names[own] || own}（左片）`; } else { made[0].name = `${names[own] || own}（後片）`; made[1].name = `${names[own] || own}（前片）`; } }
     for (const m of made) { m.cutN = two ? plan.cut.n.map((v) => v * (m === made[0] ? -1 : 1)) : null; m.strutIds = g.made; pieces.push(m); obstacleRaw = uni([obstacleRaw, m.man]); }
