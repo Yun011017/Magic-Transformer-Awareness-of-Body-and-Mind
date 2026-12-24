@@ -17,7 +17,7 @@ import os
 import cadquery as cq
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-VERSION = "v15"          # 目前版本（只記在這裡和 README 的版本表，檔名不帶版本號）
+VERSION = "v16"          # 目前版本（只記在這裡和 README 的版本表，檔名不帶版本號）
 
 # ---------------------------------------------------------------- 參數
 # ── 待量測（改這裡再重跑） ─────────────────────────────
@@ -57,9 +57,9 @@ AMOLED_Z0 = AMOLED_Z1 - AMOLED_T        # 29.5
 DECK_R = R_IN - 0.3     # 面板／平台外半徑
 
 # ── 實際高度 ────────────────────────────────────────
-SENSE_Z0 = 35.5         # 感測平台底面（v10 加高 5.5：指套收納格要 8 mm 深，格底 29.5）
-SENSE_Z1 = SENSE_Z0 + 2.0               # 37.5 感測平台頂面
-Z_SPLIT = SENSE_Z1 + 2.0                # 39.5 上蓋／底殼分模面
+SENSE_Z0 = 41.5         # 感測平台底面（v16 再加高 6：指套扣著按扣頭要收得下，收納格 14 mm 深，格底 29.5 不變）
+SENSE_Z1 = SENSE_Z0 + 2.0               # 43.5 感測平台頂面
+Z_SPLIT = SENSE_Z1 + 2.0                # 45.5 上蓋／底殼分模面
 FACE_Z = Z_SPLIT + 0.5                  # 螢幕面板正面（朝下）
 MIRROR_C = DECK_TOP + FACE_Z            # 顯示座標 z → 實際 z = MIRROR_C − z
 Z_TOP = FACE_Z + 20.5                   # 60.5 上蓋內頂（螢幕壓片到上蓋頂板內面留 0.4）
@@ -96,9 +96,10 @@ LATCH_R0 = 44.2
 H_HOLES = [(sx * 27.6, sy * 27.6) for sx in (-1, 1) for sy in (-1, 1)]
 PPG_XY = (18.0, -14.0)          # 感測平台上的 PPG（下面零件 ≤ 11 mm）
 # GSR 指套收納格（v10）：兩個指套各 20×30×10，並排放 → 內部 32×43、深 8（加上到螢幕面板的 2.5 = 10.5）
-CUFF_C, CUFF_SIZE, CUFF_DEPTH = (-20.5, 2.0), (32.0, 43.0), 8.0
+CUFF_C, CUFF_SIZE, CUFF_DEPTH = (-20.5, 2.0), (32.0, 43.0), 14.0   # v16：8 → 14（指套 10＋按扣頭約 6，軟的會壓扁一點）
 CUFF_ITEM = (30.0, 20.0, 10.0)   # 一個指套（x, y, 厚）
 GSR_HOLE = (-20.5, 2.0)         # GSR 指套線從收納格底部中間出來
+GSR_HOLE_D = 20.0               # v16：按扣頭（實測 Ø18）從底下穿上來，留 2 mm
 PASS_ANG = (172, 200)           # 上蓋→底殼的線從鉸鏈旁邊穿過兩片平台
 PASS_R = (40.5, 45.2)
 MOTOR_XY = (37.0, -16.0)
@@ -220,7 +221,7 @@ SHELL_OUT_R = [0, 8.0, 12.0, 0, 0]
 SHELL_IN_PTS = [(0, FLOOR), (R_IN, FLOOR), (R_IN, Z_SPLIT + 1), (0, Z_SPLIT + 1)]
 SHELL_IN_R = [0, 4.0, 0, 0]
 # 上蓋外形：接合處一小段直邊 → 大圓頂
-Z_DOME = Z_SPLIT + 22.0   # 61.5 上蓋外頂高度（總高）
+Z_DOME = Z_SPLIT + 22.0   # 67.5 上蓋外頂高度（總高）
 LID_OUT_PTS = [(0, Z_SPLIT), (R_RIM, Z_SPLIT), (R_RIM, Z_SPLIT + 7.0), (34.0, Z_DOME), (0, Z_DOME)]
 LID_OUT_R = [0, 0, 12.0, 14.0, 0]
 # 上蓋內腔：面板（到 z 43）需要直壁 R_IN，上面只剩螢幕和壓片，內腔跟著圓頂縮
@@ -406,7 +407,7 @@ def bottom_shell():
             off = math.degrees(3.6 / R_IN) * side
             s = s.union(radial_box(ang + off, R_IN - 1.1, 1.2, 2.4, FLOOR, SENSE_Z0))
         # 兩條肋之間的橫樑（線從中間穿過去），兩端完整埋進肋裡
-        for zc in (9, 20, 31):
+        for zc in (9, 20, 31, 37):   # v16 平台加高，多一根橫樑
             # v6：平面方塊（內面比兩條肋再往內 0.8 mm，避免兩個面只差 0.3 mm）
             s = s.union(radial_box(ang, (R_IN - 3.1 + R_IN - 1.2) / 2, 2 * 3.6, 1.9, zc, zc + 2))
 
@@ -586,9 +587,10 @@ def sensor_deck():
             .center(*CUFF_C).rect(CUFF_SIZE[0] + 2.4, CUFF_SIZE[1] + 2.4)
             .extrude(CUFF_DEPTH + 1.2).edges("|Z").fillet(4.2))
     s = s.union(wall).cut(cuff)
-    s = s.cut(cyl(2.6, 0, 60, GSR_HOLE))
-    for dx in (-4.5, 4.5):
-        s = s.cut(box(GSR_HOLE[0] + dx, GSR_HOLE[1], SENSE_Z1 - CUFF_DEPTH - 0.6, 1.6, 3.5, 3))
+    s = s.cut(cyl(GSR_HOLE_D / 2, 0, 80, GSR_HOLE))
+    # 束線帶孔：放在大孔右邊，兩個孔夾住從格底下面走過來的線（線在格底下面綁住，拉力不會傳到按扣）
+    for dy in (-3.0, 3.0):
+        s = s.cut(box(GSR_HOLE[0] + GSR_HOLE_D / 2 + 3.0, GSR_HOLE[1] + dy, SENSE_Z1 - CUFF_DEPTH - 0.6, 3.5, 1.6, 3))
     # 指尖取出凹口（每個指套一個）
     for dy in (-CUFF_SIZE[1] / 4, CUFF_SIZE[1] / 4):
         s = s.cut(cyl(5, SENSE_Z1 - CUFF_DEPTH + 2.0, SENSE_Z1 + 1, (CUFF_C[0] + CUFF_SIZE[0] / 2, CUFF_C[1] + dy)))
