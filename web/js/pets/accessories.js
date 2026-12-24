@@ -238,6 +238,15 @@ function standBase(a, g) {
   g.userData.rigid = true;
   return a.place ? a.place(aboveBase(a)) : aboveBase(a);
 }
+// 硬殼的帽子和皇冠：頭頂是尖的角色（浮光魟）整頂戴在頭頂，不逐點貼著身體變形；額頭的寶石先往下讓開（脫下時移回）
+function perch(a, g, hat, up) {
+  if (!a.place) return;
+  g.userData.rigid = true;
+  hat.position.copy(a.place(V(a.C.x, a.C.y + a.R.y, a.C.z))).add(V(0, up, 0));
+  hat.rotation.set(0, 0, 0);
+  const cr = a.parts?.crystal;
+  if (cr) g.userData.moves = [[cr, a.place(surfaceHit(a, V(0, 1.5, 1)))]];
+}
 // 尾部配件：有尾巴的角色套在尾巴上，沒有的改掛在身體後下方的小支架
 // 配件以「Y 軸 = 尾巴方向、+Z = 朝上/朝外」建立
 function placeTail(g, a, obj) {
@@ -648,6 +657,7 @@ export const ITEMS = [
       }
       crown.position.copy(surfaceHit(a, V(0, 1, 0.3))).add(V(0, 0.005, 0));
       crown.rotation.x = 0.32;
+      perch(a, g, crown, 0.08);
       g.add(crown);
       return g;
     },
@@ -721,6 +731,7 @@ export const ITEMS = [
       hat.scale.setScalar(Math.max(0.7, Math.min(1, a.R.x / 0.5)));
       hat.position.copy(surfaceHit(a, V(0.08, 1, 0))).add(V(0, -0.02, 0));
       hat.rotation.z = -0.12;
+      perch(a, g, hat, 0.05);
       g.add(hat);
       return g;
     },
@@ -914,6 +925,7 @@ export const ITEMS = [
       cap.add(stem);
       cap.position.set(a.C.x, a.C.y + y, a.C.z - 0.01);
       cap.rotation.x = -0.08;
+      perch(a, g, cap, 0.03);
       g.add(cap);
       return g;
     },

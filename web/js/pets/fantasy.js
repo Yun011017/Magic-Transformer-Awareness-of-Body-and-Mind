@@ -527,6 +527,7 @@ const F3 = {
     rings: pair('ear_L', 'ear_R', (sx, part) => ({ part, child: 0, pos: [0, 0.2, 0], rx: 0.1, rz: 0.056 })),
     clip: { part: 'ear_R', child: 0, pos: [0, -0.2, 0.05], rot: [0, 0, 0] },
     seat: { part: 'moon' },
+    chain: [[0.235, -0.42, 0.26], [0.42, -0.25, 0.26]], // 月亮擋在身體側邊：垂鏈掛到月亮正面
     moonHang: { part: 'moon', pos: [0.47, -0.13, 0.11] },
     feet: pair('paw_L', 'paw_R', (sx, part) => ({ part, pos: [0, 0.0, 0], r: 0.086 })),
     sash: { y: -0.27 },
@@ -1165,6 +1166,7 @@ export const FANTASY_ITEMS = [
       // 掛在下擺側邊：短短一段、輕輕垂著（不擋胸前水晶與臉）
       const yA = s.y - tilt * Math.cos(1.1) - 0.05;
       const A = ePoint(a, yA, 0.72, s.lift + 0.045).p, B = ePoint(a, yA - 0.015, 1.45, s.lift + 0.05).p;
+      const on = fit3(a).chain; if (on) [A, B].forEach((p, i) => p.set(...on[i]).add(a.C));
       // 兩端小銀扣
       for (const p of [A, B]) { const k = add(g, new THREE.Mesh(new THREE.TorusGeometry(0.008, 0.0025, 8, 24), metal('silver')), p.x, p.y, p.z); k.userData.noClash = true; }
       // 中央小水滴（跟著弧底）

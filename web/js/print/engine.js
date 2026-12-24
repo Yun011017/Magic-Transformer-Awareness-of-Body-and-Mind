@@ -139,7 +139,9 @@ export function buildPrint(M, input, opts = {}, progress = () => {}) {
   if (!keep.length) throw new Error('所有零件都被刪除了');
 
   // ---------- 4. 分成一體的本體和分開印的件 ----------
-  const jar = input.jar, owns = [...new Set(keep.map((u) => u.part.own))].sort((a, b) => (a === jar?.own) - (b === jar?.own)); // 玻璃罩最後才罩上去
+  // 由裡到外裝：帽子先戴，雨傘和遮棚其次，罩子最後才罩上去；順序反了，裡面的配件會被罩子擋掉整件消失
+  const layer = (own) => (own === JAR ? 2 : own === 'dew_umbrella' || own === 'bakery_awning' ? 1 : 0);
+  const jar = input.jar, owns = [...new Set(keep.map((u) => u.part.own))].sort((a, b) => layer(a) - layer(b));
   const clearOwn = (own) => keep.some((u) => u.part.own === own && u.part.clear);
   const wantSplit = owns.filter((w) => w !== 'body' && !(o._keep || []).includes(w) && (SPLIT.includes(w) || (o.splitClear && clearOwn(w))));
   const pos = (man) => man.decompose().filter((c) => c.volume() > EPS).sort((a, b) => b.volume() - a.volume());
