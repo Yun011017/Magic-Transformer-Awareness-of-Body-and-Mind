@@ -17,7 +17,7 @@ import os
 import cadquery as cq
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-VERSION = "v14"          # 目前版本（只記在這裡和 README 的版本表，檔名不帶版本號）
+VERSION = "v15"          # 目前版本（只記在這裡和 README 的版本表，檔名不帶版本號）
 
 # ---------------------------------------------------------------- 參數
 # ── 待量測（改這裡再重跑） ─────────────────────────────
@@ -115,7 +115,7 @@ CLAMP_SCREW_ANG = [-30, 90, 245]
 CLAMP_SCREW_R = 40.0
 LEG_ANG = [40, 130, -80]         # 螢幕背面壓片
 USB_NOTCH = (190, 222)           # AMOLED USB-C 彎頭線出口（朝鉸鏈）
-WIRE_NOTCH = (150, 184)          # 燈環三條線穿線槽（v14：20° → 34°，焊點位置差一點也對得到）
+WIRE_NOTCH = (155, 190)          # 燈環焊點區（v15：實物焊點在 172°–200°，跟 USB-C 缺口連成一個開口）
 TIE_ANG = [172, 198]             # 面板背面束線座（靠鉸鏈）
 DECK_SCREW_ANG = [45, 165, 285]  # 兩片平台各 3 顆 M2 螺絲
 DECK_SCREW_R = 43.3
@@ -633,8 +633,8 @@ def ring_clamp():
         c = c.cut(cyl(1.15, CLAMP_Z0 - 1, RING_Z0 + 1, xy))
         c = c.cut(cyl(2.1, CLAMP_Z0 - 1, CLAMP_Z0 + 1.0, xy))     # 螺絲頭沉孔
     c = c.cut(sector(20, 45, USB_NOTCH[0], USB_NOTCH[1], CLAMP_Z0 - 1, RING_Z0 + 1))
-    # 燈環線穿線槽（封閉長孔，內外圈保留，壓環才不會斷成兩段）
-    c = c.cut(sector(28.0, 33.5, WIRE_NOTCH[0], WIRE_NOTCH[1], CLAMP_Z0 - 1, RING_Z0 + 1))
+    # v15：燈環焊點區直接開到外緣，和 USB-C 缺口連成一個 155°–222° 的大缺口（壓環變 C 形，3 顆螺絲照樣壓住）
+    c = c.cut(sector(20, 45, WIRE_NOTCH[0], USB_NOTCH[0] + 1, CLAMP_Z0 - 1, RING_Z0 + 1))
     # 往下的腳＋壓住螢幕背面的壓片
     for a in LEG_ANG:
         r_mid = AMOLED_D / 2 + 0.4 + 0.75
