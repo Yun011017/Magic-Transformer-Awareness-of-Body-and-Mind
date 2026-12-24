@@ -6,7 +6,7 @@
 //      → 大件分開 → 懸空的配件貼到表面、合成一體並補連接
 //      → 底部貼平／底座 → 做卡榫、確認裝得上 → 匯出前檢查
 import { weld, components, openEdges, bounds, volumeArea, flipAll, offsetNormals, moved, wallSamples, median, capHoles, solidify, prism, box, surfacePoints, PointGrid, blunt, sharpCorners, flatness } from './geom.js';
-import { reshape } from './shape.js';
+import { reshape } from './shape.js?v=2';
 import { JAR } from './jar.js';
 
 export const RULES = {

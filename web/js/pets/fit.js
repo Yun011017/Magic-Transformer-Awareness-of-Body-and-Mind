@@ -42,6 +42,7 @@ export const FIT = {
     // 耳朵：量尺夾夾在耳朵下半段
     clips: pair('ear_L', 'ear_R', (sx, part) => ({ part, pos: [0.376 * sx, -0.318, 0], rot: [0, 0, 0.78 * sx], scale: 0.9 })),
     feet: pair('paw_L', 'paw_R', (sx, part) => ({ part, pos: [0, -0.03, 0.01], rot: [0, 0, 0], scale: 0.85 })),
+    bagUnder: ['moon'], // 側背的包包掛在月亮外面，不會陷進月亮裡
     // 月亮擋在身體兩側：側邊的掛飾掛在月亮正面
     shellSide: { part: 'moon', pos: [0.37, -0.14, 0.14], rot: [0, -PI / 2, 0], scale: 0.9 },
     lantern: { part: 'moon', pos: [-0.37, -0.2, 0.16], rot: [0, -0.2, 0] },
@@ -70,6 +71,7 @@ export const FIT = {
     waist: { y: -0.27 },
     back: { y: -0.1 },
     side: { y: -0.2, phiFront: 1.05, phiBack: 1.8 },
+    under: ['belly'],
     wings: true,
     // 兩根短角：角套套在角的根部，角尖從爆米花裡冒出來
     pairTop: pair('horn_L', 'horn_R', (sx, part) => ({ part, pos: [0, -0.06, 0], rot: [0, 0, 0], scale: 1 })),
@@ -87,6 +89,7 @@ export const FIT = {
     back: { y: 0.2 },
     side: { y: 0.1 },
     below: { y: -0.15 },
+    cape: { y: 0.13, tilt: 0.16, flare: 0.05 }, // 短披風的領圈貼著傘頂，布料往下蓋過傘緣的波浪邊
     clips: pair('tentacle_1', 'tentacle_5', (sx, part) => ({ part, pos: [0, -0.33, 0.045], rot: [0, 0, PI / 2], scale: 0.95 })),
     feet: pair('tentacle_2', 'tentacle_4', (sx, part) => ({ part, pos: [0, -0.56, 0], scale: 0.8 })),
     mic: { part: 'tentacle_5', pos: [0, -0.24, 0] },
@@ -99,6 +102,7 @@ export const FIT = {
     neck: { y: -0.045, lift: 0.022, pend: 0.62 },
     waist: { y: -0.25 },
     chest: { lift: 0.075 },
+    under: ['collar'], // 短披風蓋在葉領外面
     back: { y: 0.0 },
     side: { y: -0.2, phiBack: 2.0 },
     clips: pair('leaf_L', 'leaf_R', (sx, part) => ({ part, pos: [0.02 * sx, 0.42, 0.045], rot: [0, 0.65 * sx, PI / 2], scale: 1 })),
@@ -124,7 +128,9 @@ export const FIT = {
     neck: { y: -0.1 },
     waist: { y: -0.2 },
     back: { y: 0.04 },
-    side: { y: -0.05, phi: 0.95 },
+    side: { y: -0.12, phi: 0.95 },
+    // 短披風：領圈從下巴斜斜繞過肚子一圈（雙翼下面），整圈貼著身體
+    cape: { y: (t) => -0.255 + 0.065 * Math.cos(t) - 0.03 * (1 - Math.cos(2 * t)), tilt: 0, flare: 0.03, h: 0.17, spans: [[0.45, PI * 2 - 0.45]] },
     wings: true,
     clips: pair('fin_L', 'fin_R', (sx, part) => ({ part, pos: [0.45 * sx, 0.05, 0.06], rot: [0, 0, 0], scale: 0.95 })),
     tail: { mount: 'tail', axis: 'y', scale: 0.8 },
@@ -178,6 +184,8 @@ export function anchorFor(pet) {
   a.fit = fitFor(a);
   if (pet.refit) a.refit = (obj) => pet.refit(obj);
   if (pet.place) a.place = (p) => pet.place(p);
+  if (pet.girth) a.girth = (t, y) => pet.girth(t, y);
+  if (pet.wing) a.wing = (x) => pet.wing(x);
   // 角色在「臉那一層」座標裡的最高點（遮棚、集雨傘要架在角、葉子、觸角的上面）
   pet.root.updateMatrixWorld(true);
   const box = new THREE.Box3().setFromObject(pet.root, true);

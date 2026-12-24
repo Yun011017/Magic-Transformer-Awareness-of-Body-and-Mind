@@ -307,6 +307,26 @@ function sideSpot(a, side, lift, dy = 0) {
   const phi = f.phi * side;
   return { p: loopPoint(a, f.y + dy, phi, lift), n: outward(phi), phi };
 }
+// 雙翼寬大的角色（浮光魟）：側背的東西用一條帶子繞過翅膀、掛在翅膀下面，整件不變形，拍翅時跟著翅膀走。
+// 其他角色回傳 false，照原本的方式背在身上
+function hangOnWing(g, a, sx, obj, top, color, w = 0.036) {
+  if (!a.wing) return false;
+  const { x, fin, line } = a.wing(0.6), o = G('wing_strap'), low = line.reduce((p, q) => (q.p.y < p.p.y ? q : p)).p, y = low.y - 0.035;
+  // 帶子繞翅膀一圈，最下面往下收到包包頂端
+  const pts = line.map(({ p, n }) => { const k = Math.max(0, 1 - Math.abs(p.z - low.z) / 0.07) * (n.y < 0 ? 1 : 0), q = p.clone().addScaledVector(n, 0.014); q.y += (y - q.y) * k; return q.setX(x * sx); });
+  o.add(ribbon(pts, line.map(({ n }) => n), w, 0.018, mat(color), true));
+  obj.position.set(x * sx, y - top + 0.012, low.z);
+  obj.rotation.set(0, 0.25 * sx, 0);
+  o.add(obj);
+  rideWing(g, a, sx, o, x, fin);
+  return true;
+}
+function rideWing(g, a, sx, o, x, fin) {
+  o.position.set(-fin.x * sx, -fin.y, -fin.z);
+  o.userData.ride = { x: x * sx, pos: o.position.clone(), quat: o.quaternion.clone() };
+  g.userData.rigid = true;
+  (g.userData.extra ||= []).push([a.parts[sx < 0 ? 'fin_L' : 'fin_R'], o]);
+}
 // 帶條紋的杯子（爆米花杯）
 function stripedCup(rTop, rBot, h, colA, colB, n = 10) {
   let geo = new THREE.CylinderGeometry(rTop, rBot, h, n, 1, true).toNonIndexed();
@@ -504,29 +524,7 @@ export const ITEMS = [
   },
   {
     id: 'rabbit_star_cape', name: '星紋短披風', cat: 'clothes', tags: ['星星'], zones: ['back'],
-    build(a) {
-      const g = G(this.id);
-      const zs = a.R.z / a.R.x;
-      if (a.fit.wings) return mantle(g, a, PURPLE, '#9c82d6', MINT, true);
-      const cape = G('cape');
-      const A0 = { ...a, C: V(0, 0, 0) };
-      const y = a.fit.neck.y + 0.13, h = 0.22;
-      const k = Math.sqrt(Math.max(0.05, 1 - (y / a.R.y) ** 2));
-      const rTop = a.R.x * k + 0.03;
-      add(cape, capePanel(rTop, rTop + 0.13, h, 0.42, Math.PI * 2 - 0.42, PURPLE, zs), 0, y + 0.01, 0);
-      cape.add(loopBand(A0, y + 0.015, 0.055, 0.035, mat('#9c82d6'), { lift: 0.035, n: 30 }));
-      const f = loopPoint(A0, y + 0.015, 0, 0.06);
-      add(cape, gem(MINT, 0.03), f.x, f.y, f.z);
-      for (const [th, yy] of [[1.2, -0.1], [-1.2, -0.1], [2.1, -0.07], [-2.1, -0.07], [Math.PI, -0.12], [1.7, -0.17], [-1.7, -0.17], [2.6, -0.17], [-2.6, -0.17]]) {
-        const r = rTop + ((-yy - 0.01) / h) * 0.13 + 0.014;
-        const s = add(cape, star(0.026, GOLD, 0.012), Math.sin(th) * r, y + yy, Math.cos(th) * r * zs);
-        facing(s, outward(th));
-      }
-      cape.position.copy(a.C);
-      cape.rotation.x = 0.3;
-      g.add(cape);
-      return g;
-    },
+    build(a) { return shortCape(G(this.id), a, PURPLE, '#9c82d6', MINT, { stars: true }); },
   },
   {
     id: 'axolotl_bubble_helmet', name: '透明泡泡頭罩', cat: 'head', tags: ['泡泡'], zones: ['helmet'],
@@ -665,13 +663,13 @@ export const ITEMS = [
   },
   {
     id: 'dragon_cape', name: '冒險短披風', cat: 'clothes', tags: ['冒險'], zones: ['back'],
-    build(a) { return mantle(G(this.id), a, MAUVE, '#b47ea8', GOLD, false); },
+    build(a) { return shortCape(G(this.id), a, MAUVE, '#b47ea8', GOLD, { trim: '#f3dcbc' }); },
   },
   {
     id: 'dragon_bag', name: '斜背小包', cat: 'backside', tags: ['冒險'], zones: ['side_r'],
     build(a) {
       const g = G(this.id), f = a.fit.side;
-      g.add(sideStrap(a, f.phiFront, f.phiBack, f.y + 0.04, 0.75 * a.R.y, 0.035, 0.04, LAV, (y) => (y < f.y + 0.2 ? (f.y + 0.2 - y) * 0.4 : 0)));
+      if (!a.wing) g.add(sideStrap(a, f.phiFront, f.phiBack, f.y + 0.04, 0.75 * a.R.y, 0.035, 0.04, LAV, (y) => (y < f.y + 0.2 ? (f.y + 0.2 - y) * 0.4 : 0)));
       const phi = (f.phiFront + f.phiBack) / 2, y = f.y - 0.07;
       const c = loopPoint(a, y, phi, 0.1);
       const bag = G('bag');
@@ -686,6 +684,7 @@ export const ITEMS = [
       bag.add(flap);
       add(bag, gem(MINT, 0.024), 0, 0.03, 0.05);
       for (const sx of [-1, 1]) add(bag, new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.03, 0.03), gold()), 0.085 * sx, 0.075, 0);
+      if (hangOnWing(g, a, 1, bag, 0.115, LAV)) return g;
       bag.position.copy(c);
       facing(bag, outward(phi));
       g.add(bag);
@@ -766,7 +765,7 @@ export const ITEMS = [
     build(a) {
       const g = G(this.id), f = a.fit.side;
       const collar = a.pet === 'sprout' ? (y) => (y < 0.02 && y > -0.24 ? 0.06 : 0) : () => 0;
-      g.add(sideStrap(a, f.phiFront, f.phiBack, f.y + 0.02, 0.77 * a.R.y, 0.03, 0.042, SAGE, collar));
+      if (!a.wing) g.add(sideStrap(a, f.phiFront, f.phiBack, f.y + 0.02, 0.77 * a.R.y, 0.03, 0.042, SAGE, collar));
       const phi = (f.phiFront + f.phiBack) / 2, y = f.y - 0.08;
       const c = loopPoint(a, y, phi, 0.15);
       const bag = G('acorn');
@@ -775,6 +774,7 @@ export const ITEMS = [
       add(bag, lowBall(SAGE, 0.1, 1, [1.02, 0.55, 1]), 0, 0.045, 0);
       add(bag, new THREE.Mesh(new THREE.ConeGeometry(0.018, 0.05, 5), mat('#93a777')), 0.005, 0.1, 0).rotation.z = -0.3;
       add(bag, gem(GOLD, 0.02), 0, 0.04, 0.095).material = gold();
+      if (hangOnWing(g, a, 1, bag, 0.13, SAGE)) return g;
       bag.position.copy(c);
       facing(bag, outward(phi));
       g.add(bag);
@@ -1086,7 +1086,14 @@ export const ITEMS = [
       const st = add(clamp, star(0.04, '#b79be6', 0.02), -0.02, -0.08, 0.06);
       st.rotation.z = 0.3;
       // 月眠兔：夾在月牙右下的邊緣；其他角色：側邊小支架
-      if (!onPart(g, a, a.fit.clamp, clamp)) {
+      if (a.wing) { // 浮光魟：夾在翅膀前緣
+        const { x, fin, line } = a.wing(0.52), e = line.reduce((p, q) => (q.p.z > p.p.z ? q : p)).p, out = V(0.35, 0, 0.94).normalize(), o = G('wing_clamp');
+        clamp.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(out, V(0, 1, 0).cross(out), V(0, 1, 0)));
+        st.position.set(-0.005, -0.04, 0.03); // 星星貼著夾子，不會懸空
+        clamp.position.copy(e).setX(x).addScaledVector(out, 0.02);
+        o.add(clamp);
+        rideWing(g, a, 1, o, x, fin);
+      } else if (!onPart(g, a, a.fit.clamp, clamp)) {
         const s = sideSpot(a, 1, 0.02, -0.02);
         const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.12, 5), mat(LAV_D));
         arm.position.copy(s.p).addScaledVector(s.n, 0.05);
@@ -1132,7 +1139,7 @@ export const ITEMS = [
       const g = G(this.id);
       const f = a.fit.side;
       // 斜掛的薰衣草色背帶（只繞身體左半邊，不擋正面）
-      g.add(loopBand(a, f.y + 0.06, 0.04, 0.022, mat(LAV), { lift: 0.025, from: -Math.PI + 0.4, to: -0.35, n: 16 }));
+      if (!a.wing) g.add(loopBand(a, f.y + 0.06, 0.04, 0.022, mat(LAV), { lift: 0.025, from: -Math.PI + 0.4, to: -0.35, n: 16 }));
       const s = sideSpot(a, -1, 0.1, 0.02);
       const tank = G('tank');
       const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.06, 0.13, 3, 8), mat('#a8e3cf'));
@@ -1144,6 +1151,7 @@ export const ITEMS = [
       const capk = add(tank, new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.028, 0.025, 8), gold()), 0.068, 0.0, 0);
       capk.rotation.z = Math.PI / 2;
       for (const y of [-0.07, 0.07]) add(tank, new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.025, 0.13), mat(LAV)), -0.04, y, -0.01);
+      if (hangOnWing(g, a, -1, tank, 0.12, LAV)) return g;
       tank.position.copy(s.p);
       tank.rotation.y = s.phi;
       g.add(tank);
@@ -1473,7 +1481,7 @@ export const ITEMS = [
       add(o, gem(GOLD, 0.03), 0, 0.33, 0).material = gold();
       for (const sx of [-1, 1]) add(o, gem(MINT, 0.022), Math.cos(-0.9) * 0.125 * sx, 0.17, Math.sin(0.9) * 0.125 * sx).rotation.z = Math.PI / 2;
       if (!onPart(g, a, a.fit.shellTop, o)) {
-        o.position.copy(aboveBase(a)).add(V(0, 0.01, 0));
+        o.position.copy(standBase(a, g)).add(V(0, 0.01, 0));
         o.scale.setScalar(sc(a));
         g.add(o);
       }
@@ -1927,30 +1935,76 @@ export const ITEMS = [
   },
 ];
 
-// 有翅膀（或大鰭）的角色：披風改成披在肩上、背後留開口
-function mantle(g, a, color, collarColor, claspColor, stars) {
-  const f = a.fit.neck, y = f.y, h = 0.22, tilt = a.fit.wings ? -0.07 : -0.04;
-  const k = Math.sqrt(Math.max(0.05, 1 - (y / a.R.y) ** 2));
-  const rTop = a.R.x * k + 0.04, zs = a.R.z / a.R.x;
-  const back = a.fit.wings ? 2.0 : 2.6;
-  for (const [t0, t1] of [[0.5, back], [Math.PI * 2 - back, Math.PI * 2 - 0.5]]) {
-    const pnl = capePanel(rTop, rTop + 0.12, h, t0, t1, color, zs);
-    pnl.position.set(a.C.x, a.C.y + y + 0.01, a.C.z);
-    pnl.rotation.x = -0.12;
-    g.add(pnl);
-    if (stars) for (const t of [t0 + 0.4, (t0 + t1) / 2 + 0.1, t1 - 0.4]) {
-      const r = rTop + 0.06 + 0.012;
-      const s = star(0.026, GOLD, 0.012);
-      s.position.set(a.C.x + Math.sin(t) * r, a.C.y + y - 0.1, a.C.z + Math.cos(t) * r * zs);
-      facing(s, outward(t));
-      g.add(s);
+// 短披風的共用版型（星紋短披風、冒險短披風）：領口往前傾，前緣落在臉的下方，不擋眼睛和腮紅
+// o：{ stars 金色小星星, trim 滾邊顏色（下襬做成尖角，下襬和前緣各一道寬邊，上面再一道細線） }
+function shortCape(g, a, color, collarColor, claspColor, o) {
+  // 版型：領圈高度、前後傾斜、外擴、長度、布的範圍（θ=0 在正前方）。有翅膀的角色背後留開口
+  const TAU = Math.PI * 2, wings = a.fit.wings, D = wings ? { y: a.fit.neck.y + 0.02, tilt: -0.16, flare: 0.07, h: 0.2, spans: [[0.5, 2.0], [TAU - 2.0, TAU - 0.5]] } : { y: a.fit.neck.y + 0.145, tilt: 0.3, flare: 0.07, h: 0.22, spans: [[0.42, TAU - 0.42]] };
+  const f = { ...D, ...a.fit.cape }, yAt = typeof f.y === 'function' ? f.y : () => f.y;
+  const cape = G('cape');
+  cape.position.copy(a.C);
+  cape.rotation.x = f.tilt;
+  g.add(cape);
+  // girth(θ, y)：身體（和裡面的衣物）在這個方向、這個高度的半徑。領圈貼著它繞一圈，布料從領圈垂下、遇到突出的地方就蓋過去
+  const draw = (girth) => {
+    for (const c of [...cape.children]) { cape.remove(c); c.traverse((m) => m.geometry?.dispose()); }
+    const NT = 72, NV = 16, pick = (T, fn) => T.map((_, i) => fn(i)), at = (T, i) => T[(i + NT) % NT];
+    const smooth = (T, k, grow) => { let S = grow ? pick(T, (i) => Math.max(at(T, i - 1), T[i], at(T, i + 1))) : T; for (let q = 0; q < k; q++) { const R = S; S = pick(R, (i) => (at(R, i - 1) + 2 * R[i] + at(R, i + 1)) / 4); } return S; };
+    const th = Array.from({ length: NT }, (_, i) => (i / NT) * TAU);
+    const neck = smooth(th.map((t) => Math.max(...[-0.03, 0, 0.03].map((d) => girth(t, yAt(t) + d))) + 0.02), 4, true);
+    const rows = [neck];
+    for (let j = 1; j <= NV; j++) { const v = j / NV, B = smooth(th.map((t) => girth(t, yAt(t) - f.h * v) + 0.02), 3, true); rows.push(pick(neck, (i) => Math.max(rows[j - 1][i], neck[i] + f.flare * v, B[i]))); }
+    const r = (t, v) => { const u = ((((t / TAU) * NT) % NT) + NT) % NT, w = Math.max(0, Math.min(NV - 0.001, v * NV)), i = Math.floor(u) % NT, j = Math.floor(w), p = u - Math.floor(u), q = w - j, l = (R) => R[i] * (1 - p) + R[(i + 1) % NT] * p; return l(rows[j]) * (1 - q) + l(rows[j + 1]) * q; };
+    const spot = (t, v, lift = 0, len = f.h) => { const R = r(t, v) + lift; return V(Math.sin(t) * R, yAt(t) - len * v, Math.cos(t) * R); };
+    for (const [t0, t1] of f.spans) capeCloth(cape, spot, f.h, t0, t1, color, o.trim);
+    const ring = th.filter((_, i) => i % 2 === 0);
+    cape.add(ribbon(ring.map((t) => spot(t, 0, 0.004)), ring.map(outward), 0.055, 0.034, mat(collarColor), true));
+    const clasp = add(cape, gem(claspColor, 0.036), ...spot(0, 0, 0.05).toArray());
+    clasp.scale.z = 1.25; // 後側插進領子，前面露得夠多，加厚列印時才不會被領子埋住
+    if (claspColor === GOLD) clasp.material = gold();
+    if (o.stars) for (const [t0, t1] of f.spans) {
+      const n = Math.round((t1 - t0) / 0.55);
+      for (let i = 0; i < n; i++) { const t = t0 + ((t1 - t0) * (i + 0.5)) / n; facing(add(cape, star(0.026, GOLD, 0.012), ...spot(t, i % 2 ? 0.78 : 0.42, 0.012).toArray()), outward(t)); }
     }
-  }
-  g.add(loopBand(a, y + 0.02, 0.06, 0.04, mat(collarColor), { lift: 0.045, n: 30, tilt }));
-  const fp = loopPoint(a, y + 0.02, 0, 0.075, tilt);
-  const clasp = add(g, gem(claspColor, 0.034), fp.x, fp.y, fp.z);
-  if (claspColor === GOLD) clasp.material = gold();
+  };
+  // 還沒穿到角色身上（縮圖）時先照橢球身形
+  draw((t, y) => Math.sqrt(Math.max(0.05, 1 - (y / a.R.y) ** 2)) / Math.hypot(Math.sin(t) / a.R.x, Math.cos(t) / a.R.z));
+  g.userData.wrap = { node: cape, draw };
+  if (a.girth) g.userData.rigid = true; // 直接依實際外形裁切，不再逐點變形
   return g;
+}
+// 披風的布：θ 從 t0 到 t1、往下 h。spot(θ, v, 離布面的距離, 長度) 給出布面上的點
+function capeCloth(g, spot, h, t0, t1, color, trim) {
+  const n = Math.max(8, Math.round((t1 - t0) / 0.13)), points = Math.max(2, Math.round((t1 - t0) / 0.68)), T = (i) => t0 + ((t1 - t0) * i) / n;
+  const wave = (i) => { const u = (i / n) * points; return trim ? 0.04 * (1 - 2 * Math.abs(u - Math.round(u))) - 0.04 : 0; }; // 尖角下襬：邊界最長、中間縮短
+  const at = (i, v, lift = 0) => spot(T(i), v, lift, h + wave(i));
+  const rows = 6, pos = [], put = (...l) => { for (const p of l) pos.push(p.x, p.y, p.z); };
+  for (let i = 0; i < n; i++) for (let j = 0; j < rows; j++) {
+    const p = at(i, j / rows), q = at(i, (j + 1) / rows), r = at(i + 1, (j + 1) / rows), s = at(i + 1, j / rows);
+    put(p, q, r, p, r, s);
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.computeVertexNormals();
+  g.add(new THREE.Mesh(geo, mat(color, { side: THREE.DoubleSide })));
+  if (!trim) return;
+  // 滾邊：有厚度的扁條，兩條邊線 A、B 之間，外面凸出布面、裡面包住布邊
+  const strip = (A, B) => {
+    const L = A.length, tri = [], quad = (a1, b1, c1, d1) => tri.push(a1, b1, c1, a1, c1, d1), IN = -0.006, OUT = 0.012;
+    const c = Array.from({ length: L }, (_, i) => [A[i](OUT), B[i](OUT), B[i](IN), A[i](IN)]);
+    for (let i = 0; i + 1 < L; i++) for (let k = 0; k < 4; k++) quad(c[i][k], c[i][(k + 1) % 4], c[i + 1][(k + 1) % 4], c[i + 1][k]);
+    quad(c[0][3], c[0][2], c[0][1], c[0][0]); quad(...c[L - 1]);
+    const s = new THREE.BufferGeometry();
+    s.setAttribute('position', new THREE.Float32BufferAttribute(tri.flatMap((p) => [p.x, p.y, p.z]), 3));
+    s.computeVertexNormals();
+    g.add(new THREE.Mesh(s, mat(trim)));
+  };
+  const line = (v) => Array.from({ length: n + 1 }, (_, i) => (d) => at(i, v, d)), side = (i) => Array.from({ length: rows + 1 }, (_, j) => (d) => at(i, (j / rows) * 0.98, d + 0.0015));
+  const e = (0.036 / Math.hypot(spot(t0, 0.5).x, spot(t0, 0.5).z) / (t1 - t0)) * n; // 前緣的寬度換算成格數
+  strip(line(0.8), line(1.02));
+  strip(line(0.57), line(0.66));
+  strip(side(0), side(e));
+  strip(side(n - e), side(n));
 }
 
 ITEMS.push(...FANTASY_ITEMS);

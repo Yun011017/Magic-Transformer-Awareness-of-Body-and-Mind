@@ -1,6 +1,6 @@
 // 建模和 .stp 轉檔在背景執行緒跑，頁面不會卡住。每次都用新的 Manifold 實例，跑完整個丟掉，記憶體不會累積。
 import Module from '../../vendor/manifold/manifold.js';
-import { buildPrint } from './engine.js?v=4';
+import { buildPrint } from './engine.js?v=5';
 import { lighten, toSTEP } from './step.js';
 
 self.onmessage = async ({ data }) => {

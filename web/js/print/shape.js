@@ -63,14 +63,19 @@ function shell(input, wall) {
       if (low > 0) for (const p of g) each(p.P, (x, y, z) => [x, y + low, z]);
       continue;
     }
-    for (const p of g) each(p.P, (x, y, z) => {
+    const fit = (x, y, z) => {
       const q = toLid(open, x, y, z); let s = scallop(q[0], q[2]);
       if (q[2] > 0 && s.v < 1.06 && q[1] > -s.h - INNER) [x, y, z] = fromLid(open, q[0], -s.h - INNER, q[2]);
       s = floor(x, z);
       if (y < s.y + 0.12 && s.v > 0.95) { const k = 0.95 / s.v; x = BOTTOM[0] + (x - BOTTOM[0]) * k; z = BOTTOM[2] + (z - BOTTOM[2]) * k; s = floor(x, z); }
       if (y < s.y + SKIN) y = s.y + SKIN;
       return [x, y, z];
-    });
+    };
+    for (const p of g) {
+      // 扣飾、星星這類小零件整顆跟著移，不壓扁；大片的布和帶子才逐點貼平
+      const b = bbox([p.P]), c = b.lo.map((v, k) => (v + b.hi[k]) / 2);
+      if (Math.hypot(...b.hi.map((v, k) => v - b.lo[k])) < 0.16) { const q = fit(...c); each(p.P, (x, y, z) => [x + q[0] - c[0], y + q[1] - c[1], z + q[2] - c[2]]); } else each(p.P, fit);
+    }
   }
 
   // 4. 珍珠放在下殼裡面，貼著殼面

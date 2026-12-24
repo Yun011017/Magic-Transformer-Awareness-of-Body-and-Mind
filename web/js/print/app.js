@@ -51,7 +51,7 @@ function run() {
   $('clearNote').textContent = clear.length ? `預設和角色同一種材料。勾選後，${clear.join('、')}會分開輸出，可換透明材料。` : '這組沒有透明零件。';
   $('clearRow').classList.toggle('off', !clear.length); $('splitClear').disabled = !clear.length;
   busy('讀取模型', 0.03); viewer.dim(!!res);
-  worker = new Worker(new URL('./worker.js?v=5', import.meta.url), { type: 'module' });
+  worker = new Worker(new URL('./worker.js?v=6', import.meta.url), { type: 'module' });
   worker.onerror = (e) => { if (id === job) failed(e.message || '背景程式無法啟動'); };
   worker.onmessage = ({ data }) => {
     if (data.id !== job) return;
@@ -121,7 +121,7 @@ function buttons() {
 function save(blob, name) { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 20000); }
 // .stp 要化簡和合併平面，大的套裝要幾秒，所以也在背景執行緒做
 const makeSTEP = (pieces, title) => new Promise((ok, no) => {
-  const w = new Worker(new URL('./worker.js?v=5', import.meta.url), { type: 'module' });
+  const w = new Worker(new URL('./worker.js?v=6', import.meta.url), { type: 'module' });
   w.onerror = (e) => { w.terminate(); no(new Error(e.message || '背景程式無法啟動')); };
   w.onmessage = ({ data }) => { w.terminate(); data.error ? no(new Error(data.error)) : ok(data.step); };
   w.postMessage({ step: { title, pieces: pieces.map((p) => ({ name: p.name, at: p.at, print: p.print })) } });
