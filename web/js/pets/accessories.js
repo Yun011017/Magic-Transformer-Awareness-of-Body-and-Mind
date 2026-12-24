@@ -258,6 +258,7 @@ function placeTail(g, a, obj) {
     (g.userData.extra ||= []).push([m, obj]);
     return 'tail';
   }
+  if (a.fit.tailEnd) { const o = G('tail_end'); o.add(obj); if (onPart(g, a, a.fit.tailEnd, o)) return 'tail'; }
   const y = Math.max(a.fit.below.y * 0.55, -0.6 * a.R.y);
   const base = a.surf.point(0, y, 0, true);
   const nrm = a.surf.normal(0, y, true);
@@ -889,6 +890,11 @@ export const ITEMS = [
     id: 'ray_star_back', name: '星形背飾', cat: 'backside', tags: ['星星'], zones: ['back'],
     build(a) {
       const g = G(this.id), y = a.fit.back.y;
+      if (a.fit.shellBack) { // 晶殼蝸的背被殼蓋住：星星別在殼的後面
+        const o = G('shell_star');
+        o.add(star(0.085, '#f6dc86', 0.035)); add(o, gem(MINT, 0.022), 0, 0, 0.03);
+        if (onPart(g, a, a.fit.shellBack, o)) return g;
+      }
       g.add(loopBand(a, y, 0.045, 0.022, mat(LAV), { lift: 0.012, from: Math.PI - 0.9, to: Math.PI + 0.9, n: 14 }));
       const p = loopPoint(a, y, Math.PI, 0.03);
       add(g, star(0.085, '#f6dc86', 0.035), p.x, p.y, p.z).rotation.y = Math.PI;
@@ -1907,6 +1913,7 @@ export const ITEMS = [
       g.userData.sway = (t) => { for (const [i, d] of drops.entries()) { d.rotation.x = Math.sin(t * 1.6 + i * 0.9) * 0.1; d.rotation.z = Math.sin(t * 1.3 + i * 1.4) * 0.06; } };
       // 貝貝：固定在扇貝前緣，露滴朝外垂下
       if (a.fit.trim && onPart(g, a, a.fit.trim, make(0.26, 0.95))) return g;
+      if (a.fit.trimBack && onPart(g, a, a.fit.trimBack, make(0.75, 0.24))) return g;
       // 其他角色：背部下緣的短弧形掛飾（不和前面的裙飾擠在一起）
       const y = Math.max(a.fit.waist.y - 0.06, -0.8 * a.R.y);
       const k = Math.sqrt(Math.max(0.05, 1 - (y / a.R.y) ** 2));

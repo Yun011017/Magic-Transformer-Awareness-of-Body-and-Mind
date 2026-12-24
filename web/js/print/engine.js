@@ -596,7 +596,7 @@ export function buildPrint(M, input, opts = {}, progress = () => {}) {
         const spots = pegSpots(man, dir), use = [], skinCol = Array.from(g.units.reduce((a, u) => (u.vol > a.vol ? u : a)).mesh.K.slice(0, 3)); // 最大那塊（帽身）的顏色
         for (const t of spots) { if (use.length >= 2) break; if (use.length && Math.hypot(t.a - use[0].a, t.b - use[0].b) < 7) continue; if (use.length && t.gap > use[0].gap + 4) continue; use.push(t); }
         for (const t of use) {
-          const col = WHOLE.has(own) ? skinCol : t.pinCol;
+          const col = WHOLE.has(own) || own === 'jelly_clear_hat' ? skinCol : t.pinCol; // 透明帽的卡榫看得到，跟帽身同色
           const hole = boxMan(...pegBox(t, RULES.gap, 0.4, t.base + 40), t.holeCol);
           const tip = boxMan(...pegBox(t, 0, 0, t.bottom + 0.3), col);
           // 卡榫上端收在配件外形以內，不會從帽子外面冒出來

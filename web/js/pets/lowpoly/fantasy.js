@@ -557,6 +557,8 @@ const F3 = {
     rings: pair('ear_L', 'ear_R', (sx, part) => ({ part, child: 0, pos: [0, 0.2, 0], rx: 0.1, rz: 0.056 })),
     clip: { part: 'ear_R', child: 0, pos: [0, -0.2, 0.05], rot: [0, 0, 0] },
     seat: { part: 'moon' },
+    shellHang: { part: 'moon', pos: [0.37, -0.12, 0.13] },
+    tailHang: { part: 'moon', pos: [-0.16, -0.33, 0.12] },
     chain: [[0.235, -0.42, 0.26], [0.42, -0.25, 0.26]], // 月亮擋在身體側邊：垂鏈掛到月亮正面
     moonHang: { part: 'moon', pos: [0.47, -0.13, 0.11] },
     feet: pair('paw_L', 'paw_R', (sx, part) => ({ part, pos: [0, 0.0, 0], r: 0.086 })),
@@ -1322,9 +1324,9 @@ export const FANTASY_ITEMS = [
       const o = make(t?.r ?? 0.08);
       if (has(a, t) || (t && a.mounts?.[t.mount])) { if (onTail(g, a, o)) return g; }
       // 沒有尾巴：做成側邊垂掛的鱗片吊飾
-      const sg = sideGroup(a, -1, 0.03, -0.02);
+      const th = fit3(a).tailHang, on = has(a, th), sg = on ? G('side') : sideGroup(a, -1, 0.03, -0.02);
       hang(g, sg, V(0, 0, 0.03), (pv) => { o.scale.setScalar(0.5); o.position.y = -0.03; pv.add(o); add(pv, new THREE.Mesh(new THREE.TorusGeometry(0.01, 0.003, 8, 24), metal('#dcae86')), 0, -0.006, 0); }, { len: 0.06, stiff: 22, damp: 3 });
-      g.add(sg);
+      if (on) frameOn(g, a, th, sg); else g.add(sg);
       return g;
     },
   },

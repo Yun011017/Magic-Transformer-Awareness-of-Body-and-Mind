@@ -21,7 +21,7 @@ export const FIT = {
     side: { y: -0.12 },
     alias: { brow: 'crown' }, // 額頭有寶石
     // 圓錐耳朵：角套、線軸套在耳朵根部
-    pairTop: pair('ear_L', 'ear_R', (sx, part) => ({ part, pos: [0, 0.02, 0], rot: [0, 0, 0], scale: 0.85 })),
+    pairTop: pair('ear_L', 'ear_R', (sx, part) => ({ part, pos: [0, 0.07, 0], rot: [0, 0, 0], scale: 1.05 })),
     clips: pair('ear_L', 'ear_R', (sx, part) => ({ part, pos: [0.07 * sx, 0.1, 0], rot: [0, 0, 0.4 * sx], scale: 0.6 })),
     above: { y: 0.3, z: -0.2 },
     // 扇貝：珍珠花苞燈夾在右前方的殼緣，露珠垂飾掛在殼的正前緣
@@ -42,6 +42,9 @@ export const FIT = {
     // 耳朵：量尺夾夾在耳朵下半段
     clips: pair('ear_L', 'ear_R', (sx, part) => ({ part, pos: [0.376 * sx, -0.318, 0], rot: [0, 0, 0.78 * sx], scale: 0.9 })),
     feet: pair('paw_L', 'paw_R', (sx, part) => ({ part, pos: [0, -0.03, 0.01], rot: [0, 0, 0], scale: 0.85 })),
+    // 月亮擋在身體兩側：側邊的掛飾掛在月亮正面
+    shellSide: { part: 'moon', pos: [0.37, -0.14, 0.14], rot: [0, -PI / 2, 0], scale: 0.9 },
+    lantern: { part: 'moon', pos: [-0.37, -0.2, 0.16], rot: [0, -0.2, 0] },
     clamp: { part: 'moon', pos: [0.476, -0.205, 0], rot: [0, 0, Math.atan2(-0.205, 0.476)] },
     above: { y: 0.24, z: -0.2 },
   },
@@ -53,7 +56,7 @@ export const FIT = {
     back: { y: 0.0 },
     side: { y: -0.18 },
     // 鰓：量尺夾夾在中間那對鰓；螺旋吸管夾夾在右上方的鰓
-    clips: pair('gill_L2', 'gill_R2', (sx, part) => ({ part, pos: [0.21 * sx, 0, 0], rot: [0, 0, sx > 0 ? 0 : PI], scale: 0.85 })),
+    clips: pair('gill_L2', 'gill_R2', (sx, part) => ({ part, pos: [0.21 * sx, 0, 0.05], rot: [0, 0, sx > 0 ? 0 : PI], scale: 1 })),
     straw: { part: 'gill_R1', pos: [0.17, 0, 0], rot: [0, 0, -0.55] },
     feet: pair('leg_FL', 'leg_FR', (sx, part) => ({ part, pos: [0, -0.02, 0], scale: 0.95, comp: true })),
     tail: { mount: 'tail', axis: 'z', scale: 1.15 },
@@ -84,7 +87,7 @@ export const FIT = {
     back: { y: 0.2 },
     side: { y: 0.1 },
     below: { y: -0.15 },
-    clips: pair('tentacle_1', 'tentacle_5', (sx, part) => ({ part, pos: [0, -0.33, 0], rot: [0, 0, PI / 2], scale: 0.8 })),
+    clips: pair('tentacle_1', 'tentacle_5', (sx, part) => ({ part, pos: [0, -0.33, 0.045], rot: [0, 0, PI / 2], scale: 0.95 })),
     feet: pair('tentacle_2', 'tentacle_4', (sx, part) => ({ part, pos: [0, -0.56, 0], scale: 0.8 })),
     mic: { part: 'tentacle_5', pos: [0, -0.24, 0] },
     above: { y: 0.3, z: -0.25 },
@@ -98,7 +101,7 @@ export const FIT = {
     chest: { lift: 0.075 },
     back: { y: 0.0 },
     side: { y: -0.2, phiBack: 2.0 },
-    clips: pair('leaf_L', 'leaf_R', (sx, part) => ({ part, pos: [0, 0.46, 0], rot: [0, 0.65 * sx, PI / 2], scale: 0.85 })),
+    clips: pair('leaf_L', 'leaf_R', (sx, part) => ({ part, pos: [0.02 * sx, 0.42, 0.045], rot: [0, 0.65 * sx, PI / 2], scale: 1 })),
     feet: pair('root_L', 'root_R', (sx, part) => ({ part, pos: [0, 0.03, 0], rot: [PI, 0, 0], scale: 0.85 })),
     above: { y: 0.3, z: -0.28 },
   },
@@ -123,7 +126,7 @@ export const FIT = {
     back: { y: 0.04 },
     side: { y: -0.05, phi: 0.95 },
     wings: true,
-    clips: pair('fin_L', 'fin_R', (sx, part) => ({ part, child: 0, pos: [0.56, 0.0, 0], rot: [0, 0, 0], scale: 0.8 })),
+    clips: pair('fin_L', 'fin_R', (sx, part) => ({ part, pos: [0.45 * sx, 0.05, 0.06], rot: [0, 0, 0], scale: 0.95 })),
     tail: { mount: 'tail', axis: 'y', scale: 0.8 },
     above: { y: 0.3, z: -0.12, back: true },
   },
@@ -141,6 +144,9 @@ export const FIT = {
     shellTop: { part: 'shell', pos: [0, 0.49, 0] },
     shellBack: { part: 'shell', pos: [0, -0.02, -0.5], rot: [0, PI, 0] },
     shellSide: { part: 'shell', pos: [0.4, -0.14, 0.12] },
+    trimBack: { part: 'shell', pos: [0, -0.12, -0.5], rot: [0, PI, 0] },
+    // 尾端露在殼的後下方：尾部配件套在腳的尾端，不會埋進殼裡
+    tailEnd: { part: 'foot', pos: [0, 0.06, -0.68], rot: [0, PI, 0], scale: 0.85, comp: true },
   },
 };
 
