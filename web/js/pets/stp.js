@@ -7,17 +7,17 @@
 //   單位：mm，1 個模型單位 = 100 mm（貝貝約 15 cm 寬、9 cm 高）；模型轉成 Z 軸朝上，底部貼在 Z=0、中心在原點。
 
 import * as THREE from 'three';
+import { placements } from './meshio.js';
 
 const UNIT_MM = 100;
 const f = (n) => (Math.abs(n) < 1e-9 ? '0.' : n.toFixed(5).replace(/0+$/, '').replace(/\.$/, '.'));
 const esc = (s) => String(s).replace(/\\/g, '\\\\').replace(/'/g, "''").replace(/[^\x20-\x7e]/g, '_');
 
-// 取出一個 Mesh 在 root 座標系下的三角形（Y 朝上 → Z 朝上：x, -z, y）
-function trianglesOf(mesh, toRoot) {
+// 取出一個 Mesh 在 root 座標系下的三角形（Y 朝上 → Z 朝上：x, -z, y）；m：這一份網格的矩陣
+function trianglesOf(mesh, m) {
   const pos = mesh.geometry?.attributes?.position;
   if (!pos) return null;
   const idx = mesh.geometry.index;
-  const m = new THREE.Matrix4().multiplyMatrices(toRoot, mesh.matrixWorld);
   const v = new THREE.Vector3();
   const pts = [];
   for (let i = 0; i < pos.count; i++) {
@@ -38,8 +38,11 @@ export function stepFromObject(root, { name = 'pet', author = '' } = {}) {
     if (!o.isMesh || !o.visible) return;
     for (let p = o.parent; p; p = p.parent) if (!p.visible) return;
     if (o.material && o.material.visible === false) return;
-    const t = trianglesOf(o, toRoot);
-    if (t && t.tris.length) parts.push({ name: o.name || o.parent?.name || 'part', ...t });
+    // 珠鏈的每一顆珠子各自是一個實體
+    for (const m of placements(o, new THREE.Matrix4().multiplyMatrices(toRoot, o.matrixWorld))) {
+      const t = trianglesOf(o, m);
+      if (t && t.tris.length) parts.push({ name: o.name || o.parent?.name || 'part', ...t });
+    }
   });
 
   // 把整體移到原點、底部貼 Z=0

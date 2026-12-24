@@ -7,6 +7,40 @@ import * as THREE from 'three';
 
 const num = (n) => (Math.abs(n) < 1e-9 ? '0' : +n.toFixed(6) + '');
 
+// 珍珠和珠鏈是 InstancedMesh：同一顆單位大小的球畫很多次，每顆的位置和大小在 instanceMatrix 裡。
+// 匯出時要逐顆展開，否則只會得到一顆沒縮小的大球。回傳每一份的矩陣（parent × 該份的矩陣）
+export function placements(o, parent) {
+  if (!o.isInstancedMesh) return [parent.clone()];
+  const all = Array.from({ length: o.count }, (_, i) => { const m = new THREE.Matrix4(); o.getMatrixAt(i, m); return m; });
+  return all.filter((m) => Math.abs(m.determinant()) > 1e-12).map((m) => m.premultiply(parent)); // 縮成 0 的那幾顆本來就不畫
+}
+
+// GLB 用：把 InstancedMesh 暫時換成展開好的一般網格（很多軟體讀不懂 GLB 的 instancing 擴充）。回傳復原用的函式
+export function bakeInstances(root) {
+  const list = [];
+  root.traverse((o) => { if (o.isInstancedMesh && o.visible) list.push(o); });
+  const undo = list.map((o) => {
+    const { position: pos, normal: nor } = o.geometry.attributes, idx = o.geometry.index, n = idx ? idx.count : pos.count;
+    const at = placements(o, new THREE.Matrix4()), P = new Float32Array(at.length * n * 3), N = new Float32Array(P.length), v = new THREE.Vector3();
+    at.forEach((m, k) => {
+      const nm = new THREE.Matrix3().getNormalMatrix(m);
+      for (let i = 0; i < n; i++) {
+        const s = idx ? idx.getX(i) : i, q = (k * n + i) * 3;
+        v.fromBufferAttribute(pos, s).applyMatrix4(m).toArray(P, q);
+        v.fromBufferAttribute(nor, s).applyMatrix3(nm).normalize().toArray(N, q);
+      }
+    });
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.BufferAttribute(N, 3));
+    const mesh = new THREE.Mesh(g, o.material);
+    mesh.name = o.name; mesh.position.copy(o.position); mesh.quaternion.copy(o.quaternion); mesh.scale.copy(o.scale);
+    if (at.length) o.parent.add(mesh);
+    o.visible = false;
+    return () => { o.visible = true; mesh.removeFromParent(); g.dispose(); };
+  });
+  return () => undo.forEach((f) => f());
+}
+
 // 取出所有看得見的網格，座標轉到 root 的座標系（等同 GLB 匯出的姿勢）
 export function collectMeshes(root) {
   root.updateMatrixWorld(true);
@@ -20,21 +54,24 @@ export function collectMeshes(root) {
     if (mat && mat.visible === false) return;
     const pos = o.geometry?.attributes?.position;
     if (!pos) return;
-    const m = new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld);
-    const nm = new THREE.Matrix3().getNormalMatrix(m);
+    const at = placements(o, new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld));
     const nor = o.geometry.attributes.normal;
     const idx = o.geometry.index;
-    const count = idx ? idx.count : pos.count;
+    const each = idx ? idx.count : pos.count, count = each * at.length;
     const P = new Float32Array(count * 3), N = new Float32Array(count * 3);
     const v = new THREE.Vector3();
-    for (let i = 0; i < count; i++) {
-      const s = idx ? idx.getX(i) : i;
-      v.fromBufferAttribute(pos, s).applyMatrix4(m);
-      P.set([v.x, v.y, v.z], i * 3);
-      if (nor) v.fromBufferAttribute(nor, s).applyMatrix3(nm).normalize();
-      else v.set(0, 1, 0);
-      N.set([v.x, v.y, v.z], i * 3);
-    }
+    at.forEach((m, k) => {
+      const nm = new THREE.Matrix3().getNormalMatrix(m);
+      for (let j = 0; j < each; j++) {
+        const s = idx ? idx.getX(j) : j, i = k * each + j;
+        v.fromBufferAttribute(pos, s).applyMatrix4(m);
+        P.set([v.x, v.y, v.z], i * 3);
+        if (nor) v.fromBufferAttribute(nor, s).applyMatrix3(nm).normalize();
+        else v.set(0, 1, 0);
+        N.set([v.x, v.y, v.z], i * 3);
+      }
+    });
+    if (!count) return;
     let rgb = [0.8, 0.8, 0.8];
     if (mat?.color) { const c = { r: 0, g: 0, b: 0 }; mat.color.getRGB(c, THREE.SRGBColorSpace); rgb = [c.r, c.g, c.b]; }
     let name = (o.name || o.parent?.name || 'part').replace(/[^\w\-]/g, '_');
