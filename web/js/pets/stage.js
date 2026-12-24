@@ -476,10 +476,11 @@ export class PetStage {
 
   // 匯出目前角色＋已穿戴配件（只含當下姿勢，動畫沒有烘焙進 GLB）
   async exportGLB() {
-    const { GLTFExporter } = await import('three/addons/exporters/GLTFExporter.js');
+    const [{ GLTFExporter }, { bakeInstances }] = await Promise.all([import('three/addons/exporters/GLTFExporter.js'), import('./meshio.js')]);
     const exporter = new GLTFExporter();
-    const root = this.pet.root;
-    const buf = await new Promise((res, rej) => exporter.parse(root, res, rej, { binary: true, onlyVisible: true }));
+    const root = this.pet.root, undo = bakeInstances(root); // 珠鏈先展開成一般網格
+    let buf;
+    try { buf = await new Promise((res, rej) => exporter.parse(root, res, rej, { binary: true, onlyVisible: true })); } finally { undo(); }
     const blob = new Blob([buf], { type: 'model/gltf-binary' });
     const names = this.wornIds().map((id) => id.split('_').slice(1).join('_'));
     const file = `${this.def.id}${names.length ? '_' + names.join('+') : ''}.glb`;
