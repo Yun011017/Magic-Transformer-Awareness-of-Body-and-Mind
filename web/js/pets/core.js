@@ -163,12 +163,15 @@ export function buildFace(parent, surf, o) {
       const ph = -Math.PI * 0.55 + (Math.PI * 1.1 * k) / 16;
       edge.push(V(R * Math.sin(th) * Math.sin(ph), R * Math.cos(th), R * Math.sin(th) * Math.cos(ph)));
     }
-    lid.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(edge), 20, o.eyeR * 0.075, 6, false), lineInk));
+    const line = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(edge), 20, o.eyeR * 0.075, 6, false), lineInk);
+    line.name = 'lid_line';
+    lid.add(line);
     lid.scale.set(1, 1.08, 0.78);
     lid.rotation.z = -0.13 * sx; // 外眼角往下、內眼角微高：悶悶的，不是生氣
     eyes[i].add(lid);
     // 眼皮下方的小高光
     const hi = new THREE.Mesh(new THREE.SphereGeometry(o.eyeR * 0.17, 10, 8), shineMat());
+    hi.name = 'glint';
     hi.position.set(-o.eyeR * 0.28 * sx, -o.eyeR * 0.02, o.eyeR * 0.7);
     lid.add(hi);
     lids.push(lid);
@@ -176,11 +179,15 @@ export function buildFace(parent, surf, o) {
   for (const sx of [-1, 1]) {
     // 淡色細眉：比膚色深一點，內側微微上揚
     const x = o.eyeX * sx, y = o.eyeY + o.eyeR * 1.75;
-    sulky.add(arcLine(surf, [[x + sx * w * 1.05, y - w * 0.12], [x + sx * w * 0.2, y + w * 0.1], [x - sx * w * 0.75, y + w * 0.2]], 0.0075, softInk, 0.004));
+    const brow = arcLine(surf, [[x + sx * w * 1.05, y - w * 0.12], [x + sx * w * 0.2, y + w * 0.1], [x - sx * w * 0.75, y + w * 0.2]], 0.0075, softInk, 0.004);
+    brow.name = sx < 0 ? 'brow_L' : 'brow_R';
+    sulky.add(brow);
   }
   // 嘟嘴：小小的「︿」
   const mw = o.eyeR * 0.5, my = o.eyeY - o.eyeR * 1.75;
-  sulky.add(arcLine(surf, [[-mw, my - mw * 0.35], [-mw * 0.45, my - mw * 0.02], [0, my + mw * 0.28], [mw * 0.45, my - mw * 0.02], [mw, my - mw * 0.35]], 0.0075, lineInk, 0.004));
+  const mouth = arcLine(surf, [[-mw, my - mw * 0.35], [-mw * 0.45, my - mw * 0.02], [0, my + mw * 0.28], [mw * 0.45, my - mw * 0.02], [mw, my - mw * 0.35]], 0.0075, lineInk, 0.004);
+  mouth.name = 'mouth';
+  sulky.add(mouth);
   sulky.visible = false;
   for (const l of lids) l.visible = false;
   face.add(sulky);
@@ -306,19 +313,7 @@ export class Creature {
     let open = 1;
     if (this.blinkAt < 0) { open = 0; if (this.blinkAt < -0.13) this.blinkAt = 2.5 + Math.random() * 3; }
     const happyEyes = (this.w.happy > 0.5 && t % 2.4 < 1.7) || P.r > 0.35;
-    const F = this.faceParts;
-    if (F) {
-      const sulk = this.w.comfort > 0.4 && !happyEyes;
-      for (const e of F.eyes) { e.visible = open > 0 && !happyEyes; e.scale.y = 1; }
-      F.sulky.visible = sulk;
-      for (const l of F.lids) l.visible = sulk;
-      for (const e of F.eyes) { e.children[1].visible = e.children[2].visible = !sulk; } // 原本的大高光收起來
-      // 腮紅：開心變大變明顯、安撫變小
-      const bs = 1 + this.w.happy * 0.3;
-      for (const b of F.blush.children) b.scale.set(1.1 * bs, 0.9 * bs, 1);
-      F.closed.visible = open === 0 && !happyEyes;
-      F.happy.visible = happyEyes;
-    }
+    this.showFace({ open: open > 0, smile: happyEyes, sulk: this.w.comfort > 0.4 && !happyEyes, rosy: this.w.happy });
     // 水晶：心跳時亮一下
     for (const c of this.crystals) c.material.emissiveIntensity = 0.22 + this.glow * 0.9 + this.w.happy * 0.08;
 
@@ -326,6 +321,23 @@ export class Creature {
   }
 
   animate() {}
+
+  // 換表情：smile 笑眼、sulk 半垂眼＋眉毛＋嘟嘴、open 眼睛張開（眨眼時為 false）、rosy 腮紅變大的程度 0–1
+  showFace({ open = true, smile = false, sulk = false, rosy = 0 }) {
+    const F = this.faceParts;
+    if (!F) return;
+    F.sulky.visible = sulk;
+    for (const l of F.lids) l.visible = sulk;
+    for (const e of F.eyes) {
+      e.visible = open && !smile; e.scale.y = 1;
+      e.children[1].visible = e.children[2].visible = !sulk; // 原本的大高光收起來
+    }
+    // 腮紅：開心變大變明顯
+    const bs = 1 + rosy * 0.3;
+    for (const b of F.blush.children) b.scale.set(1.1 * bs, 0.9 * bs, 1);
+    F.closed.visible = !open && !smile;
+    F.happy.visible = smile;
+  }
 
   dispose() {
     this.root.traverse((o) => {

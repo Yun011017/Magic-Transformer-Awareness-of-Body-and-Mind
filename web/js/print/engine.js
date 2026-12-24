@@ -11,6 +11,7 @@ import { reshape } from './shape.js';
 export const RULES = {
   sheet: 1.2, // 沒厚度的面加到 1.2 mm
   line: 1.2, // 線條、小零件加粗的目標
+  relief: 1, reliefMin: 0.8, // 臉上的線條背面整條長在身體裡，不會斷，粗細照網頁、不加太粗
   pole: 3, // 分開印大件的支柱
   bead: 1.6, // 珠子加粗的目標
   grow: 0.8, growRatio: 1.5, // 加粗上限：最多 +0.8 mm、最多變成原本的 2.5 倍；再粗就會糊成一團
@@ -107,7 +108,7 @@ export function buildPrint(M, input, opts = {}, progress = () => {}) {
         w = median(h);
         // 分開印的大件：直立的支柱（傘柄、遮棚柱）要撐住整件，加粗到 3 mm
         const e = bounds(c.V).size, pole = SPLIT.includes(p.own) && e[2] > 5 && e[2] > 2.5 * Math.max(e[0], e[1]) && Math.max(e[0], e[1]) < 5;
-        const target = pole ? RULES.pole : p.bead ? RULES.bead : RULES.line;
+        const target = pole ? RULES.pole : p.bead ? RULES.bead : p.relief ? RULES.relief : RULES.line;
         let left = pole ? 3 : Math.min(RULES.grow, w * RULES.growRatio);
         if (w < target - 0.03 && !SOLID.has(p.name)) {
           for (let it = 0; it < 4 && w < target - 0.03 && left > 0.01; it++) {
@@ -118,7 +119,7 @@ export function buildPrint(M, input, opts = {}, progress = () => {}) {
         }
         c = p.own === input.jar?.own ? c : p.gem ? soft(c, true) : chamfer(soft(c)); // 寶石的切面和稜線要清楚，不削斜面
       }
-      const cls = w < RULES.fail ? 'fail' : w < RULES.weak - 0.04 ? 'weak' : 'ok';
+      const cls = w < RULES.fail ? 'fail' : w < (p.relief ? RULES.reliefMin : RULES.weak - 0.04) ? 'weak' : 'ok';
       let man;
       try { man = solid(c); if (man.volume() <= 0) throw 0; } catch { try { man = hullOf(c); stat.hull++; } catch { continue; } if (man.volume() < 1e-4) continue; }
       // 同一個零件裡疊在同一位置的重複殼（例如花瓣共用的花心）只留一個，不然合成會切出幾十萬個碎面
