@@ -7,6 +7,7 @@
   <link rel="stylesheet" href="pets.css" />
   <link rel="stylesheet" href="outfit.css" />
   <link rel="stylesheet" href="print.css?v=3" />
+  <link rel="stylesheet" href="guide.css?v=2" />
   <!-- 改過的模組加版本號，重新整理時瀏覽器才不會拿到暫存的舊檔 -->
   <script type="importmap">
     { "imports": { "three": "./vendor/three.module.min.js", "three/addons/": "./vendor/addons/",
@@ -81,6 +82,7 @@
 
     <aside class="panel" id="panel">
       <header class="ph">
+        <a class="guide-btn" id="guideBtn" href="print-guide.html" target="_blank">使用教學</a>
         <h1>3D 列印輸出平台</h1>
         <p class="about">專門支援 3D 列印模型檔案（3MF、STL、STEP）</p>
         <p id="who"></p>
@@ -139,7 +141,12 @@
       </div>
     </aside>
   </main>
+  <dialog class="guide-box" id="guideBox" aria-labelledby="guideTitle">
+    <header><h2 id="guideTitle">使用教學</h2><a href="print-guide.html" target="_blank">另開分頁</a><button id="guideClose" aria-label="關閉教學">✕</button></header>
+    <div class="guide" id="guideText" tabindex="0">載入中…</div>
+  </dialog>
   <div id="src" aria-hidden="true"></div>
+  <script type="module" src="js/print/guide.js"></script>
   <script type="module" src="js/print/app.js?v=5"></script>
 </body>
 </html>
