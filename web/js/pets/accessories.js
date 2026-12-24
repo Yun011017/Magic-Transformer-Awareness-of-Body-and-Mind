@@ -504,7 +504,7 @@ export const ITEMS = [
   },
   {
     id: 'rabbit_star_cape', name: '星紋短披風', cat: 'clothes', tags: ['星星'], zones: ['back'],
-    build(a) { return shortCape(G(this.id), a, PURPLE, '#9c82d6', MINT, true); },
+    build(a) { return shortCape(G(this.id), a, PURPLE, '#9c82d6', MINT, { stars: true }); },
   },
   {
     id: 'axolotl_bubble_helmet', name: '透明泡泡頭罩', cat: 'head', tags: ['泡泡'], zones: ['helmet'],
@@ -643,7 +643,7 @@ export const ITEMS = [
   },
   {
     id: 'dragon_cape', name: '冒險短披風', cat: 'clothes', tags: ['冒險'], zones: ['back'],
-    build(a) { return shortCape(G(this.id), a, MAUVE, '#b47ea8', GOLD, false); },
+    build(a) { return shortCape(G(this.id), a, MAUVE, '#b47ea8', GOLD, { trim: '#f3dcbc' }); },
   },
   {
     id: 'dragon_bag', name: '斜背小包', cat: 'backside', tags: ['冒險'], zones: ['side_r'],
@@ -1906,21 +1906,22 @@ export const ITEMS = [
 ];
 
 // 短披風的共用版型（星紋短披風、冒險短披風）：領口往前傾，前緣落在臉的下方，不擋眼睛和腮紅
-function shortCape(g, a, color, collarColor, claspColor, stars) {
-  if (a.fit.wings) return mantle(g, a, color, collarColor, claspColor, stars);
+// o：{ stars 金色小星星, trim 滾邊顏色（下襬做成尖角，下襬和前緣各一道寬邊，上面再一道細線） }
+function shortCape(g, a, color, collarColor, claspColor, o) {
+  if (a.fit.wings) return mantle(g, a, color, collarColor, claspColor, o);
   const zs = a.R.z / a.R.x;
   const cape = G('cape');
   const A0 = { ...a, C: V(0, 0, 0) };
   const y = a.fit.neck.y + 0.13, h = 0.22;
   const k = Math.sqrt(Math.max(0.05, 1 - (y / a.R.y) ** 2));
   const rTop = a.R.x * k + 0.03;
-  add(cape, capePanel(rTop, rTop + 0.13, h, 0.42, Math.PI * 2 - 0.42, color, zs), 0, y + 0.01, 0);
+  add(cape, capeCloth(rTop, 0.13, h, 0.42, Math.PI * 2 - 0.42, zs, color, o.trim, 32, 8), 0, y + 0.01, 0);
   cape.add(loopBand(A0, y + 0.015, 0.055, 0.035, mat(collarColor), { lift: 0.035, n: 30 }));
   const f = loopPoint(A0, y + 0.015, 0, 0.09);
   const clasp = add(cape, gem(claspColor, 0.036), f.x, f.y, f.z);
   clasp.scale.z = 1.25; // 後側插進領子，前面露得夠多，加厚列印時才不會被領子埋住
   if (claspColor === GOLD) clasp.material = gold();
-  if (stars) for (const [th, yy] of [[1.2, -0.1], [-1.2, -0.1], [2.1, -0.07], [-2.1, -0.07], [Math.PI, -0.12], [1.7, -0.17], [-1.7, -0.17], [2.6, -0.17], [-2.6, -0.17]]) {
+  if (o.stars) for (const [th, yy] of [[1.2, -0.1], [-1.2, -0.1], [2.1, -0.07], [-2.1, -0.07], [Math.PI, -0.12], [1.7, -0.17], [-1.7, -0.17], [2.6, -0.17], [-2.6, -0.17]]) {
     const r = rTop + ((-yy - 0.01) / h) * 0.13 + 0.014;
     const s = add(cape, star(0.026, GOLD, 0.012), Math.sin(th) * r, y + yy, Math.cos(th) * r * zs);
     facing(s, outward(th));
@@ -1931,17 +1932,17 @@ function shortCape(g, a, color, collarColor, claspColor, stars) {
   return g;
 }
 // 有翅膀（或大鰭）的角色：披風改成披在肩上、背後留開口
-function mantle(g, a, color, collarColor, claspColor, stars) {
+function mantle(g, a, color, collarColor, claspColor, o) {
   const f = a.fit.neck, y = f.y, h = 0.22, tilt = a.fit.wings ? -0.07 : -0.04;
   const k = Math.sqrt(Math.max(0.05, 1 - (y / a.R.y) ** 2));
   const rTop = a.R.x * k + 0.04, zs = a.R.z / a.R.x;
   const back = a.fit.wings ? 2.0 : 2.6;
   for (const [t0, t1] of [[0.5, back], [Math.PI * 2 - back, Math.PI * 2 - 0.5]]) {
-    const pnl = capePanel(rTop, rTop + 0.12, h, t0, t1, color, zs);
+    const pnl = capeCloth(rTop, 0.12, h, t0, t1, zs, color, o.trim, 12, 3);
     pnl.position.set(a.C.x, a.C.y + y + 0.01, a.C.z);
     pnl.rotation.x = -0.12;
     g.add(pnl);
-    if (stars) for (const t of [t0 + 0.4, (t0 + t1) / 2 + 0.1, t1 - 0.4]) {
+    if (o.stars) for (const t of [t0 + 0.4, (t0 + t1) / 2 + 0.1, t1 - 0.4]) {
       const r = rTop + 0.06 + 0.012;
       const s = star(0.026, GOLD, 0.012);
       s.position.set(a.C.x + Math.sin(t) * r, a.C.y + y - 0.1, a.C.z + Math.cos(t) * r * zs);
@@ -1953,6 +1954,40 @@ function mantle(g, a, color, collarColor, claspColor, stars) {
   const fp = loopPoint(a, y + 0.02, 0, 0.075, tilt);
   const clasp = add(g, gem(claspColor, 0.034), fp.x, fp.y, fp.z);
   if (claspColor === GOLD) clasp.material = gold();
+  return g;
+}
+// 披風的布：θ 從 t0 到 t1、往下 h、外擴 flare。格子夠細，才能順著裡面的東西鼓起來
+function capeCloth(rTop, flare, h, t0, t1, zs, color, trim, n, points) {
+  const g = G('cape'), T = (i) => t0 + ((t1 - t0) * i) / n;
+  const wave = (i) => { const u = (i / n) * points; return trim ? 0.045 * (1 - 2 * Math.abs(u - Math.round(u))) - 0.045 : 0; }; // 尖角下襬：邊界最長、中間縮短
+  const at = (i, v, lift = 0) => { const t = T(i), r = rTop + flare * v + lift; return V(Math.sin(t) * r, -(h + wave(i)) * v, Math.cos(t) * r * zs); };
+  const rows = 5, pos = [], put = (...l) => { for (const p of l) pos.push(p.x, p.y, p.z); };
+  for (let i = 0; i < n; i++) for (let j = 0; j < rows; j++) {
+    const p = at(i, j / rows), q = at(i, (j + 1) / rows), r = at(i + 1, (j + 1) / rows), s = at(i + 1, j / rows);
+    put(p, q, r, p, r, s);
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.computeVertexNormals();
+  g.add(new THREE.Mesh(geo, mat(color, { side: THREE.DoubleSide })));
+  if (!trim) return g;
+  // 滾邊：有厚度的扁條，兩條邊線 A、B 之間，外面凸出布面、裡面包住布邊
+  const strip = (A, B) => {
+    const L = A.length, tri = [], quad = (a1, b1, c1, d1) => tri.push(a1, b1, c1, a1, c1, d1), IN = -0.006, OUT = 0.012;
+    const c = Array.from({ length: L }, (_, i) => [A[i](OUT), B[i](OUT), B[i](IN), A[i](IN)]);
+    for (let i = 0; i + 1 < L; i++) for (let k = 0; k < 4; k++) quad(c[i][k], c[i][(k + 1) % 4], c[i + 1][(k + 1) % 4], c[i + 1][k]);
+    quad(c[0][3], c[0][2], c[0][1], c[0][0]); quad(...c[L - 1]);
+    const s = new THREE.BufferGeometry();
+    s.setAttribute('position', new THREE.Float32BufferAttribute(tri.flatMap((p) => [p.x, p.y, p.z]), 3));
+    s.computeVertexNormals();
+    g.add(new THREE.Mesh(s, mat(trim)));
+  };
+  const line = (v) => Array.from({ length: n + 1 }, (_, i) => (d) => at(i, v, d)), side = (i) => Array.from({ length: rows + 1 }, (_, j) => (d) => at(i, (j / rows) * 0.98, d + 0.0015));
+  const e = (0.036 / rTop / (t1 - t0)) * n; // 前緣的寬度換算成格數
+  strip(line(0.8), line(1.02));
+  strip(line(0.57), line(0.66));
+  strip(side(0), side(e));
+  strip(side(n - e), side(n));
   return g;
 }
 

@@ -42,6 +42,7 @@ export const FIT = {
     // 耳朵：量尺夾夾在耳朵下半段
     clips: pair('ear_L', 'ear_R', (sx, part) => ({ part, pos: [0.376 * sx, -0.318, 0], rot: [0, 0, 0.78 * sx], scale: 0.9 })),
     feet: pair('paw_L', 'paw_R', (sx, part) => ({ part, pos: [0, -0.03, 0.01], rot: [0, 0, 0], scale: 0.85 })),
+    bagUnder: ['moon'], // 側背的包包掛在月亮外面，不會陷進月亮裡
     // 月亮擋在身體兩側：側邊的掛飾掛在月亮正面
     shellSide: { part: 'moon', pos: [0.37, -0.14, 0.14], rot: [0, -PI / 2, 0], scale: 0.9 },
     lantern: { part: 'moon', pos: [-0.37, -0.2, 0.16], rot: [0, -0.2, 0] },
@@ -70,6 +71,7 @@ export const FIT = {
     waist: { y: -0.27 },
     back: { y: -0.1 },
     side: { y: -0.2, phiFront: 1.05, phiBack: 1.8 },
+    under: ['belly'],
     wings: true,
     // 兩根短角：角套套在角的根部，角尖從爆米花裡冒出來
     pairTop: pair('horn_L', 'horn_R', (sx, part) => ({ part, pos: [0, -0.06, 0], rot: [0, 0, 0], scale: 1 })),
@@ -87,6 +89,7 @@ export const FIT = {
     back: { y: 0.2 },
     side: { y: 0.1 },
     below: { y: -0.15 },
+    under: ['bell'], // 短披風蓋在傘緣的波浪邊外面
     clips: pair('tentacle_1', 'tentacle_5', (sx, part) => ({ part, pos: [0, -0.33, 0.045], rot: [0, 0, PI / 2], scale: 0.95 })),
     feet: pair('tentacle_2', 'tentacle_4', (sx, part) => ({ part, pos: [0, -0.56, 0], scale: 0.8 })),
     mic: { part: 'tentacle_5', pos: [0, -0.24, 0] },
@@ -99,6 +102,7 @@ export const FIT = {
     neck: { y: -0.045, lift: 0.022, pend: 0.62 },
     waist: { y: -0.25 },
     chest: { lift: 0.075 },
+    under: ['collar'], // 短披風蓋在葉領外面
     back: { y: 0.0 },
     side: { y: -0.2, phiBack: 2.0 },
     clips: pair('leaf_L', 'leaf_R', (sx, part) => ({ part, pos: [0.02 * sx, 0.42, 0.045], rot: [0, 0.65 * sx, PI / 2], scale: 1 })),

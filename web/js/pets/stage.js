@@ -11,6 +11,7 @@ import { anchorFor, neutralAnchor, buildItem } from './fit.js';
 import { SCENES, buildScene } from './scenes.js';
 import { STATES, damp, starGeometry, lowBall, Surface } from './core.js';
 import { cellsOf, clashes } from './overlap.js';
+import { layerOf, layOver, stacks } from './layers.js';
 import { tickDrape } from './drape.js';
 
 const sceneById = (id) => SCENES.find((s) => s.id === id);
@@ -184,7 +185,7 @@ export class PetStage {
     const others = [...this.worn.values()].filter((w) => w.def.id !== def.id);
     const out = others.filter((w) => w.zones.some((k) => z.includes(k)));
     // 同一套裝裡的單品是搭配好一起穿的（例如披風領口壓著項鍊），外形碰在一起不算衝突
-    const rest = others.filter((w) => !out.includes(w) && !sameSet(w.def.id, def.id));
+    const rest = others.filter((w) => !out.includes(w) && !sameSet(w.def.id, def.id) && !stacks(w.def, def)); // 背包、披風、項鍊可以分層穿
     if (obj && rest.length) {
       const root = this.pet.root, mine = cellsOf(obj, root);
       for (const w of rest) if (clashes(mine, cellsOf(w.obj, root))) out.push(w);
@@ -204,8 +205,16 @@ export class PetStage {
     // 依搭配順序排好，讓 wornIds() 的順序和選的順序一致
     const order = new Map(this.outfit.map((id, i) => [id, i]));
     this.worn = new Map([...this.worn.entries()].sort((a, b) => order.get(a[0]) - order.get(b[0])));
+    this.restack();
   }
   attach(def) {
+    const obj = this.putOn(def);
+    if (!obj) return null;
+    const w = { def, obj, zones: this.zonesOf(def), over: '' };
+    this.worn.set(def.id, w);
+    return w;
+  }
+  putOn(def) {
     const mount = this.pet.mounts.body;
     if (!mount || !this.anchor) return null;
     let obj;
@@ -219,19 +228,32 @@ export class PetStage {
     for (const m of obj.userData.moves || []) { m[2] = m[0].position.clone(); m[0].position.copy(m[1]); }
     this.pet.root.updateMatrixWorld(true);
     tickDrape(obj, this.clock.elapsedTime, 0); // 剛穿上：直接擺到靜止姿勢
-    const w = { def, obj, zones: this.zonesOf(def) };
-    this.worn.set(def.id, w);
-    return w;
+    return obj;
+  }
+  // 移除時一起釋放幾何與這件配件自己的發光材質，不留下舊物件或動畫
+  takeOff(obj) {
+    const free = (o) => { o.geometry?.dispose(); if (o.material?.userData?.own) o.material.dispose(); };
+    obj.parent?.remove(obj);
+    obj.traverse(free);
+    for (const [parent, o] of obj.userData.extra || []) { parent.remove(o); o.traverse(free); }
+    for (const [o, , back] of obj.userData.moves || []) o.position.copy(back);
+  }
+  // 分層：披風蓋在項鍊外面、背包背在衣服和披風外面。裡層有變動時，外層重做一次
+  restack() {
+    const list = [...this.worn.values()];
+    for (const L of [1, 2]) for (const w of list) {
+      if (layerOf(w.def) !== L) continue;
+      const under = list.filter((q) => layerOf(q.def) < L && stacks(q.def, w.def)), key = `/${under.map((q) => q.def.id).sort().join()}`;
+      if (w.over === key) continue;
+      if (w.over) { const obj = this.putOn(w.def); if (!obj) continue; this.takeOff(w.obj); w.obj = obj; }
+      layOver(w.def, w.obj, this.anchor, this.pet.mounts.body, under.map((q) => q.obj));
+      w.over = key;
+    }
   }
   detach(id) {
     const w = this.worn.get(id);
     if (!w) return;
-    // 移除時一起釋放幾何與這件配件自己的發光材質，不留下舊物件或動畫
-    const free = (o) => { o.geometry?.dispose(); if (o.material?.userData?.own) o.material.dispose(); };
-    w.obj.parent?.remove(w.obj);
-    w.obj.traverse(free);
-    for (const [parent, o] of w.obj.userData.extra || []) { parent.remove(o); o.traverse(free); }
-    for (const [o, , back] of w.obj.userData.moves || []) o.position.copy(back);
+    this.takeOff(w.obj);
     this.worn.delete(id);
   }
   // 戴上一件；回傳因位置重疊被換下的單品（後選的優先）
@@ -244,6 +266,7 @@ export class PetStage {
     const removed = this.clashWith(def, w.obj);
     for (const r of removed) { this.detach(r.id); this.outfit = this.outfit.filter((x) => x !== r.id); }
     // 換下的、以及先前收起來但和這件衝突的，都從搭配裡拿掉
+    this.restack();
     this.outfit = [...this.outfit.filter((x) => x !== id), id];
     this.hidden = this.hidden.filter((d) => this.outfit.includes(d.id) && d.id !== id);
     if (!silent) this.changed(removed);
@@ -252,7 +275,7 @@ export class PetStage {
   remove(id) {
     this.outfit = this.outfit.filter((x) => x !== id);
     this.hidden = this.hidden.filter((d) => d.id !== id);
-    if (this.isWorn(id)) this.detach(id);
+    if (this.isWorn(id)) { this.detach(id); this.restack(); }
     this.changed([]);
   }
   toggle(id) { if (this.isWorn(id) || this.isHidden(id)) { this.remove(id); return []; } return this.wear(id); }
@@ -602,10 +625,13 @@ export class PetStage {
       const def = petById(set.pet);
       const pet = new def.cls(def);
       const a = anchorFor(pet);
-      for (const id of set.items) {
-        const obj = buildItem(itemById(id), a);
+      const on = [];
+      for (const def of set.items.map(itemById).sort((p, q) => layerOf(p) - layerOf(q))) {
+        const obj = buildItem(def, a);
         pet.mounts.body.add(obj);
         for (const [parent, o] of obj.userData.extra || []) parent.add(o);
+        layOver(def, obj, a, pet.mounts.body, on.filter((q) => layerOf(q.def) < layerOf(def) && stacks(q.def, def)).map((q) => q.obj));
+        on.push({ def, obj });
       }
       pet.update(0.016, 0.5);
       scene.add(pet.root);
