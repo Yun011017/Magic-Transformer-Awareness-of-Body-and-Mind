@@ -17,7 +17,7 @@ import os
 import cadquery as cq
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-VERSION = "v13"          # 目前版本（只記在這裡和 README 的版本表，檔名不帶版本號）
+VERSION = "v14"          # 目前版本（只記在這裡和 README 的版本表，檔名不帶版本號）
 
 # ---------------------------------------------------------------- 參數
 # ── 待量測（改這裡再重跑） ─────────────────────────────
@@ -115,7 +115,7 @@ CLAMP_SCREW_ANG = [-30, 90, 245]
 CLAMP_SCREW_R = 40.0
 LEG_ANG = [40, 130, -80]         # 螢幕背面壓片
 USB_NOTCH = (190, 222)           # AMOLED USB-C 彎頭線出口（朝鉸鏈）
-WIRE_NOTCH = (160, 180)          # 燈環三條線穿線槽
+WIRE_NOTCH = (150, 184)          # 燈環三條線穿線槽（v14：20° → 34°，焊點位置差一點也對得到）
 TIE_ANG = [172, 198]             # 面板背面束線座（靠鉸鏈）
 DECK_SCREW_ANG = [45, 165, 285]  # 兩片平台各 3 顆 M2 螺絲
 DECK_SCREW_R = 43.3
