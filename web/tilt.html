@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>圓形螢幕滑動試玩</title>
+<meta name="claude:search" content="圓形螢幕寵物的互動試玩頁。傾斜或拖曳圓形螢幕，軟軟的貝貝會往低處滑，碰到圓框時被微微壓扁再彈回來。可以調整柔軟度和滑溜度。Interactive soft-body pet in a round screen with tilt physics.">
+<link rel="stylesheet" href="tilt.css">
+</head>
+<body>
+<main>
+  <section class="stage">
+    <div id="device" class="device">
+      <canvas id="screen" role="img" aria-label="圓形螢幕裡的貝貝，會隨傾斜方向滑動"></canvas>
+    </div>
+    <p id="hint" class="hint" role="status"></p>
+  </section>
+  <section class="panel">
+    <h1>傾斜螢幕，<wbr>貝貝就會滑過去</h1>
+    <div class="gauge">
+      <div class="vial" aria-hidden="true"><i id="bubble"></i></div>
+      <p><b id="angle">0°</b><span>目前傾斜</span></p>
+    </div>
+    <div class="row">
+      <button id="phone" class="main" aria-pressed="false">用手機水平儀</button>
+      <button id="level">設為水平</button>
+    </div>
+    <div class="row">
+      <button id="demo" aria-pressed="false">自動示範</button>
+      <button id="shake">晃一下</button>
+    </div>
+    <label for="softness">柔軟度 <output id="softnessOut"></output></label>
+    <input id="softness" type="range" min="0" max="100" value="65">
+    <label for="slip">滑溜度 <output id="slipOut"></output></label>
+    <input id="slip" type="range" min="0" max="100" value="60">
+    <p class="note">電腦上也可以按住方向鍵。</p>
+  </section>
+</main>
+<script type="module" src="js/tilt/app.js"></script>
+</body>
+</html>
