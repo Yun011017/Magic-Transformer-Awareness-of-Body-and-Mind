@@ -89,7 +89,7 @@ export const FIT = {
     back: { y: 0.2 },
     side: { y: 0.1 },
     below: { y: -0.15 },
-    under: ['bell'], // 短披風蓋在傘緣的波浪邊外面
+    cape: { y: 0.13, tilt: 0.16, flare: 0.05 }, // 短披風的領圈貼著傘頂，布料往下蓋過傘緣的波浪邊
     clips: pair('tentacle_1', 'tentacle_5', (sx, part) => ({ part, pos: [0, -0.33, 0.045], rot: [0, 0, PI / 2], scale: 0.95 })),
     feet: pair('tentacle_2', 'tentacle_4', (sx, part) => ({ part, pos: [0, -0.56, 0], scale: 0.8 })),
     mic: { part: 'tentacle_5', pos: [0, -0.24, 0] },
@@ -128,7 +128,9 @@ export const FIT = {
     neck: { y: -0.1 },
     waist: { y: -0.2 },
     back: { y: 0.04 },
-    side: { y: -0.05, phi: 0.95 },
+    side: { y: -0.12, phi: 0.95 },
+    // 短披風：領圈從下巴斜斜繞過肚子一圈（雙翼下面），整圈貼著身體
+    cape: { y: (t) => -0.255 + 0.065 * Math.cos(t) - 0.03 * (1 - Math.cos(2 * t)), tilt: 0, flare: 0.03, h: 0.17, spans: [[0.45, PI * 2 - 0.45]] },
     wings: true,
     clips: pair('fin_L', 'fin_R', (sx, part) => ({ part, pos: [0.45 * sx, 0.05, 0.06], rot: [0, 0, 0], scale: 0.95 })),
     tail: { mount: 'tail', axis: 'y', scale: 0.8 },
@@ -182,6 +184,8 @@ export function anchorFor(pet) {
   a.fit = fitFor(a);
   if (pet.refit) a.refit = (obj) => pet.refit(obj);
   if (pet.place) a.place = (p) => pet.place(p);
+  if (pet.girth) a.girth = (t, y) => pet.girth(t, y);
+  if (pet.wing) a.wing = (x) => pet.wing(x);
   // 角色在「臉那一層」座標裡的最高點（遮棚、集雨傘要架在角、葉子、觸角的上面）
   pet.root.updateMatrixWorld(true);
   const box = new THREE.Box3().setFromObject(pet.root, true);

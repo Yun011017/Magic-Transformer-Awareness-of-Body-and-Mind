@@ -7,6 +7,7 @@ import { refit, settle, shift, boundsOf, motionsOf } from '../refit.js';
 
 const Z = V(0, 0, 1);
 const ROOT = 0.34, SPAN = 0.55, HINGE = -0.11; // 雙翼從 |x| = ROOT 開始彎，彎曲的中線高度
+const UPRIGHT = new Set(['chart_star_map', 'bakery_croissant_case']); // 要正面看得到圖案的配件：移過去但不跟著肚子的斜面朝下
 const RINGS = 17, SIDES = 9; // 尾巴的圈數、每圈點數
 const smooth = (k) => { const c = Math.max(0, Math.min(1, k)); return c * c * (3 - 2 * c); };
 
@@ -198,6 +199,20 @@ export class GlowRay extends Creature {
     this.flap(null);
   }
 
+  // 身體在方向 t（0 = 正前方）、高度 y 的半徑：披風照這個裁
+  girth(t, y) {
+    const { now } = rayFit(), sx = Math.sin(t), cz = Math.cos(t), front = cz >= 0;
+    let r = 0;
+    for (; r < 0.9; r += 0.008) { const x = sx * r, [lo, hi] = now.span(x); if (y < lo || y > hi || Math.abs(cz * r) > Math.max(0, now.z(x, y, front) * (front ? 1 : -1))) break; }
+    return r;
+  }
+  // 翅膀在離中心 x 處的切面輪廓（攤平時），給繞在翅膀上的帶子用
+  wing(x) {
+    const { now } = rayFit(), [lo, hi] = now.span(x), N = 9, pt = [];
+    for (const front of [true, false]) for (let i = 0; i <= N; i++) { const k = front ? i : N - i, y = (lo + hi) / 2 + ((hi - lo) / 2) * 0.985 * Math.cos((k / N) * Math.PI); pt.push(V(x, y, now.z(x, y, front))); }
+    const line = pt.map((p, i) => { const a = pt[(i + pt.length - 1) % pt.length], b = pt[(i + 1) % pt.length]; return { p, n: V(0, b.z - a.z, a.y - b.y).normalize() }; });
+    return { x, fin: V(...FORM.fin), line };
+  }
   // 版型上的一點 → 實際外形上的位置
   place(p) { return rayFit().move(p); }
 
@@ -219,7 +234,7 @@ export class GlowRay extends Creature {
     const box = boundsOf(obj, obj.matrix, K), size = box.getSize(V()), c = box.getCenter(V());
     const around = box.min.z < -0.05 && box.max.z > 0.05 && size.z > 0.25;
     // 整件都在同一面的配件（別針、星盤、書…）整件移過去，不逐點變形
-    if (!box.isEmpty() && size.x < 0.42 && size.y < 0.5 && !around && Math.abs(c.z) > 0.04) { const to = fit.move(c.clone()); shift(obj, I, c, to, body.turn(c, to)); }
+    if (!box.isEmpty() && size.x < 0.42 && size.y < 0.5 && !around && Math.abs(c.z) > 0.04) { const to = fit.move(c.clone()); shift(obj, I, c, to, UPRIGHT.has(obj.name) ? null : body.turn(c, to)); }
     else refit(obj, I, body, K);
     for (const [part, host] of obj.userData.extra || []) {
       const fin = this.fins.includes(part);

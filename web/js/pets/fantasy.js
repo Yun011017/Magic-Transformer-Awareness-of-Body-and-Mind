@@ -1436,7 +1436,7 @@ export const FANTASY_ITEMS = [
       const feet = fit3(a).feet;
       if (has(a, feet?.[0]) && !feet[0].flat) { pairOn(g, a, feet, (sx, s) => make(s.r)); return g; }
       // 沒有觸手或腳：改成身體兩側的冰晶肩飾
-      for (const sx of [-1, 1]) { const sg = sideGroup(a, sx, 0.02, 0.05); const o = make(0.04); o.rotation.x = PI / 2; o.scale.set(1, 1, 0.6); sg.add(o); g.add(sg); }
+      for (const sx of [-1, 1]) { const sg = sideGroup(a, sx, 0.02, a.girth ? -0.03 : 0.05); const o = make(0.04); o.rotation.x = PI / 2; o.scale.set(1, 1, 0.6); sg.add(o); g.add(sg); }
       return g;
     },
   },
@@ -1695,7 +1695,7 @@ export const FANTASY_ITEMS = [
         // 包覆式背罩衣：沿著魟魚身體的背面、兩側肩背與後半部一圈貼合；
         // 正面（臉）留一個圓潤的 U 形開口，完整露出眼睛、腮紅與額頭水晶；下緣往尾根收，尾巴自由
         const O = h.open, TOP = h.top, LOW = h.low;
-        const top = (th) => { const w = Math.abs(wrapTh(th)); if (w >= O) return TOP; const r = w / O; return LOW + (TOP - LOW) * (1 - Math.sqrt(Math.max(0, 1 - r * r))) ** 0.9; };
+        const top = (th) => { const w = Math.abs(wrapTh(th)); if (w >= O) return TOP; const r = w / O; return LOW + (TOP - LOW) * (1 - Math.sqrt(Math.max(0, 1 - r * r))) ** 2.8; }; // 領口到臉的兩側才往上收，不會壓到腮紅
         const bot = (th) => { const w = Math.abs(wrapTh(th)); const back = (1 - Math.cos(w)) / 2; return h.hem - 0.025 * back - 0.008 * Math.cos(w * 4) * back; };
         const lift = (th, v) => { const w = Math.abs(wrapTh(th)); const edge = w < O ? Math.exp(-v * 9) * 0.006 : 0; return 0.016 + edge + h.hemLift * v * v - 0.006 * v ** 4; };
         c = cloth(a, { top, bot, nV: 16, nTh: 128, lift, color: (th, v) => (v > 0.88 ? NAVY_D : NAVY), lining: '#6870b4' });
@@ -1901,16 +1901,18 @@ export const FANTASY_ITEMS = [
       // 其他角色：背後的柔軟葉披肩（底衣＋兩排寬圓葉）
       const f = fit3(a).garb;
       const top = Math.min(0.42 * a.R.y, a.fit.crown.y - 0.06);
-      const base = cloth(a, { th0: 1.25, th1: TAU - 1.25, top, bot: f.bot + 0.03, lift: 0.025, nTh: 30, nV: 8, color: DK, lining: '#2f6338' });
+      const side = a.girth ? 1.72 : 1.25; // 浮光魟的披衣只蓋在背後，邊線不會跑到臉旁
+      const base = cloth(a, { th0: side, th1: TAU - side, top, bot: f.bot + 0.03, lift: 0.025, nTh: 30, nV: 8, color: DK, lining: '#2f6338' });
       g.add(base);
+      const m0 = a.girth ? 1.95 : 1.35, all = TAU - m0 * 2;
       const rows = [[top + 0.01, 0.045, 7, 0.5], [top - (top - f.bot) * 0.42, 0.035, 8, 0.6]];
       rows.forEach(([y0, lift, n, lenK], r) => {
         for (let i = 0; i < n; i++) {
-          const c = 1.35 + ((TAU - 2.7) * (i + 0.5)) / n;
-          const lf = patch(a, { c, w: ((TAU - 2.7) / n) * 0.7, y0, len: (top - f.bot) * lenK, shape: 'leaf', lift, cup: 0.02, puff: 0.008, color: LF[(i + r) % 3], lining: '#2f6338' });
+          const c = m0 + (all * (i + 0.5)) / n;
+          const lf = patch(a, { c, w: (all / n) * 0.7, y0, len: (top - f.bot) * lenK, shape: 'leaf', lift, cup: 0.02, puff: 0.008, color: LF[(i + r) % 3], lining: '#2f6338' });
           g.add(lf);
           const hb = hemBreath(g, lf, a, { amp: 0.004, from: 0.3, limit: 0.012, phase0: i });
-          const w = ((TAU - 2.7) / n) * 0.7;
+          const w = (all / n) * 0.7;
           g.add(hb.ride(edgePipe(lf, sweep(c - w, c + w, 1, 16), 0.005, RIM)));
           g.add(hb.ride(pipe(along(lf, down(c, 0.05, 0.9, 8), 0.004), 0.002, VEIN)));
         }
@@ -1922,16 +1924,17 @@ export const FANTASY_ITEMS = [
     id: 'fern_rain_collar', name: '珠扣短領雨披', cat: CAT.body, tags: ['森林', '雨林'], zones: ['neck'],
     build(a) {
       const g = G(this.id), F = fit3(a);
+      if (a.girth) g.userData.rigid = true; // 浮光魟：領圈直接照身體外形繞一圈，不再逐點變形
       const cf = F.collar || { top: F.garb.top + 0.02, bot: F.garb.top - 0.13, flare: 0.05 };
       // 圓潤小披肩：從領口往外下方張開的柔軟斗篷（不是筒狀），6 個寬而淺的圓弧下擺，前方略長、微微下垂，下擺往外捲
       const lobe = (th) => 0.5 + 0.5 * Math.cos(wrapTh(th) * 6);
       const len = (th) => (0.1 + 0.02 * lobe(th) + 0.03 * Math.max(0, Math.cos(wrapTh(th))) ** 2) * sc(a);
       const P = (u, v, out) => {
-        const th = u * TAU, q0 = ePoint(a, cf.top, th, 0.016), L = len(th);
+        const th = u * TAU, q0 = a.girth ? { p: outward(th).multiplyScalar(a.girth(th, a.fit.cape.y(th)) + 0.016).add(V(0, a.fit.cape.y(th), 0)).add(a.C) } : ePoint(a, cf.top, th, 0.016), L = len(th);
         const o = outward(th); o.z *= a.R.z / a.R.x;
         const front = Math.max(0, Math.cos(th));
         // 斜下張開的弧線：上段貼身，下段往外並略微下垂；最尾端往外捲
-        const sOut = L * (0.5 * v + 0.1 * v * v + 0.05 * Math.max(0, v - 0.8) / 0.2), sDown = L * (0.95 * v - 0.08 * v * v + 0.14 * front * v * v);
+        const sOut = L * (a.girth ? 0.5 : 1) * (0.5 * v + 0.1 * v * v + 0.05 * Math.max(0, v - 0.8) / 0.2), sDown = L * (0.95 * v - 0.08 * v * v + 0.14 * front * v * v);
         const p = q0.p.clone().addScaledVector(o.clone().normalize(), sOut); p.y -= sDown;
         const n = o.clone().normalize().multiplyScalar(0.78).add(V(0, 0.62 - 0.25 * v, 0)).normalize();
         return { p: p.addScaledVector(n, out), n };

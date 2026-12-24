@@ -58,7 +58,18 @@ const lerpAt = (F, x, y, z) => {
 export function layOver(def, obj, a, mount, under) {
   const L = layerOf(def); if (!L || !mount) return;
   const list = [...under];
-  for (const n of (L === 1 ? a.fit.under : a.fit.bagUnder) || []) if (a.parts?.[n]) list.push(a.parts[n]);
+  if (L === 1) { // 披風：量出身體和裡面衣物的外圍，照著重新裁一次
+    const w = obj.userData.wrap; if (!w) return;
+    if (!a.girth) for (const n of ['body', 'bell', 'head', ...(a.fit.under || [])]) { // 只量身體本身的外殼，不把五官和掛在上面的配件算進去
+      const p = a.parts?.[n]; if (!p) continue;
+      for (const m of p.isMesh ? [p] : p.children.filter((c) => c.isMesh)) list.push({ traverse: (f) => f(m), updateWorldMatrix: () => m.updateWorldMatrix(true, false) });
+    }
+    mount.updateWorldMatrix(true, true); for (const o of list) o.updateWorldMatrix(true, true);
+    const F = each(radii(list, w.node.matrixWorld.clone().invert(), new THREE.Vector3(), Math.max, 0), 1, 1, MAX);
+    w.draw((t, y) => Math.max(a.girth ? a.girth(t, y) : 0, lerpAt(F, Math.sin(t), y, Math.cos(t))));
+    return;
+  }
+  for (const n of a.fit.bagUnder || []) if (a.parts?.[n]) list.push(a.parts[n]);
   if (!list.length) return;
   mount.updateWorldMatrix(true, true); for (const o of list) o.updateWorldMatrix(true, true);
   const inv = mount.matrixWorld.clone().invert(), C = a.C, v = new THREE.Vector3(), M = new THREE.Matrix4();
@@ -78,17 +89,6 @@ export function layOver(def, obj, a, mount, under) {
   };
   const box = (o) => { const b = new THREE.Box3(); sample([o], inv, C, (x, y, z) => b.expandByPoint(v.set(x, y, z))); return b; };
 
-  if (L === 1) {
-    const mine = radii([obj], inv, C, Math.min, Infinity), near = each(mine, 1, 1, MIN), top = each(out, 2, 1, MAX), S = new Float32Array(NT * NY);
-    for (let i = 0; i < NT; i++) { let s = 0; for (let j = NY - 1; j >= 0; j--) { const k = j * NT + i; if (near[k] < Infinity && top[k]) s = Math.max(s, Math.min(0.13, top[k] + 0.02 - near[k])); S[k] = s; } } // 布料往下垂：下面不會比上面更貼
-    // 整塊布要用同一個位移，邊緣才不會皺；沒有布的方向沿用旁邊的值
-    const F = each(each(S, 2, 2, MAX), 2, 2, AVG), items = []; obj.traverse((o) => o.isMesh && items.push(o));
-    for (const o of items) {
-      const b = box(o), c = b.getCenter(new THREE.Vector3()), size = b.getSize(new THREE.Vector3());
-      if (Math.max(size.x, size.y, size.z) < 0.13) { const s = lerpAt(F, c.x, c.y, c.z), r = Math.hypot(c.x, c.z) || 1; if (s > 1e-4) slide(o, (c.x / r) * s, (c.z / r) * s); } else bend(o, (x, y, z) => lerpAt(F, x, y, z));
-    }
-    return;
-  }
   const near = each(out, 2, 1, MAX), kids = [...obj.children], rigid = [], soft = [];
   for (const o of kids) { const b = box(o); if (b.isEmpty()) continue; const s = b.getSize(new THREE.Vector3()); (o.isMesh && Math.max(s.x, s.y, s.z) > 0.16 ? soft : rigid).push({ o, b, c: b.getCenter(new THREE.Vector3()) }); }
   const far = {};
@@ -107,7 +107,7 @@ export function layOver(def, obj, a, mount, under) {
     if (s > 0) for (const q of g) slide(q.o, dx * s, dz * s);
     far[side] = { s, top: big.b.max.y, t: Math.atan2(dx, dz), half: Math.hypot(big.b.max.x - big.b.min.x, big.b.max.z - big.b.min.z) / 2 };
   }
-  const plain = radii(list.filter((o) => !CAPES.has(o.name.slice(4))), inv, C, Math.max, 0);
+  const plain = radii(list.filter((o) => o.name.startsWith('acc_') && !CAPES.has(o.name.slice(4))), inv, C, Math.max, 0);
   for (const { o, b } of soft) {
     const ring = b.min.x < -0.1 && b.max.x > 0.1; // 整圈的腰帶繫在披風裡面、衣服外面，只有包包和瓶子露在披風外
     const mine = each(radii([o], inv, C, Math.min, Infinity), 1, 1, MIN), top = each(ring ? plain : out, 1, 3, MAX), S = new Float32Array(NT * NY);
