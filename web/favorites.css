@@ -23,4 +23,5 @@
 
 /* 主頁：深色，卡片排成一列左右滑，不把波形圖擠到太下面 */
 .fav-box.dark { --fav: #ff8fc8; --fav-ink: #f4f1ff; --fav-strong: #ffb3d9; --fav-muted: #b3acd6; --fav-line: rgba(255, 255, 255, .12); --fav-btn: rgba(255, 255, 255, .08); --fav-on: rgba(255, 143, 200, .16); --fav-card: rgba(255, 255, 255, .07); --fav-card-on: rgba(255, 143, 200, .16); }
+.fav-box.dark { width: 0; min-width: 100%; } /* 卡片再多也只在裡面滑，不撐寬頁面 */
 .dark .fav-list { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: 112px; max-height: none; overflow: auto hidden; padding-bottom: .3rem; }
