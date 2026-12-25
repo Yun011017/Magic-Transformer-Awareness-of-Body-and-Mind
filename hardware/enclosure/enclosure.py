@@ -17,14 +17,14 @@ import os
 import cadquery as cq
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-VERSION = "v20"          # 目前版本（只記在這裡和 README 的版本表，檔名不帶版本號）
+VERSION = "v21"          # 目前版本（只記在這裡和 README 的版本表，檔名不帶版本號）
 
 # ---------------------------------------------------------------- 參數
 # ── 待量測（改這裡再重跑） ─────────────────────────────
 RING_OD = 70.0          # WS2812B 16 燈環外徑
 RING_ID = 52.0          # 燈環內徑（未確認！）
 RING_T = 3.2            # 燈環 PCB 1.6 + LED 1.6
-AMOLED_D = 48.0         # 圓形 AMOLED 外徑
+AMOLED_D = 50.6         # 圓形 AMOLED 外徑（v21 實測：孔要留 51）
 AMOLED_T = 14.5         # AMOLED 厚度
 AMOLED_WIN = 44.0       # 上蓋螢幕開孔（留 2 mm 唇邊擋住模組）
 BATT = (31.0, 43.5)     # 503040 鋰電池含保護板的口袋 (x, y)
@@ -517,8 +517,7 @@ def display_deck():
     s = s.faces(">Z").edges().chamfer(0.6)
     # 螢幕開孔與定位筒
     s = s.cut(cyl(AMOLED_WIN / 2, AMOLED_Z1 - 1, DECK_TOP + 1))
-    s = s.union(ring(TUBE_R0, TUBE_R1, TUBE_Z0, AMOLED_Z1 + 0.1))
-    s = s.cut(cyl(TUBE_R0, TUBE_Z0 - 1, AMOLED_Z1))
+    # v21：拿掉螢幕定位筒（實測螢幕 Ø51，筒壁會擋到燈環和擴散罩），螢幕改由擴散罩內孔 Ø52.4 和燈環內圈定位
     # 燈光窗（4 條細支架連接內外）
     win = ring(WIN_R0, WIN_R1, AMOLED_Z1 - 1, DECK_TOP + 1)
     for a in (45, 135, 225, 315):
