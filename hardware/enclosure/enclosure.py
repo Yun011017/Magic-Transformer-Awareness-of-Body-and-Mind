@@ -17,7 +17,7 @@ import os
 import cadquery as cq
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-VERSION = "v18"          # 目前版本（只記在這裡和 README 的版本表，檔名不帶版本號）
+VERSION = "v19"          # 目前版本（只記在這裡和 README 的版本表，檔名不帶版本號）
 
 # ---------------------------------------------------------------- 參數
 # ── 待量測（改這裡再重跑） ─────────────────────────────
@@ -393,7 +393,7 @@ def bottom_shell():
                         4.0, BOOST[1] - 6, 1.5))
 
     # 側牆開口
-    for o in (USB_SUPERMINI, USB_BOOST):
+    for o in (USB_BOOST,):   # v19：SuperMini 燒錄孔不開（實物墊得比較高對不準），燒程式要開蓋
         s = s.cut(wall_opening(o["ang"], o["w"], o["h"], o["zc"]))
     s = s.cut(wall_opening(SWITCH["ang"], SWITCH["w"], SWITCH["h"], SWITCH["zc"]))
     # 開關本體內側凹座（8.8×4.2，深 1）
