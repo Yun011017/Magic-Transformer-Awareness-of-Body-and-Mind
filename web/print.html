@@ -6,7 +6,7 @@
   <title>魔法生物寵物 · 3D 列印輸出平台</title>
   <link rel="stylesheet" href="pets.css" />
   <link rel="stylesheet" href="outfit.css" />
-  <link rel="stylesheet" href="print.css?v=3" />
+  <link rel="stylesheet" href="print.css?v=4" />
   <link rel="stylesheet" href="guide.css?v=2" />
   <!-- 改過的模組加版本號，重新整理時瀏覽器才不會拿到暫存的舊檔 -->
   <script type="importmap">
@@ -89,6 +89,9 @@
         <p id="who"></p>
       </header>
 
+      <h2>我的收藏</h2>
+      <div id="favs"></div>
+
       <h2>表情</h2>
       <div class="seg mood" id="moodSeg" role="group" aria-label="匯出的表情">
         <button data-mood="calm" class="on" aria-pressed="true">平靜</button>
@@ -148,6 +151,6 @@
     <div class="guide" id="guideText" tabindex="0">載入中…</div>
   </dialog>
   <div id="src" aria-hidden="true"></div>
-  <script type="module" src="js/print/app.js?v=6"></script>
+  <script type="module" src="js/print/app.js?v=7"></script>
 </body>
 </html>
