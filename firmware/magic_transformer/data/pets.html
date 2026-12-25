@@ -6,8 +6,21 @@
   <title>魔法生物寵物 · 角色展示</title>
   <link rel="stylesheet" href="pets.css" />
   <link rel="stylesheet" href="outfit.css" />
+  <link rel="stylesheet" href="bgfx.css" />
+  <!-- 改過的模組加版本號，重新整理時瀏覽器才不會拿到暫存的舊檔 -->
   <script type="importmap">
-    { "imports": { "three": "./vendor/three.module.min.js", "three/addons/": "./vendor/addons/" } }
+    { "imports": { "three": "./vendor/three.module.min.js", "three/addons/": "./vendor/addons/",
+        "./js/pets/core.js": "./js/pets/core.js?v=2",
+        "./js/pets/accessories.js": "./js/pets/accessories.js?v=9",
+        "./js/pets/fantasy.js": "./js/pets/fantasy.js?v=4",
+        "./js/pets/layers.js": "./js/pets/layers.js?v=2",
+        "./js/pets/fit.js": "./js/pets/fit.js?v=7",
+        "./js/pets/refit.js": "./js/pets/refit.js?v=3",
+        "./js/pets/stage.js": "./js/pets/stage.js?v=5",
+        "./js/pets/meshio.js": "./js/pets/meshio.js?v=2",
+        "./js/pets/stp.js": "./js/pets/stp.js?v=2",
+        "./js/pets/species/ray.js": "./js/pets/species/ray.js?v=6",
+        "./js/pets/species/ray_shape.js": "./js/pets/species/ray_shape.js?v=2" } }
   </script>
 </head>
 <body>
@@ -74,10 +87,14 @@
       <p class="note">這裡只是模擬輸入，示範角色如何跟著數值變化；不代表判斷情緒。</p>
 
       <h2>匯出</h2>
-      <div class="row">
-        <button id="exportBtn">匯出目前角色 GLB</button>
-        <button id="shotBtn">存成 PNG</button>
+      <div class="row" id="fmtRow">
+        <span class="fmt"><button id="exportBtn">匯出目前角色 GLB</button><button class="info" data-fmt="glb" aria-label="GLB 說明" title="這是什麼？">!</button></span>
+        <span class="fmt"><button id="stpBtn">匯出 STEP（.stp）</button><button class="info" data-fmt="stp" aria-label="STP 說明" title="這是什麼？">!</button></span>
+        <span class="fmt"><button id="objBtn">匯出 OBJ</button><button class="info" data-fmt="obj" aria-label="OBJ 說明" title="這是什麼？">!</button></span>
+        <span class="fmt"><button id="fbxBtn">匯出 FBX</button><button class="info" data-fmt="fbx" aria-label="FBX 說明" title="這是什麼？">!</button></span>
+        <span class="fmt"><button id="shotBtn">存成 PNG</button><button class="info" data-fmt="png" aria-label="PNG 說明" title="這是什麼？">!</button></span>
       </div>
+      <p class="fmt-info" id="fmtInfo" hidden></p>
       <p class="note" id="exportNote">GLB 只包含目前的姿勢（模型、材質、部位名稱、掛載點），動畫沒有烘焙進檔案。</p>
     </aside>
   </main>
