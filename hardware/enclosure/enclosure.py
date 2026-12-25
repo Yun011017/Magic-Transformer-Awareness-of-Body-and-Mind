@@ -17,7 +17,7 @@ import os
 import cadquery as cq
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-VERSION = "v17"          # 目前版本（只記在這裡和 README 的版本表，檔名不帶版本號）
+VERSION = "v18"          # 目前版本（只記在這裡和 README 的版本表，檔名不帶版本號）
 
 # ---------------------------------------------------------------- 參數
 # ── 待量測（改這裡再重跑） ─────────────────────────────
@@ -109,7 +109,8 @@ GSR_C = (11.0, 19.0)            # v16：板子改成 21×20，位置挪開電池
 USB_SUPERMINI = dict(ang=90, w=13.0, h=8.0, zc=PCB_Z1 + SUPERMINI_STANDOFF + SUPERMINI_T + USBC_H / 2)   # 中心 z 19.7
 # v13：依實物修正——模組的 USB-C 不在板子正中間，從外面看偏右、偏低。
 # 開口中心往右（外面看）移 2.5 mm、底邊降到底板面，寬 13、高 8
-USB_BOOST = dict(ang=-90 + math.degrees(2.5 / R_IN), w=13.0, h=8.0, zc=FLOOR + 4.0)
+# v18：實物上 USB-C 還是被擋一半，開口往前（卡扣那側，+x）再加寬 4 mm，左緣不動
+USB_BOOST = dict(ang=-90 + math.degrees(4.5 / R_IN), w=17.0, h=8.0, zc=FLOOR + 4.0)
 SWITCH = dict(ang=110, w=7.5, h=3.2, zc=7.5)
 WIRE_GUIDES = [20, -60, 180, 75]  # v6：13°→20°，離卡扣槽遠一點  # 牆上走線夾角度
 CLAMP_SCREW_ANG = [-30, 90, 245]
