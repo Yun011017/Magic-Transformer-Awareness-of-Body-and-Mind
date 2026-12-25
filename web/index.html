@@ -6,6 +6,7 @@
   <title>魔法變身器｜身體與心靈的覺察</title>
   <link rel="stylesheet" href="style.css?v=7">
   <link rel="stylesheet" href="outfit.css?v=1">
+  <link rel="stylesheet" href="favorites.css">
   <link rel="stylesheet" href="bgfx.css?v=1">
   <!-- 改過的模組加版本號，重新整理時瀏覽器才不會拿到暫存的舊檔 -->
   <script type="importmap">
@@ -126,6 +127,11 @@
       </div>
 
       <div class="card">
+        <h3>我的收藏</h3>
+        <div id="favs" class="dark"></div>
+      </div>
+
+      <div class="card">
         <h3>PPG 脈搏波形 <small id="ppgMeta"></small></h3>
         <canvas id="ppgChart" class="chart"></canvas>
         <h3>GSR 皮膚電趨勢 <small>（近 60 秒，虛線為基準）</small></h3>
@@ -231,6 +237,6 @@
     ・ 115-1 類比電子學實務 第一組
   </footer>
 
-  <script type="module" src="js/main.js?v=2"></script>
+  <script type="module" src="js/main.js?v=3"></script>
 </body>
 </html>

@@ -1,5 +1,6 @@
-// 側邊的「我的收藏」：把目前的角色＋服裝組合存起來，點一下就換回來。只存在這台裝置的瀏覽器
-import { itemById } from '../pets/accessories.js';
+// 側邊的「我的收藏」（四個網頁共用同一份）：把目前的角色＋服裝組合存起來，點一下就換回來。只存在這台裝置的瀏覽器
+// 低多邊形頁會把其他紀錄分開存，只有 magicFavorites 不分開（見 pets-lowpoly.html）
+import { itemById } from './accessories.js';
 
 const KEY = 'magicFavorites', el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
 
@@ -8,16 +9,20 @@ function read() {
 }
 const sig = (pet, items) => `${pet}:${[...items].sort().join()}`;
 
-// 縮圖：借用模型來源的畫面拍一張正面偏側的平靜表情，不含地上的光環和陰影
+// 縮圖：用另一台相機拍一張平靜表情，不動到畫面上的鏡頭；不含地上的光環、陰影和狀態特效
 function snap(stage, size = 160) {
-  const keep = stage.insets, off = [stage.shadow, stage.ring, stage.ringGlow].map((o) => [o, o.visible]);
-  stage.insets = { top: 0, bottom: 0 }; for (const [o] of off) o.visible = false;
+  const off = [stage.shadow, stage.ring, stage.ringGlow, stage.fx].map((o) => [o, o.visible]), r = stage.renderer, cam = stage.camera.clone();
+  for (const [o] of off) o.visible = false;
   try {
-    stage.pet.showFace({ smile: false, sulk: false, rosy: 0 }); // 建模前會依選好的表情重新擺一次，不影響匯出
-    stage.fit(); stage.renderer.render(stage.scene, stage.camera);
-    const src = stage.renderer.domElement, W = src.width, H = src.height, t = document.createElement('canvas'), c = document.createElement('canvas');
+    stage.pet.showFace({ smile: false, sulk: false, rosy: 0 }); // 下一次更新（或建模）會換回原本的表情
+    const box = stage.measure(), at = box.getCenter(cam.position.clone()), half = (cam.fov * Math.PI) / 360;
+    const dist = (box.min.distanceTo(box.max) / 2) / Math.sin(Math.atan(Math.tan(half) * Math.min(1, cam.aspect))), az = 0.5, el = 0.16;
+    cam.position.set(Math.sin(az) * Math.cos(el), Math.sin(el), Math.cos(az) * Math.cos(el)).multiplyScalar(dist).add(at);
+    cam.lookAt(at); cam.updateMatrixWorld(true);
+    r.render(stage.scene, cam);
+    const src = r.domElement, s = Math.min(1, 480 / Math.min(src.width, src.height)), W = Math.round(src.width * s), H = Math.round(src.height * s), t = document.createElement('canvas'), c = document.createElement('canvas');
     t.width = W; t.height = H; c.width = c.height = size;
-    const g = t.getContext('2d', { willReadFrequently: true }); g.drawImage(src, 0, 0);
+    const g = t.getContext('2d', { willReadFrequently: true }); g.drawImage(src, 0, 0, W, H);
     // 裁掉四周空白，角色才會佔滿縮圖
     const D = g.getImageData(0, 0, W, H).data; let x0 = W, y0 = H, x1 = 0, y1 = 0;
     for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (D[(y * W + x) * 4 + 3] > 8) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
@@ -25,14 +30,14 @@ function snap(stage, size = 160) {
     const d = Math.max(x1 - x0, y1 - y0) * 1.06, k = size / d;
     c.getContext('2d').drawImage(t, size / 2 - ((x0 + x1) / 2) * k, size / 2 - ((y0 + y1) / 2) * k, W * k, H * k);
     return c.toDataURL('image/webp', 0.85);
-  } finally { stage.insets = keep; for (const [o, v] of off) o.visible = v; stage.fit(); }
+  } finally { for (const [o, v] of off) o.visible = v; r.render(stage.scene, stage.camera); }
 }
 
 /** @param {{ stage, host: HTMLElement, pets: {id,name}[], apply(pet: string, items: string[]): void }} o */
 export function mountFavorites({ stage, host, pets, apply }) {
   const petName = (id) => pets.find((p) => p.id === id)?.name;
-  const add = el('button', 'fav-add'), msg = el('p', 'note fav-msg'), list = el('div', 'fav-list');
-  add.id = 'favAdd'; msg.setAttribute('role', 'status'); list.id = 'favList';
+  const add = el('button', 'fav-add'), msg = el('p', 'fav-msg'), list = el('div', 'fav-list');
+  host.classList.add('fav-box'); add.id = 'favAdd'; msg.setAttribute('role', 'status'); list.id = 'favList';
   host.append(add, msg, list);
   let favs = read(), editing = null, gone = null;
 

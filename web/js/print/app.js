@@ -1,7 +1,7 @@
 // 3D 列印輸出平台（print.html）的介面：選角色和配件 → 背景執行緒建模 → 預覽、標示、檢查、匯出
 import { makeSource, MOODS, PETS, PetStage } from './source.js';
 import { mountOutfitPanel } from '../pets/outfit_ui.js';
-import { mountFavorites } from './favorites.js';
+import { mountFavorites } from '../pets/favorites.js';
 import { makeViewer } from './viewer.js';
 import { to3MF, toSTL, zip } from './export.js';
 import { partLabel } from './labels.js';
