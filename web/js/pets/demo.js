@@ -1,6 +1,7 @@
 // 角色展示頁（pets.html）的介面邏輯
 import { PetStage, PETS } from './stage.js';
 import { mountOutfitPanel } from './outfit_ui.js';
+import { mountFavorites } from './favorites.js';
 import { BACKGROUNDS } from '../backgrounds.js';
 import { mountBgFx } from '../bgfx.js';
 
@@ -251,6 +252,8 @@ const outfit = mountOutfitPanel(stage, {
 const setBag = (open) => outfit.setBag(open);
 $('openBagBtn').onclick = (e) => { e.stopPropagation(); closeDocks('bag'); setBag(true); };
 $('clearAccBtn').onclick = () => stage.clearAccessories();
+// 收藏：四個網頁共用同一份
+mountFavorites({ stage, host: $('favs'), pets: PETS, apply(pet, items) { closeDocks(); setBag(false); stage.outfit = [...items]; choose(pet); stage.changed(); } });
 
 chooseBg(localStorage.getItem('magicBg') || 'plain');
 choose(localStorage.getItem('magicPet') || PETS[0].id);
