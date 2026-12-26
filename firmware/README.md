@@ -28,7 +28,10 @@
 1. 開啟 `firmware/magic_transformer/magic_transformer.ino`，按「上傳」
 2. 上傳網頁：`Ctrl + Shift + P` → **Upload LittleFS to Pico/ESP8266/ESP32**
    （上傳前要關掉 Serial Monitor / Plotter）
-3. 開 Serial Monitor（115200），會看到 `# AP "MagicTransformer" ready, open http://192.168.4.1`
+3. 開 Serial Monitor（115200），會看到 `# Wi-Fi TX power OK, now 8.5 dBm` 和 `# AP "MagicTransformer" ready, channel 1, open http://192.168.4.1`
+   - 看到 `# AP "MagicTransformer" FAILED`：熱點沒有開成功
+   - 看到 `ready` 但手機找不到或收訊太弱：調整 `config.h` 的 `WIFI_TX_POWER`（預設 8.5 dBm，這塊 Super Mini 實測可用）
+   - 這幾行只在開機時印一次，被取樣資料洗掉時按板子的 RST 再看
 
 ## 4. 使用
 
@@ -46,7 +49,7 @@
 python tools/build_web_data.py
 ```
 
-它會把 `web/` 複製到 `magic_transformer/data/` 並 gzip 壓縮，再重新上傳 LittleFS 即可。
+它會把 `web/` 複製到 `magic_transformer/data/` 並 gzip 壓縮，再重新上傳 LittleFS 即可。第一次使用要先裝 Pillow（`pip install pillow`），用來縮小背景圖。3D 列印平台和低多邊形試做頁不會放進 ESP32；放不下時腳本會直接報錯。
 
 ## 資料格式
 

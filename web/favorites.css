@@ -1,0 +1,27 @@
+/* 我的收藏（四個網頁共用，配 js/pets/favorites.js）。顏色用變數，主頁是深色版 */
+.fav-box { --fav: #8f7be0; --fav-ink: #4a3f6b; --fav-strong: #5b47c2; --fav-muted: #7f75a3; --fav-line: rgba(110, 90, 170, .16); --fav-btn: #fff; --fav-on: #f1ecfd; --fav-card: rgba(143, 123, 224, .09); --fav-card-on: rgba(143, 123, 224, .18); color: var(--fav-ink); }
+.fav-box button { font: inherit; color: inherit; cursor: pointer; }
+.fav-box .fav-add { width: 100%; padding: .55rem .8rem; border: 1px solid var(--fav); border-radius: 12px; background: var(--fav-btn); color: var(--fav-strong); font-weight: 700; }
+.fav-box .fav-add:hover:enabled { background: var(--fav-on); }
+.fav-box .fav-add:disabled { cursor: default; border-color: var(--fav-line); color: var(--fav-muted); font-weight: 400; }
+.fav-box .fav-add.done:disabled { background: var(--fav-on); color: var(--fav-strong); font-weight: 700; }
+.fav-msg { margin: .3rem 0 0; font-size: .78rem; line-height: 1.5; color: var(--fav-muted); }
+.fav-box .fav-undo { margin-left: .4rem; padding: .1rem .6rem; font-size: .78rem; border: 1px solid var(--fav-line); border-radius: 999px; background: var(--fav-btn); color: var(--fav-ink); }
+.fav-list { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .45rem; margin-top: .55rem; max-height: 330px; overflow-y: auto; }
+.fav-list:empty { display: none; }
+.fav { position: relative; min-width: 0; }
+.fav-box .fav-go { width: 100%; height: 100%; display: flex; flex-direction: column; align-items: center; padding: .3rem .25rem .4rem; border: 2px solid transparent; border-radius: 12px; background: var(--fav-card); }
+.fav-box .fav-go:hover { border-color: color-mix(in srgb, var(--fav) 45%, transparent); }
+.fav-box .fav.on .fav-go { border-color: var(--fav); background: var(--fav-card-on); }
+.fav-pic { width: 82%; aspect-ratio: 1; margin-top: .9rem; background: center / contain no-repeat; }
+.fav-go b { font-size: .78rem; line-height: 1.3; overflow-wrap: anywhere; }
+.fav-go small { font-size: .7rem; color: var(--fav-muted); }
+.fav-box .fav-edit, .fav-box .fav-del { position: absolute; top: 4px; width: 24px; height: 24px; padding: 0; line-height: 1; font-size: .74rem; border: 1px solid var(--fav-line); border-radius: 50%; background: rgba(255, 255, 255, .92); color: #4a3f6b; }
+.fav-box .fav-edit { left: 4px; } .fav-box .fav-del { right: 4px; }
+.fav-box .fav-name { position: absolute; left: 4px; right: 4px; bottom: 22px; width: auto; min-width: 0; font: inherit; font-size: .78rem; padding: .15rem .3rem; border: 1px solid var(--fav); border-radius: 6px; background: #fff; color: #4a3f6b; }
+.fav-box button:focus-visible { outline: 2px solid var(--fav-strong); outline-offset: -2px; }
+
+/* 主頁：深色，卡片排成一列左右滑，不把波形圖擠到太下面 */
+.fav-box.dark { --fav: #ff8fc8; --fav-ink: #f4f1ff; --fav-strong: #ffb3d9; --fav-muted: #b3acd6; --fav-line: rgba(255, 255, 255, .12); --fav-btn: rgba(255, 255, 255, .08); --fav-on: rgba(255, 143, 200, .16); --fav-card: rgba(255, 255, 255, .07); --fav-card-on: rgba(255, 143, 200, .16); }
+.fav-box.dark { width: 0; min-width: 100%; } /* 卡片再多也只在裡面滑，不撐寬頁面 */
+.dark .fav-list { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: 112px; max-height: none; overflow: auto hidden; padding-bottom: .3rem; }

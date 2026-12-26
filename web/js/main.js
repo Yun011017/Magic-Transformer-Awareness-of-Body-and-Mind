@@ -12,6 +12,7 @@ import { ScreenPreview } from './screen_preview.js';
 import { ScreenUsbLink, usbSupported } from './screen_usb.js';
 import { appearancePixels, sendAppearance } from './screen_appearance.js';
 import { mountOutfitPanel } from './pets/outfit_ui.js';
+import { mountFavorites } from './pets/favorites.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -135,6 +136,8 @@ outfit = mountOutfitPanel(pet.stage, {
   dock: $('petDock'), row: $('petDock').querySelector('.dock-row'), toastHost: $('petCanvas').parentElement,
   closeOthers: () => closeDocks('bag'),
 });
+// 收藏：四個網頁共用同一份
+mountFavorites({ stage: pet.stage, host: $('favs'), pets: PETS, apply(id, items) { closeDocks(); pet.stage.outfit = [...items]; choosePet(id); pet.stage.changed(); } });
 
 
 // 點角色：開心跳起來，說一句話

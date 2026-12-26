@@ -6,16 +6,18 @@
   <title>魔法生物寵物 · 華麗加飾版（低多邊形試做）</title>
   <link rel="stylesheet" href="pets.css" />
   <link rel="stylesheet" href="outfit.css" />
+  <link rel="stylesheet" href="favorites.css" />
   <link rel="stylesheet" href="bgfx.css" />
   <link rel="stylesheet" href="js/pets/lowpoly/lowpoly.css" />
   <!-- 低多邊形試做頁：跟 pets.html 共用所有程式，只用 import map 把九套「華麗加飾版」換成 lowpoly/fantasy.js。
-       這一頁的選擇紀錄（角色、背景、穿搭）另外存，不會改到 pets.html 的紀錄；第一次打開時沿用 pets.html 的紀錄。 -->
+       這一頁的選擇紀錄（角色、背景、穿搭）另外存，不會改到 pets.html 的紀錄；第一次打開時沿用 pets.html 的紀錄。
+       只有「我的收藏」四個網頁共用同一份。 -->
   <script>
     (() => {
-      const P = 'lowpoly:', S = Storage.prototype, get = S.getItem, set = S.setItem, rm = S.removeItem;
-      S.getItem = function (k) { const v = get.call(this, P + k); return v !== null ? v : get.call(this, k); };
-      S.setItem = function (k, v) { return set.call(this, P + k, v); };
-      S.removeItem = function (k) { return rm.call(this, P + k); };
+      const P = 'lowpoly:', own = (k) => (k === 'magicFavorites' ? k : P + k), S = Storage.prototype, get = S.getItem, set = S.setItem, rm = S.removeItem;
+      S.getItem = function (k) { const v = get.call(this, own(k)); return v !== null ? v : get.call(this, k); };
+      S.setItem = function (k, v) { return set.call(this, own(k), v); };
+      S.removeItem = function (k) { return rm.call(this, own(k)); };
     })();
   </script>
   <!-- 改過的模組加版本號，重新整理時瀏覽器才不會拿到暫存的舊檔 -->
@@ -81,6 +83,9 @@
       <h2>選擇角色</h2>
       <div class="pets" id="petGrid"></div>
 
+      <h2>我的收藏</h2>
+      <div id="favs"></div>
+
       <h2>配件</h2>
       <p class="note" id="accNow">目前沒有配件</p>
       <div class="row">
@@ -114,6 +119,6 @@
     </aside>
   </main>
 
-  <script type="module" src="js/pets/demo.js"></script>
+  <script type="module" src="js/pets/demo.js?v=2"></script>
 </body>
 </html>

@@ -17,14 +17,14 @@ import os
 import cadquery as cq
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-VERSION = "v17"          # 目前版本（只記在這裡和 README 的版本表，檔名不帶版本號）
+VERSION = "v22"          # 目前版本（只記在這裡和 README 的版本表，檔名不帶版本號）
 
 # ---------------------------------------------------------------- 參數
 # ── 待量測（改這裡再重跑） ─────────────────────────────
 RING_OD = 70.0          # WS2812B 16 燈環外徑
 RING_ID = 52.0          # 燈環內徑（未確認！）
 RING_T = 3.2            # 燈環 PCB 1.6 + LED 1.6
-AMOLED_D = 48.0         # 圓形 AMOLED 外徑
+AMOLED_D = 50.6         # 圓形 AMOLED 外徑（v21 實測：孔要留 51）
 AMOLED_T = 14.5         # AMOLED 厚度
 AMOLED_WIN = 44.0       # 上蓋螢幕開孔（留 2 mm 唇邊擋住模組）
 BATT = (31.0, 43.5)     # 503040 鋰電池含保護板的口袋 (x, y)
@@ -41,7 +41,7 @@ FLOOR = 2.5             # 底板厚
 # v8 貝殼造型：上下兩半外面都是圓弧，接合處最寬
 R_RIM = 56.0            # 接合處外半徑 → 最大外徑 112
 
-PCB_Z0 = 13.0           # PCB 底面高度
+PCB_Z0 = 18.0           # PCB 底面高度（v20：螺絲柱加高 5，底下的模組放得下）
 PCB_Z1 = PCB_Z0 + 1.6
 # v12：實際是用排針直接平焊（中間只隔排針的黑色塑膠 2.5 mm），不是插在排母上
 SUPERMINI_STANDOFF = 2.5                # 排針塑膠
@@ -57,9 +57,9 @@ AMOLED_Z0 = AMOLED_Z1 - AMOLED_T        # 29.5
 DECK_R = R_IN - 0.3     # 面板／平台外半徑
 
 # ── 實際高度 ────────────────────────────────────────
-SENSE_Z0 = 41.5         # 感測平台底面（v16 再加高 6：指套扣著按扣頭要收得下，收納格 14 mm 深，格底 29.5 不變）
-SENSE_Z1 = SENSE_Z0 + 2.0               # 43.5 感測平台頂面
-Z_SPLIT = SENSE_Z1 + 2.0                # 45.5 上蓋／底殼分模面
+SENSE_Z0 = 51.5         # 感測平台底面（v16 加高 6；v20 再加高 10：PCB 墊高 5＋PCB 上方多留 5）
+SENSE_Z1 = SENSE_Z0 + 2.0               # 53.5 感測平台頂面
+Z_SPLIT = SENSE_Z1 + 2.0                # 55.5 上蓋／底殼分模面
 FACE_Z = Z_SPLIT + 0.5                  # 螢幕面板正面（朝下）
 MIRROR_C = DECK_TOP + FACE_Z            # 顯示座標 z → 實際 z = MIRROR_C − z
 Z_TOP = FACE_Z + 20.5                   # 60.5 上蓋內頂（螢幕壓片到上蓋頂板內面留 0.4）
@@ -109,7 +109,8 @@ GSR_C = (11.0, 19.0)            # v16：板子改成 21×20，位置挪開電池
 USB_SUPERMINI = dict(ang=90, w=13.0, h=8.0, zc=PCB_Z1 + SUPERMINI_STANDOFF + SUPERMINI_T + USBC_H / 2)   # 中心 z 19.7
 # v13：依實物修正——模組的 USB-C 不在板子正中間，從外面看偏右、偏低。
 # 開口中心往右（外面看）移 2.5 mm、底邊降到底板面，寬 13、高 8
-USB_BOOST = dict(ang=-90 + math.degrees(2.5 / R_IN), w=13.0, h=8.0, zc=FLOOR + 4.0)
+# v18：實物上 USB-C 還是被擋一半，開口往前（卡扣那側，+x）再加寬 4 mm，左緣不動
+USB_BOOST = dict(ang=-90 + math.degrees(4.5 / R_IN), w=17.0, h=8.0, zc=FLOOR + 4.0)
 SWITCH = dict(ang=110, w=7.5, h=3.2, zc=7.5)
 WIRE_GUIDES = [20, -60, 180, 75]  # v6：13°→20°，離卡扣槽遠一點  # 牆上走線夾角度
 CLAMP_SCREW_ANG = [-30, 90, 245]
@@ -220,17 +221,14 @@ SHELL_OUT_R = [0, 8.0, 12.0, 0, 0]
 # 底殼內腔：直壁 R_IN，底部轉角 R4（讓外面的大圓角有空間）
 SHELL_IN_PTS = [(0, FLOOR), (R_IN, FLOOR), (R_IN, Z_SPLIT + 1), (0, Z_SPLIT + 1)]
 SHELL_IN_R = [0, 4.0, 0, 0]
-# 上蓋外形：接合處一小段直邊 → 大圓頂
-Z_DOME = Z_SPLIT + 22.0   # 67.5 上蓋外頂高度（總高）
-LID_OUT_PTS = [(0, Z_SPLIT), (R_RIM, Z_SPLIT), (R_RIM, Z_SPLIT + 7.0), (34.0, Z_DOME), (0, Z_DOME)]
-LID_OUT_R = [0, 0, 12.0, 14.0, 0]
+# 上蓋外形（v22）：完整圓弧＋扇貝肋條，在 lid_scallop.py
 # 上蓋內腔：面板（到 z 43）需要直壁 R_IN，上面只剩螢幕和壓片，內腔跟著圓頂縮
 LID_IN_PTS = [(0, Z_SPLIT - 1), (R_IN, Z_SPLIT - 1), (R_IN, Z_SPLIT + 9.5), (32.0, Z_TOP - 2.0), (0, Z_TOP - 2.0)]
 LID_IN_R = [0, 0, 6.0, 8.0, 0]
 
-# 貝殼波浪：殼面本身高低起伏，像扇貝一樣從鉸鏈那一側（殼頂）放射出去（v11，取代 v9–v10 的凸條）
+# 貝殼波浪：殼面本身高低起伏，像扇貝一樣從鉸鏈那一側（殼頂）放射出去（v11，取代 v9–v10 的凸條；v22 起只有底殼用，上蓋改用 lid_scallop.py）
 # 做法：在旋轉外形的每一點，沿法線往外推 WAVE_A·(½+½cos) 的量，再用整張點陣內插成「一片」B-spline 曲面。
-# 只往外推，所以牆不會變薄；接合處、殼頂、鉸鏈那側和上蓋頂中心都慢慢收平。
+# 只往外推，所以牆不會變薄；接合處和鉸鏈那側都慢慢收平。
 WAVE_UMBO = (-50.0, 0.0)         # 波浪的放射中心（扇貝的殼頂）
 WAVE_A = 2.2                     # 波峰高度
 WAVE_PITCH = 15.0                # 波峰間隔（度，從殼頂看）
@@ -332,13 +330,6 @@ def shell_outer():
                          lambda x, y, z: smoothstep(4.0, 9.0, z) * (1 - smoothstep(Z_SPLIT - 9.0, Z_SPLIT - 5.0, z)))
 
 
-def lid_outer():
-    """上蓋外形（有波浪）：頂上 r ≤ 4 是平的小圓片，波浪在分模面上 1–4 長出來、頂中心 r 4–18 慢慢收平"""
-    return wavy_revolved(LID_OUT_PTS, LID_OUT_R,
-                         lambda r, z: r > 4.0 and (z > Z_SPLIT + 1e-6 or r > R_RIM - 0.01),
-                         lambda x, y, z: smoothstep(Z_SPLIT + 1.0, Z_SPLIT + 4.0, z) * smoothstep(4.0, 18.0, math.hypot(x, y)))
-
-
 # GSR 指套線收納溝：在底殼加厚的上緣挖一圈（蓋上時被上蓋邊緣蓋住）
 GSR_CH_R = (48.0, 53.0)
 GSR_CH_Z0 = Z_SPLIT - 12.0
@@ -392,7 +383,7 @@ def bottom_shell():
                         4.0, BOOST[1] - 6, 1.5))
 
     # 側牆開口
-    for o in (USB_SUPERMINI, USB_BOOST):
+    for o in (USB_SUPERMINI, USB_BOOST):   # v20：SuperMini 燒錄孔照墊高後的 PCB 重開
         s = s.cut(wall_opening(o["ang"], o["w"], o["h"], o["zc"]))
     s = s.cut(wall_opening(SWITCH["ang"], SWITCH["w"], SWITCH["h"], SWITCH["zc"]))
     # 開關本體內側凹座（8.8×4.2，深 1）
@@ -407,7 +398,7 @@ def bottom_shell():
             off = math.degrees(3.6 / R_IN) * side
             s = s.union(radial_box(ang + off, R_IN - 1.1, 1.2, 2.4, FLOOR, SENSE_Z0))
         # 兩條肋之間的橫樑（線從中間穿過去），兩端完整埋進肋裡
-        for zc in (9, 20, 31, 37):   # v16 平台加高，多一根橫樑
+        for zc in (9, 20, 31, 40, 47):   # v20 平台再加高，橫樑加到 5 根
             # v6：平面方塊（內面比兩條肋再往內 0.8 mm，避免兩個面只差 0.3 mm）
             s = s.union(radial_box(ang, (R_IN - 3.1 + R_IN - 1.2) / 2, 2 * 3.6, 1.9, zc, zc + 2))
 
@@ -448,8 +439,7 @@ def bottom_shell():
     s = s.cut(radial_box(GSR_CH_LINK, (R_IN - 2 + GSR_CH_R[0] + 1) / 2, 5.0, GSR_CH_R[0] + 1 - R_IN + 2,
                          SENSE_Z1 - 1.0, Z_SPLIT + 1))
 
-    # 卡扣凹槽（上蓋卡勾卡進來）＋外側拇指凹口
-    s = s.cut(radial_box(LATCH_ANG, R_IN + 0.6, LATCH_W + 2, 2.4, LATCH_Z0 + 0.2, LATCH_Z0 + 2.8))
+    # v20：拿掉卡扣（之後可能改磁吸），只留外側拇指凹口方便開蓋
     # 拇指凹口：平面斜切（不用橢圓柱）
     thumb = (cq.Workplane("XZ")
              .polyline([(R_RIM - 2.5, Z_SPLIT + 1), (R_RIM + 1, Z_SPLIT + 1),
@@ -470,8 +460,9 @@ def bottom_shell():
 
 # ---------------------------------------------------------------- 上蓋（外面素面，裡面裝螢幕面板）
 def top_lid():
-    # v8：圓頂外形、內腔都用剖面旋轉做
-    s = lid_outer().cut(revolved(LID_IN_PTS, LID_IN_R))
+    # v22：外形是圓弧扇貝（lid_scallop.py），內腔用剖面旋轉做
+    import lid_scallop
+    s = lid_scallop.lid_outer().cut(revolved(LID_IN_PTS, LID_IN_R))
     # 前面的開蓋把手（貝殼盒那種小舌頭），和底殼的拇指凹口對齊
     tab = (cq.Workplane("XZ")
            .polyline([(R_RIM - 3.0, Z_SPLIT), (R_RIM + LID_TAB_L, Z_SPLIT),
@@ -488,8 +479,8 @@ def top_lid():
                           FACE_Z + TOP_T, Z_TOP - 1.9)
         # v8：伸進牆裡 1.5 mm（內腔上緣是圓弧，只伸 0.5 會和圓弧幾乎相切）
         # 用比外形小一圈的旋轉體切齊（埋在牆裡），不要和有波浪的外表面剛好重合
-        inner_skin = [(0, Z_SPLIT), (R_RIM - 1.0, Z_SPLIT), (R_RIM - 1.0, Z_SPLIT + 7.0), (34.0, Z_DOME - 1.0), (0, Z_DOME - 1.0)]
-        s = s.union(post.intersect(cyl(R_IN + 1.5, 0, 80)).intersect(revolved(inner_skin, LID_OUT_R)))
+        inner_skin = [(0, Z_SPLIT), (55.0, Z_SPLIT), (55.0, Z_SPLIT + 5.0), (34.0, Z_SPLIT + 19.0), (0, Z_SPLIT + 19.0)]
+        s = s.union(post.intersect(cyl(R_IN + 1.5, 0, 80)).intersect(revolved(inner_skin, [0, 0, 3.0, 6.0, 0])))
         s = s.cut(cyl(0.9, FACE_Z + TOP_T - 1, FACE_Z + TOP_T + 6, xy))
 
     # 鉸鏈：上蓋中間關節
@@ -507,19 +498,7 @@ def top_lid():
         s = s.cut(box((HINGE_X - clr + x1) / 2, (y0 + y1) / 2, HINGE_Z, x1 - HINGE_X + clr, y1 - y0, 2 * clr))
     s = s.cut(ycyl(PIN_D / 2, -HINGE_HALF - 1, HINGE_HALF + 1))
 
-    # 卡扣：彈性臂從上蓋內牆（面板上方）垂下，穿過兩片平台邊的缺口，卡勾扣住底殼內牆
-    half_w = LATCH_W / 2
-    root_z0 = FACE_Z + TOP_T + 1.0
-    s = s.union(radial_box(LATCH_ANG, (LATCH_R0 + R_IN + 1.5) / 2, LATCH_W, R_IN + 1.5 - LATCH_R0,
-                           root_z0 - 0.7, root_z0 + 2.3))
-    arm = radial_box(LATCH_ANG, LATCH_R0 + LATCH_T / 2, LATCH_W, LATCH_T, LATCH_Z0, root_z0 + 0.1)
-    r_a = LATCH_R0 + LATCH_T
-    hook = (cq.Workplane("XZ")
-            .polyline([(r_a - 0.5, LATCH_Z0), (R_IN + LATCH_HOOK, LATCH_Z0 + 1.2),
-                       (R_IN + LATCH_HOOK, LATCH_Z0 + 1.8), (r_a - 0.5, LATCH_Z0 + 3.0)]).close()
-            .extrude(half_w, both=True)
-            .rotate((0, 0, 0), (0, 0, 1), LATCH_ANG))
-    s = s.union(arm).union(hook)
+    # v20：拿掉卡扣彈性臂
     return s
 
 
@@ -529,8 +508,7 @@ def display_deck():
     s = s.faces(">Z").edges().chamfer(0.6)
     # 螢幕開孔與定位筒
     s = s.cut(cyl(AMOLED_WIN / 2, AMOLED_Z1 - 1, DECK_TOP + 1))
-    s = s.union(ring(TUBE_R0, TUBE_R1, TUBE_Z0, AMOLED_Z1 + 0.1))
-    s = s.cut(cyl(TUBE_R0, TUBE_Z0 - 1, AMOLED_Z1))
+    # v21：拿掉螢幕定位筒（實測螢幕 Ø51，筒壁會擋到燈環和擴散罩），螢幕改由擴散罩內孔 Ø52.4 和燈環內圈定位
     # 燈光窗（4 條細支架連接內外）
     win = ring(WIN_R0, WIN_R1, AMOLED_Z1 - 1, DECK_TOP + 1)
     for a in (45, 135, 225, 315):
@@ -564,17 +542,13 @@ def display_deck():
 def sensor_deck():
     s = cyl(DECK_R, SENSE_Z0, SENSE_Z1)
     s = s.faces(">Z").edges().chamfer(0.6)
-    # PPG：手指槽（18 寬、1 深、往右下邊緣延伸）＋Ø13 窗＋背面口袋放 Pulse Sensor
+    # PPG：Ø13 窗＋背面口袋放 Pulse Sensor（v20 拿掉手指槽）
     ang = math.degrees(math.atan2(PPG_XY[1], PPG_XY[0]))
     boss = cyl(10.0, SENSE_Z1 - 5.2, SENSE_Z0 + 0.1, PPG_XY)
     s = s.union(boss)
-    trough = (cq.Workplane("XY").workplane(offset=SENSE_Z1 - 1.0).slot2D(30, 18).extrude(2)
-              .rotate((0, 0, 0), (0, 0, 1), ang)
-              .translate((PPG_XY[0] + 7 * math.cos(math.radians(ang)),
-                          PPG_XY[1] + 7 * math.sin(math.radians(ang)), 0)))
-    s = s.cut(trough)
+    # v20：拿掉手指槽，平台表面是平的
     s = s.cut(cyl(6.5, SENSE_Z1 - 2, SENSE_Z1 + 1, PPG_XY))          # 窗
-    s = s.cut(cyl(8.3, SENSE_Z1 - 6, SENSE_Z1 - 1.6, PPG_XY))         # 感測器口袋（留 0.6 唇）
+    s = s.cut(cyl(8.3, SENSE_Z1 - 6, SENSE_Z1 - 0.6, PPG_XY))         # 感測器口袋（v20：頂面只留 0.6 唇，感測面離表面 0.6）
     s = s.cut(radial_box(ang + 180, 9.0, 4.0, 6.0, SENSE_Z1 - 6, SENSE_Z1 - 3))  # 出線缺口
 
     # GSR 指套收納格＋出線孔＋束線帶孔
@@ -601,8 +575,7 @@ def sensor_deck():
         s = s.cut(cyl(1.2, SENSE_Z0 - 1, SENSE_Z1 + 1, xy))
         s = s.cut(cyl(2.2, SENSE_Z1 - 1.0, SENSE_Z1 + 1, xy))
     # 卡扣臂缺口
-    s = s.cut(sector(LATCH_R0 - 0.8, DECK_R + 1, LATCH_ANG - 8.5, LATCH_ANG + 8.5,
-                     SENSE_Z0 - 1, SENSE_Z1 + 1))
+    # v20：卡扣拿掉，平台不用再留卡扣臂缺口
     # 撬口
     s = s.cut(sector(DECK_R - 1.5, DECK_R + 1, 250, 256, SENSE_Z1 - 1.2, SENSE_Z1 + 1))
     # 選配：霍爾感測器凹座（平台底面，正上方是上蓋面板背面的磁鐵）
@@ -668,7 +641,7 @@ def dummies():
     d["battery"] = box(BATT_C[0], BATT_C[1], FLOOR + 3, BATT[0] - 1, BATT[1] - 1, 6)
     d["boost"] = box(BOOST_C[0], BOOST_C[1], FLOOR + 1.5 + 2.5, BOOST[0] - 1, BOOST[1] - 1, 5)
     d["gsr"] = box(GSR_C[0], GSR_C[1], FLOOR + 3, GSR_BOARD[0] - 1, GSR_BOARD[1] - 1, 6)
-    d["ppg"] = cyl(8, SENSE_Z1 - 1.6 - 3.4, SENSE_Z1 - 1.6, PPG_XY)
+    d["ppg"] = cyl(8, SENSE_Z1 - 0.6 - 3.4, SENSE_Z1 - 0.6, PPG_XY)
     d["motor"] = cyl(5, FLOOR, FLOOR + 2.7, MOTOR_XY)
     z_c = SENSE_Z1 - CUFF_DEPTH + CUFF_ITEM[2] / 2 + 0.01
     d["cuffs"] = box(CUFF_C[0], CUFF_C[1] - 10.6, z_c, *CUFF_ITEM).union(box(CUFF_C[0], CUFF_C[1] + 10.6, z_c, *CUFF_ITEM))
@@ -706,7 +679,8 @@ if __name__ == "__main__":
         if name in PRINT_FLIP:
             out = shape.rotate((0, 0, 0), (1, 0, 0), 180)
         cq.exporters.export(out, os.path.join(HERE, "stl", f"{name}.stl"),
-                            tolerance=0.02, angularTolerance=0.15)
+                            **({"tolerance": 0.03, "angularTolerance": 0.12} if name == "top_lid"
+                               else {"tolerance": 0.02, "angularTolerance": 0.15}))
         asm.add(shape, name=name, color=cq.Color(colors[name]))
         bb = shape.val().BoundingBox()
         print(f"{name:13s} {bb.xlen:6.1f} x {bb.ylen:6.1f} x {bb.zlen:5.1f} mm  "

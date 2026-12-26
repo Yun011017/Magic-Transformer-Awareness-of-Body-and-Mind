@@ -42,9 +42,13 @@
 #define USE_STA_MODE 0
 #define AP_SSID "MagicTransformer"
 #define AP_PASSWORD "12345678"  // 至少 8 個字元
+#define AP_CHANNEL 1            // 熱點頻道
 #define STA_SSID "your-wifi"
 #define STA_PASSWORD "your-password"
 #define MDNS_NAME "magic"
+// 發射功率（AP 和 STA 都會套用）。這塊 Super Mini 用 8.5 dBm 實測可以開熱點、也連得上手機熱點。
+// 距離不夠再往上調：WIFI_POWER_11dBm、WIFI_POWER_15dBm、WIFI_POWER_19_5dBm（函式庫的最大值）
+#define WIFI_TX_POWER WIFI_POWER_8_5dBm
 
 // ---------- 取樣與傳輸 ----------
 #define SAMPLE_INTERVAL_MS 20  // 50 Hz，與 STEP 10 測試程式相同

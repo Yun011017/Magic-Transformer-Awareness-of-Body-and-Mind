@@ -210,9 +210,17 @@ void onWsEvent(AsyncWebSocket* server, AsyncWebSocketClient* client, AwsEventTyp
   }
 }
 
+// 要在 Wi-Fi 啟動之後才能設定，否則 setTxPower() 會失敗
+void applyTxPower() {
+  bool ok = WiFi.setTxPower(WIFI_TX_POWER);
+  // wifi_power_t 的單位是 0.25 dBm
+  Serial.printf("# Wi-Fi TX power %s, now %.1f dBm\n", ok ? "OK" : "FAILED", WiFi.getTxPower() / 4.0f);
+}
+
 void setupWifi() {
 #if USE_STA_MODE
   WiFi.mode(WIFI_STA);
+  applyTxPower();
   WiFi.begin(STA_SSID, STA_PASSWORD);
   Serial.printf("# connecting to %s", STA_SSID);
   uint32_t t0 = millis();
@@ -226,8 +234,13 @@ void setupWifi() {
   Serial.println("# STA failed, fallback to AP");
 #endif
   WiFi.mode(WIFI_AP);
-  WiFi.softAP(AP_SSID, AP_PASSWORD);
-  Serial.printf("# AP \"%s\" ready, open http://%s\n", AP_SSID, WiFi.softAPIP().toString().c_str());
+  bool apOk = WiFi.softAP(AP_SSID, AP_PASSWORD, AP_CHANNEL);
+  applyTxPower();
+  if (apOk) {
+    Serial.printf("# AP \"%s\" ready, channel %d, open http://%s\n", AP_SSID, WiFi.channel(), WiFi.softAPIP().toString().c_str());
+  } else {
+    Serial.printf("# AP \"%s\" FAILED (softAP returned false)\n", AP_SSID);
+  }
 }
 
 void setupServer() {
