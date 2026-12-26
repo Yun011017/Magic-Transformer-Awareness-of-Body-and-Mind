@@ -1,8 +1,12 @@
 // 04 星鈴水母：粉藍色傘狀身體、波浪傘緣、五條短觸手、下方懸掛淡紫色水晶
 import * as THREE from 'three';
-import { Creature, V, mat, crystal, crystalMat, Surface, buildFace, ease, span, bump } from '../core.js';
+import { Creature, V, mat, crystal, crystalMat, Surface, buildFace, starGeometry, ease, span, bump } from '../core.js';
 
 const BELL_Y = 0.86; // 傘體高度（觸手末端剛好離地）
+// 表演後半段「飛起轉圈」：進度 k 時飛多高（0→1）、轉到幾度（共兩圈）
+const flyAt = (k) => span(k, 0.46, 0.6, 0.8, 0.98);
+const spinAt = (k) => ease(k, 0.48, 0.92) * Math.PI * 4;
+const LIFT = 0.24, ORBIT = 0.13;
 
 export class StarJelly extends Creature {
   build() {
@@ -76,8 +80,17 @@ export class StarJelly extends Creature {
       g.scale.setScalar(0.001); // 藏起來時縮成一點，量外形才不會算進去
       return g;
     });
-    this.actDur = 5.4;
-    this.actStars = [0.1, 0.5];
+    // 飛起轉圈時灑下的光點：沿著飛過的路徑一顆一顆出現，慢慢飄落
+    const starGeo = starGeometry(0.078, 0.016);
+    this.trail = Array.from({ length: 16 }, (_, i) => {
+      const c = ['#ffe9a8', '#ffc2e2', '#bff3ea'][i % 3];
+      const st = this.part(`act_trail_${i + 1}`, new THREE.Mesh(starGeo, mat(c, { emissive: c, emissiveIntensity: 0.4 })), this.root);
+      st.visible = false;
+      st.scale.setScalar(0.001);
+      return st;
+    });
+    this.actDur = 7;
+    this.actStars = [0.56, 0.86];
   }
 
   animate(P) {
@@ -97,27 +110,39 @@ export class StarJelly extends Creature {
     h.rotation.z = Math.sin(t * 1.3 * speed + 1) * 0.15;
     h.rotation.x = Math.sin(t * 1.1 * speed) * 0.1;
 
-    // 表演「搖鈴鐺」：身體當鈴鐺左右搖，水晶是鈴舌，敲一下就盪出一圈聲波 → 觸手收攏往上一衝 → 張開觸手慢慢飄下來
+    // 表演「搖鈴小仙子」：身體當鈴鐺左右搖，水晶是鈴舌，敲一下就盪出一圈聲波
+    // → 觸手收攏往上一衝 → 觸手像裙襬張開，轉兩圈繞著飛、灑下光點 → 慢慢飄下來
     const k = P.act;
-    const ringing = span(k, 0.03, 0.1, 0.46, 0.56), swing = Math.sin(ease(k, 0.03, 0.56) * Math.PI * 6) * ringing;
-    const squeeze = bump((k - 0.54) / 0.14), dart = span(k, 0.6, 0.7, 0.74, 1), open = span(k, 0.7, 0.8, 0.88, 1);
+    const ringing = span(k, 0.03, 0.08, 0.33, 0.41), swing = Math.sin(ease(k, 0.03, 0.41) * Math.PI * 4) * ringing;
+    const squeeze = bump((k - 0.38) / 0.12), dart = span(k, 0.46, 0.54, 0.56, 0.64), open = span(k, 0.53, 0.63, 0.84, 0.99);
+    const fly = flyAt(k), spin = spinAt(k);
     this.bell.rotation.z = swing * 0.26;
-    this.bell.scale.x *= 1 + squeeze * 0.1 - dart * 0.08 + open * 0.06; this.bell.scale.z *= 1 + squeeze * 0.1 - dart * 0.08 + open * 0.06;
+    this.bell.scale.x *= 1 + squeeze * 0.1 - dart * 0.08 + open * 0.05; this.bell.scale.z *= 1 + squeeze * 0.1 - dart * 0.08 + open * 0.05;
     this.bell.scale.y *= 1 - squeeze * 0.16 + dart * 0.1;
-    this.motion.position.y += dart * 0.14;
+    this.motion.position.y += fly * LIFT;
+    this.actor.position.set(Math.sin(spin) * ORBIT * fly, 0, (Math.cos(spin) - 1) * ORBIT * fly);
+    this.actor.rotation.set(0, spin, open * 0.13);
     h.rotation.z -= swing * 0.95;
+    h.rotation.x -= open * 0.5; // 轉起來時水晶往外甩
     for (const tn of this.tents) {
-      const side = tn.userData.i - 2;
-      tn.rotation.z += -swing * 0.4 + side * (open * 0.24 - (dart - open) * 0.06);
-      tn.rotation.x -= open * 0.25;
+      const { i } = tn.userData, side = i - 2;
+      tn.rotation.z += -swing * 0.4 + side * (open * 0.24 - dart * 0.06);
+      tn.rotation.x += open * (i % 2 ? 0.5 : -0.4);
     }
+    this.trail.forEach((st, i) => {
+      const at = 0.5 + i * 0.024, life = (k - at) / 0.17, a = spinAt(at) + Math.PI * 0.9;
+      st.visible = life > 0 && life < 1;
+      st.scale.setScalar(st.visible ? Math.min(1, life * 6) * (1 - life * life) : 0.001);
+      st.position.set(Math.sin(spinAt(at)) * ORBIT + Math.sin(a) * 0.64, this.hover + BELL_Y - 0.12 + flyAt(at) * LIFT - life * 0.3 + (i % 4) * 0.05, Math.cos(a) * 0.64);
+      st.rotation.set(0, 0.3, life * 3 + i);
+    });
     this.rings.forEach((g, i) => {
-      const u = ease(k, 0.1 + i * 0.13, 0.32 + i * 0.13);
+      const u = ease(k, 0.09 + i * 0.09, 0.26 + i * 0.09);
       g.visible = u > 0 && u < 1;
       g.position.y = BELL_Y - 0.02 + this.motion.position.y;
       g.scale.setScalar(g.visible ? 0.5 + u * 0.32 : 0.001);
       g.material.opacity = 0.85 * (1 - u);
     });
-    if (k > 0.68 && k < 0.96) this.showFace({ smile: true, rosy: 1 });
+    if (k > 0.5 && k < 0.97) this.showFace({ smile: true, rosy: 1 });
   }
 }

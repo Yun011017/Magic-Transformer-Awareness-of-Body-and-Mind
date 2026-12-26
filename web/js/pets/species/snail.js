@@ -77,9 +77,9 @@ export class CrystalSnail extends Creature {
     }
     this.parts.shell.rotation.z = Math.sin(t * 0.9 * speed) * 0.02;
 
-    // 表演「縮殼轉圈圈」：頭和觸角縮進殼裡 → 殼像輪子轉一圈 → 先伸出一根觸角、再伸另一根探路 → 整顆頭冒出來
+    // 表演「縮殼轉圈圈」：頭和觸角縮進殼裡 → 轉到側邊露出螺旋，殼像輪子滾一圈 → 轉回來先伸出一根觸角、再伸另一根探路 → 整顆頭冒出來
     const k = P.act, shell = this.parts.shell, foot = this.parts.foot;
-    const hide = span(k, 0.04, 0.18, 0.7, 0.8), look = [span(k, 0.5, 0.56, 0.72, 0.78), span(k, 0.6, 0.66, 0.72, 0.78)], tada = bump((k - 0.74) / 0.18);
+    const hide = span(k, 0.04, 0.18, 0.7, 0.8), look = [span(k, 0.56, 0.61, 0.72, 0.78), span(k, 0.63, 0.68, 0.72, 0.78)], tada = bump((k - 0.74) / 0.18);
     this.neck.scale.setScalar(1 - hide * 0.42);
     this.neck.position.y += -hide * 0.02 + tada * 0.1;
     this.neck.position.z -= hide * (0.36 - look[0] * 0.05 - look[1] * 0.06);
@@ -94,7 +94,8 @@ export class CrystalSnail extends Creature {
     });
     // 殼上有遮棚、披肩這類配件時改成前後搖，配件才不會轉到地板下
     const loaded = shell.children.length > this.shellKids;
-    shell.rotation.x = loaded ? span(k, 0.18, 0.24, 0.42, 0.5) * Math.sin((k - 0.18) * 48) * 0.28 : ease(k, 0.2, 0.46) * Math.PI * 2;
+    shell.rotation.x = loaded ? span(k, 0.18, 0.24, 0.42, 0.5) * Math.sin((k - 0.18) * 48) * 0.28 : ease(k, 0.22, 0.48) * Math.PI * 2;
+    this.actor.rotation.y = -0.95 * span(k, 0.14, 0.24, 0.47, 0.57);
     shell.position.y = 0.6 + bump((k - 0.2) / 0.13) * 0.05 + bump((k - 0.33) / 0.13) * 0.05;
     this.actor.rotation.z = span(k, 0.18, 0.24, 0.42, 0.5) * Math.sin((k - 0.18) * 50) * 0.07;
     if (k > 0.75 && k < 0.97) this.showFace({ smile: true, rosy: 1 });
