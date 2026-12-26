@@ -289,7 +289,12 @@ void onWsEvent(AsyncWebSocket* server, AsyncWebSocketClient* client, AwsEventTyp
 
 // 要在 Wi-Fi 啟動之後才能設定，否則 setTxPower() 會失敗
 void applyTxPower() {
-  bool ok = WiFi.setTxPower(WIFI_TX_POWER);
+  // 熱點剛啟動時偶爾會設定失敗，停在最大的 19.5 dBm（耗電較大），所以失敗就重試，最多約 1 秒
+  bool ok = false;
+  for (int i = 0; i < 10 && !ok; i++) {
+    if (i) delay(100);
+    ok = WiFi.setTxPower(WIFI_TX_POWER) && WiFi.getTxPower() == WIFI_TX_POWER;
+  }
   // wifi_power_t 的單位是 0.25 dBm
   Serial.printf("# Wi-Fi TX power %s, now %.1f dBm\n", ok ? "OK" : "FAILED", WiFi.getTxPower() / 4.0f);
 }
