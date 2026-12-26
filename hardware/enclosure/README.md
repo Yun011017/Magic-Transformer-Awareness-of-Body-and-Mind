@@ -34,6 +34,7 @@
 | `enclosure.py` | CadQuery 參數化模型，所有尺寸都在檔案最上面 |
 | `render.py`、`wiring.py` | 產生 `images/` 的預覽圖和走線圖 |
 | `lid_scallop.py`、`trial/` | **試做**：圓弧扇貝上蓋，只換外表面，內腔、鉸鏈、把手、接合處和 v21 相同，可直接換到現有底殼。`_puffy` 是圓頂加高 8 mm 的澎滿版。還沒取代 `stl/top_lid.stl` |
+| `shell_scallop.py` | **試做**：和 `lid_scallop.py` 同一組肋條的底殼（`trial/bottom_shell_scallop.*`），只換外表面，內腔、開孔、鉸鏈和 v21 相同 |
 | `check_step.py` | 檢查 STEP 能不能乾淨匯入 Onshape：幾何是否有效、有沒有極小／極細的面（全部要是 0） |
 
 STEP 是組裝座標，STL 是列印方向。

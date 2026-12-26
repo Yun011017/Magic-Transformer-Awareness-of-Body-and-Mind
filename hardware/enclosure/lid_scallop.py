@@ -32,12 +32,17 @@ def dome_z(r):
     return E.Z_SPLIT + H * (1 - q ** DOME_N) ** (1 / DOME_N)
 
 
+def rib_shape(phi):
+    """從殼頂看的角度 → 1 = 肋頂、0 = 溝底（底殼 shell_scallop.py 也用同一條，上下才對得起來）"""
+    c = abs(math.cos(math.radians((phi - CREST0) * 180.0 / PITCH)))
+    return (math.sqrt(c * c + VALLEY ** 2) - VALLEY) / (math.sqrt(1 + VALLEY ** 2) - VALLEY)
+
+
 def groove(x, y, z):
     """往內刻的深度"""
     dx, dy = x - UMBO[0], y - UMBO[1]
     rho, phi = math.hypot(dx, dy), math.degrees(math.atan2(dy, dx))
-    c = abs(math.cos(math.radians((phi - CREST0) * 180.0 / PITCH)))      # 1 = 肋頂、0 = 溝底
-    rib = (math.sqrt(c * c + VALLEY ** 2) - VALLEY) / (math.sqrt(1 + VALLEY ** 2) - VALLEY)
+    rib = rib_shape(phi)
     r = math.hypot(x, y)
     top = DEPTH_TOP + 0.9 * (1 - E.smoothstep(8.0, 27.0, r))
     depth = top + (DEPTH - top) * E.smoothstep(31.0, 43.0, r)
@@ -97,15 +102,16 @@ def grid():
     return out
 
 
-def outer(pts=None):
+def surface_solid(pts):
+    """點陣（NANG 圈向 × 任意列）→ 一片 B-spline 曲面，兩端用平面封起來變實體"""
     from OCP.TColgp import TColgp_Array2OfPnt
     from OCP.gp import gp_Pnt, gp_Pln, gp_Dir, gp_Vec
     from OCP.Geom import Geom_BSplineSurface
     from OCP.TColStd import TColStd_Array1OfReal, TColStd_Array1OfInteger
     from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeFace, BRepBuilderAPI_Sewing, BRepBuilderAPI_MakeSolid
     from OCP.TopoDS import TopoDS
-    pts = pts or grid()
-    arr = TColgp_Array2OfPnt(1, NANG, 1, NROW)
+    nang, nrow = len(pts), len(pts[0])
+    arr = TColgp_Array2OfPnt(1, nang, 1, nrow)
     for j, row in enumerate(pts):
         for i, p in enumerate(row):
             arr.SetValue(j + 1, i + 1, gp_Pnt(*p))
@@ -116,8 +122,8 @@ def outer(pts=None):
             k.SetValue(i, float(i - 1))
             m.SetValue(i, end if i in (1, n) else 1)
         return k, m
-    uk, um = knots(NANG + 1, 1)                                          # 繞一圈：週期
-    vk, vm = knots(NROW - 2, 4)                                          # 極點 → 接合處：兩端夾住
+    uk, um = knots(nang + 1, 1)                                          # 繞一圈：週期
+    vk, vm = knots(nrow - 2, 4)                                          # 極點 → 接合處：兩端夾住
     surf = Geom_BSplineSurface(arr, uk, vk, um, vm, 3, 3, True, False)
     face = cq.Face(BRepBuilderAPI_MakeFace(surf, 1e-6).Face())
     faces = [face]
@@ -150,7 +156,7 @@ def min_wall(pts):
 def top_lid_scallop(pts=None):
     skin = E.revolved([(0, E.Z_SPLIT), (55.0, E.Z_SPLIT), (55.0, E.Z_SPLIT + 5.0), (34.0, E.Z_DOME - 3.0),
                        (0, E.Z_DOME - 3.0)], [0, 0, 3.0, 6.0, 0])
-    return E.top_lid(outer(pts), skin)
+    return E.top_lid(surface_solid(pts or grid()), skin)
 
 
 if __name__ == "__main__":

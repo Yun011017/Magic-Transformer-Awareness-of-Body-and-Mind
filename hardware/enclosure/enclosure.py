@@ -349,13 +349,14 @@ LID_TAB_W, LID_TAB_L = 16.0, 5.0                     # 上蓋前面的開蓋把�
 
 
 # ---------------------------------------------------------------- 底殼
-def bottom_shell():
+def bottom_shell(outer=None):
+    """outer：換用別的外形實體（預設 shell_outer()），給 shell_scallop.py 試不同外表面用。"""
     # v7：外殼本體用「剖面旋轉」做，底部 R2 圓角是軸朝 +Z 的環面。
     # v6 以前用 fillet() 做圓角，產生的環面軸朝 −Z，Onshape（Parasolid）匯入會把整個底殼標成有錯
     # （連只有外殼本體、沒有任何其他特徵的測試件都是紅的；上蓋的圓角軸朝 +Z 就沒事）。
     # 2026-12-12 在 Onshape 比較 5 種做法確認：revolve 正常，fillet 是紅的。
     # v8：外形、內腔各自用剖面旋轉做，再相減
-    s = shell_outer().cut(revolved(SHELL_IN_PTS, SHELL_IN_R))
+    s = (outer or shell_outer()).cut(revolved(SHELL_IN_PTS, SHELL_IN_R))
     # PCB 銅柱（M3 熱熔螺母 Ø4.0×6）
     for xy in H_HOLES:
         s = s.union(cyl(3.5, FLOOR - 0.1, PCB_Z0, xy))
