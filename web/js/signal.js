@@ -4,6 +4,7 @@
 export const CONFIG = {
   refractoryMs: 300,        // 兩次心跳最短間隔（約 200 BPM 上限）
   noBeatTimeoutMs: 3000,    // 超過這段時間沒有心跳，就視為手指離開
+  boardHoldMs: 30000,       // 用板子的心率時，漏拍最多容許多久（和韌體 HR_HOLD_WORN_MS 相同）
   bpmWindow: 5,             // 以最近 5 個間隔的中位數計算 BPM
   baselineMs: 10000,        // 建立基準的時間
   // GSR 與基準的電壓差分級（V）：實際感測器緊張時約變動 0.1 V
@@ -47,7 +48,7 @@ export class SignalState {
       if (this.lastBeatAt) this.beats.push(t - this.lastBeatAt);
       if (this.beats.length > CONFIG.bpmWindow) this.beats.shift();
       this.lastBeatAt = t;
-      if (this.beats.length >= 2) {
+      if (f.bpm === undefined && this.beats.length >= 2) {
         const sorted = [...this.beats].sort((a, b) => a - b);
         this.bpm = 60000 / sorted[Math.floor(sorted.length / 2)];
       }
@@ -55,9 +56,12 @@ export class SignalState {
     }
     this.lastPulse = f.pulse;
     if (this.lastBeatAt && t - this.lastBeatAt > CONFIG.noBeatTimeoutMs) {
-      this.bpm = null;
+      if (f.bpm === undefined) this.bpm = null;
       this.beats = [];
     }
+    // 感測器板有傳心率就直接用（板子已濾掉雜訊和漏拍），手機和圓形螢幕才會是同一個數字；0 = 還沒有可靠的數字
+    this.boardBpm = f.bpm !== undefined;
+    if (this.boardBpm) this.bpm = f.bpm > 0 ? f.bpm : null;
 
     // --- 緩衝區 ---
     this.ppg.push({ t, v: f.ppg, pulse: f.pulse });
@@ -104,7 +108,10 @@ export class SignalState {
   }
 
   fingerOn() {
-    return !!this.lastBeatAt && performance.now() - this.lastBeatAt < CONFIG.noBeatTimeoutMs;
+    if (!this.lastBeatAt) return false;
+    // 板子還有可靠的心率，就算漏幾拍也當作手指還在
+    const timeout = this.boardBpm && this.bpm ? CONFIG.boardHoldMs : CONFIG.noBeatTimeoutMs;
+    return performance.now() - this.lastBeatAt < timeout;
   }
 
   gsrDelta() {
