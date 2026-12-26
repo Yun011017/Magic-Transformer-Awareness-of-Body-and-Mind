@@ -161,7 +161,7 @@ export class PetStage {
     this.pet.setArousal(prev?.arousalTarget ?? 0.3);
     this.holder.add(this.pet.root);
     this.ring.visible = this.ringGlow.visible = this.pet.floating;
-    this.shadow.visible = true;
+    this.shadow.visible = this.groundShadow !== false;
     if (!keepScene && !this.opts.transparent) this.setScene(def.scene);
     this.fit();
     this.emit('pet', def);
@@ -337,6 +337,7 @@ export class PetStage {
   setLight(L) {
     this.hemi.color.set(L.sky); this.hemi.groundColor.set(L.ground); this.hemi.intensity = L.hemi;
     this.key.color.set(L.key); this.key.intensity = L.keyI;
+    this.shadow.visible = this.groundShadow = L.shadow !== false; // 純黑背景不畫地上的陰影
   }
   clearScene() {
     if (this.bg) { this.scene.remove(this.bg.group); this.bg.dispose(); this.bg = null; }

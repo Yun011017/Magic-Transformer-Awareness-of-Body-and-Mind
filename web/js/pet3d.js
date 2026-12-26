@@ -6,7 +6,7 @@
 
 import { PetStage } from './pets/stage.js';
 import { PETS, petById } from './pets/data.js';
-import { BACKGROUNDS } from './backgrounds.js';
+import { BACKGROUNDS, bgCss } from './backgrounds.js';
 import { mountBgFx } from './bgfx.js';
 
 export class Pet3D {
@@ -30,7 +30,7 @@ export class Pet3D {
   setCharacter(id) { this.stage.setPet(petById(id).id, { keepScene: true }); }
   setBackground(id) {
     const bg = BACKGROUNDS.find((b) => b.id === id) || BACKGROUNDS[0];
-    this.container.style.backgroundImage = bg.image ? `url(${bg.image})` : '';
+    this.container.style.backgroundImage = bgCss(bg);
     this.container.dataset.bg = bg.id;
     this.bgFx.set(bg);
     this.stage.setLight(bg.light);

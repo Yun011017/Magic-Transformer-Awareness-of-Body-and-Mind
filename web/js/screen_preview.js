@@ -1,167 +1,130 @@
-// 螢幕設定頁的圓形預覽：用 2D canvas 畫出和圓形螢幕相近的畫面
-// 只是示意（字型、細節和實機略有不同），版面位置照 466×466 的螢幕座標
-import { PALETTES, BACKGROUNDS, BREATHS } from './screen_settings.js';
+// 圓形螢幕的「目前搭配預覽」：主畫面和螢幕設定頁共用同一份資料（view），所以兩邊一定一樣。
+// 畫的是網頁現在的搭配和設定，不是螢幕實際的畫面。版面位置照 firmware/amoled_beibei 的 drawFrame()（466×466）。
+import { PALETTES, BREATHS, ECO_BRIGHT } from './screen_settings.js';
 
-const SCR = 466, CX = 233, BODY_Y = 250, BODY_R = 86, BOWL_Y = 332;
+const SCR = 466, CX = 233, BODY_Y = 250, BOWL_Y = 332;
+const FONT = '"Noto Sans TC", "PingFang TC", "Microsoft JhengHei", system-ui, sans-serif';
 
 const hex = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
 const mix = (a, b, t) => a.map((v, i) => Math.round(v + (b[i] - v) * Math.min(1, Math.max(0, t))));
-const css = (c) => `rgb(${c[0]},${c[1]},${c[2]})`;
-const WHITE = [255, 255, 255], BLACK = [0, 0, 0];
-const SHELL = hex('#8a62b0'), SHELL_DK = hex('#3b2b4d'), BODY_EDGE = hex('#9c8ac4'), BODY_MID = hex('#e6dcf4');
-const EYE = hex('#140e28'), BLUSH = hex('#ff9fcf'), STAR = hex('#ffe9a8'), INK = hex('#2a1d4a'), BUBBLE = hex('#eeeef4');
+const css = (c, a = 1) => `rgba(${c[0]},${c[1]},${c[2]},${a})`;
+const WHITE = [255, 255, 255], GREY = '#a8a2c8', HEART = '#ff6f9f', INK = '#2a1d4a', BUBBLE = '#eeeef4';
+
+// 示意用的量測數字（平穩、有變化、變化明顯）
+const SAMPLE = [
+  { bpm: 72, gsr: '0.52', text: '平穩' },
+  { bpm: 84, gsr: '0.58', text: '有變化' },
+  { bpm: 96, gsr: '0.66', text: '變化明顯' },
+];
+
+const images = new Map();
+function imageOf(url) {
+  if (!images.has(url)) { const im = new Image(); im.src = url; images.set(url, im); }
+  const im = images.get(url);
+  return im.complete && im.naturalWidth ? im : null;
+}
 
 export class ScreenPreview {
-  constructor(canvas) {
+  // view：{ settings, level（0～2）, message, frames（三張姿勢圖）, bg（backgrounds.js 的一項）, breathUntil }
+  constructor(canvas, view) {
     this.c = canvas;
     this.g = canvas.getContext('2d');
-    this.settings = null;
-    this.level = 0;          // 預覽用的變化程度 0～2
-    this.message = '';
-    this.t0 = performance.now();
-    this.stars = Array.from({ length: 60 }, (_, i) => ({
-      x: 40 + ((i * 97) % 386), y: 20 + ((i * 53) % 325), sp: 0.4 + ((i * 37) % 10) / 10, ph: i * 1.7,
-    }));
+    this.view = view;
     this.loop = this.loop.bind(this);
     requestAnimationFrame(this.loop);
   }
 
-  set(settings, level, message) {
-    this.settings = settings;
-    this.level = level;
-    this.message = message;
-  }
-
   loop(now) {
-    if (this.settings && this.c.isConnected && this.c.offsetParent !== null) this.draw(now);
+    if (this.view.settings && this.c.offsetParent !== null) this.draw(now);
     requestAnimationFrame(this.loop);
   }
 
   draw(now) {
-    const g = this.g, s = this.settings;
-    const t = (now - this.t0) / 1000;
-    const dpr = window.devicePixelRatio || 1;
-    const size = this.c.clientWidth * dpr;
-    if (this.c.width !== size) { this.c.width = size; this.c.height = size; }
+    const g = this.g, v = this.view, s = v.settings;
+    const size = Math.round(this.c.clientWidth * (window.devicePixelRatio || 1));
+    if (this.c.width !== size) this.c.width = this.c.height = size;
     g.setTransform(size / SCR, 0, 0, size / SCR, 0, 0);
-
-    const pal = PALETTES[s.palette].colors.map(hex);
-    const bgs = BACKGROUNDS[s.bg].colors.map(hex);
-    const k = this.level / 2;
-    const col = k < 0.5 ? mix(pal[0], pal[1], k * 2) : mix(pal[1], pal[2], (k - 0.5) * 2);
-    const bg = mix(bgs[0], bgs[1], k);
+    const col = hex(PALETTES[s.palette].colors[v.level]);
 
     g.save();
     g.beginPath(); g.arc(CX, CX, CX, 0, Math.PI * 2); g.clip();
-
-    // 背景
-    if (s.bg === 'gradient') {
-      const top = mix(bg, col, 0.28), bottom = mix(bg, BLACK, 0.5);
-      for (let i = 0; i < 30; i++) {
-        g.fillStyle = css(mix(top, bottom, i / 29));
-        g.fillRect(0, (SCR * i) / 30, SCR, SCR / 30 + 1);
-      }
-    } else {
-      g.fillStyle = css(bg); g.fillRect(0, 0, SCR, SCR);
-    }
-    if (s.bg !== 'black') {
-      if (s.bg === 'ocean') {
-        g.fillStyle = css(mix(bg, WHITE, 0.05));
-        for (let i = 0; i < 3; i++) {
-          const x = 120 + i * 120 + Math.sin(t * 0.3 + i) * 25;
-          g.beginPath(); g.moveTo(x - 18, 0); g.lineTo(x + 18, 0); g.lineTo(x + 60, 330); g.fill();
-        }
-      }
-      g.fillStyle = css(mix(bgs[2], bg, 0.3));
-      g.beginPath(); g.ellipse(CX, BOWL_Y + 20, 236, 70, 0, 0, Math.PI * 2); g.fill();
-      const n = 12 + Math.round(k * 48);
-      const sc = mix(col, s.bg === 'ocean' ? WHITE : STAR, 0.5);
-      for (let i = 0; i < n; i++) {
-        const st = this.stars[i];
-        const y = 15 + ((((st.y - 15 - t * st.sp * (6 + k * 40)) % 330) + 330) % 330);
-        const sz = 2 + (i % 3);
-        if (s.bg === 'ocean') {
-          g.strokeStyle = css(mix(bg, sc, 0.3 + k * 0.4)); g.lineWidth = 1;
-          g.beginPath(); g.arc(st.x, y, sz + 1, 0, Math.PI * 2); g.stroke();
-        } else {
-          const tw = 0.5 + 0.5 * Math.sin(t * 3 + st.ph);
-          g.fillStyle = css(mix(bg, sc, (0.25 + k * 0.6) * tw)); g.fillRect(st.x, y, sz, sz);
-        }
-      }
-    }
-
-    // 深呼吸圈（預覽用目前選的節奏）
-    const b = BREATHS[s.breath].ms, cyc = b[0] + b[1] + b[2] + b[3];
-    const c = (now % cyc);
-    const bp = c < b[0] ? 0.5 - 0.5 * Math.cos(Math.PI * c / b[0]) : c < b[0] + b[1] ? 1
-      : c < b[0] + b[1] + b[2] ? 0.5 + 0.5 * Math.cos(Math.PI * (c - b[0] - b[1]) / b[2]) : 0;
-    g.strokeStyle = css(mix(bg, col, 0.35)); g.lineWidth = 3;
-    g.beginPath(); g.arc(CX, BODY_Y, BODY_R + 22 + bp * 40, 0, Math.PI * 2); g.stroke();
-
-    this.drawBeibei(g, t, col, bp);
-    this.drawBowl(g, col);
+    this.drawBackground(g, s.eco ? null : v.bg);
+    // 角色圖是 calm、happy、comfort；變化明顯時螢幕會換成 comfort
+    const frame = v.frames?.[v.level === 2 ? 2 : 0];
+    if (frame) g.drawImage(frame, 0, 0, SCR, SCR);
+    this.drawBreath(g, now, s, col);
+    this.drawBeat(g, now, col);
+    this.drawBubble(g, v.message);
     this.drawHud(g, col);
-    this.drawBubble(g, bg);
+
+    // 亮度只畫個大概：設定越暗，預覽也越暗
+    const bright = s.eco ? Math.min(s.bright, ECO_BRIGHT) : s.bright;
+    g.fillStyle = `rgba(0,0,0,${((100 - bright) / 100) * 0.55})`;
+    g.fillRect(0, 0, SCR, SCR);
     g.restore();
   }
 
-  drawBeibei(g, t, col, bp) {
-    const y = BODY_Y + Math.sin(t * Math.PI * 1.2) * 3 - bp * 4;
-    const open = 0.35 + (0.45 + (this.level / 2) * 0.5) * 0.7;
-    // 上殼（扇形）
-    const light = mix(mix(SHELL, col, 0.22), WHITE, 0.12);
-    for (let i = -4; i <= 4; i++) {
-      const a = -Math.PI / 2 + i * 0.2 * open * 1.6;
-      g.fillStyle = css(mix(light, SHELL, Math.abs(i) / 5));
-      g.beginPath(); g.moveTo(CX, y + 10);
-      g.arc(CX, y + 10, 150, a - 0.12, a + 0.12); g.fill();
+  // bg 是 null：省電模式的黑底
+  drawBackground(g, bg) {
+    g.fillStyle = '#000';
+    g.fillRect(0, 0, SCR, SCR);
+    if (!bg) return;
+    if (bg.solid) { g.fillStyle = bg.solid; g.fillRect(0, 0, SCR, SCR); return; }
+    const im = bg.image && imageOf(bg.image);
+    if (im) {
+      const side = Math.min(im.naturalWidth, im.naturalHeight);
+      g.drawImage(im, (im.naturalWidth - side) / 2, (im.naturalHeight - side) / 2, side, side, 0, 0, SCR, SCR);
+    } else if (!bg.image) {   // 魔法星空：和同步出去的漸層相同
+      const grd = g.createLinearGradient(0, 0, SCR, SCR);
+      grd.addColorStop(0, '#3a2a6e'); grd.addColorStop(1, '#141a33');
+      g.fillStyle = grd; g.fillRect(0, 0, SCR, SCR);
     }
-    // 身體
-    const grd = g.createRadialGradient(CX - 25, y - 30, 10, CX, y, BODY_R);
-    grd.addColorStop(0, css(WHITE)); grd.addColorStop(0.55, css(BODY_MID)); grd.addColorStop(1, css(BODY_EDGE));
-    g.fillStyle = grd; g.beginPath(); g.arc(CX, y, BODY_R, 0, Math.PI * 2); g.fill();
-    // 眼睛、腮紅
-    for (const dx of [-30, 30]) {
-      g.fillStyle = css(EYE); g.beginPath(); g.arc(CX + dx, y - 8, 14, 0, Math.PI * 2); g.fill();
-      g.fillStyle = '#fff'; g.beginPath(); g.arc(CX + dx + 5, y - 13, 4, 0, Math.PI * 2); g.fill();
-      g.fillStyle = css(mix(BLUSH, BODY_MID, 0.2)); g.beginPath(); g.ellipse(CX + dx * 1.75, y + 12, 13, 8, 0, 0, Math.PI * 2); g.fill();
-    }
-    // 寶石
-    const gem = mix(col, WHITE, 0.15 + (0.5 + 0.5 * Math.sin(t * 7)) * 0.3);
-    const gx = CX, gy = y + 34;
-    g.fillStyle = css(gem);
-    g.beginPath(); g.moveTo(gx, gy - 16); g.lineTo(gx + 11, gy); g.lineTo(gx, gy + 14); g.lineTo(gx - 11, gy); g.fill();
-    g.fillStyle = css(mix(gem, WHITE, 0.55));
-    g.beginPath(); g.moveTo(gx, gy - 16); g.lineTo(gx + 11, gy); g.lineTo(gx, gy); g.fill();
   }
 
-  drawBowl(g, col) {
-    const c = mix(SHELL_DK, col, 0.1), rim = mix(mix(SHELL, col, 0.2), WHITE, 0.15);
-    g.fillStyle = css(c);
-    g.beginPath(); g.ellipse(CX, BOWL_Y + 8, 150, 30, 0, 0, Math.PI * 2); g.fill();
-    for (let i = -4; i <= 4; i++) {
-      const x = CX + i * 34, y = BOWL_Y - 6 + i * i;
-      g.fillStyle = css(c); g.beginPath(); g.arc(x, y, 19, 0, Math.PI * 2); g.fill();
-      g.strokeStyle = css(mix(c, rim, 0.6)); g.lineWidth = 3;
-      g.beginPath(); g.arc(x, y, 17.5, Math.PI * 205 / 180, Math.PI * 335 / 180); g.stroke();
+  // 改了呼吸節奏時，示範一輪引導圈
+  drawBreath(g, now, s, col) {
+    if (!(now < this.view.breathUntil)) return;
+    const b = BREATHS[s.breath].ms, c = (now - this.view.breathFrom) % (b[0] + b[1] + b[2] + b[3]);
+    const p = c < b[0] ? 0.5 - 0.5 * Math.cos((Math.PI * c) / b[0]) : c < b[0] + b[1] ? 1
+      : c < b[0] + b[1] + b[2] ? 0.5 + 0.5 * Math.cos((Math.PI * (c - b[0] - b[1])) / b[2]) : 0;
+    const r = 112 + p * 70;
+    g.strokeStyle = css(col, 0.7); g.lineWidth = 4;
+    g.beginPath(); g.arc(CX, BODY_Y, r, 0, Math.PI * 2); g.stroke();
+    g.strokeStyle = css(col, 0.3); g.lineWidth = 2;
+    g.beginPath(); g.arc(CX, BODY_Y, r + 10, 0, Math.PI * 2); g.stroke();
+  }
+
+  // 心跳光環：每一下心跳從腳下往外擴
+  drawBeat(g, now, col) {
+    const beat = 60000 / SAMPLE[this.view.level].bpm;
+    for (let at = now % beat; at < 1200; at += beat) {
+      const k = at / 1200, rx = 90 * (1 + k * 1.5);
+      g.strokeStyle = css(col, 0.85 * (1 - k)); g.lineWidth = 2.5;
+      g.beginPath(); g.ellipse(CX, BOWL_Y - 4, rx, rx * 0.28, 0, 0, Math.PI * 2); g.stroke();
     }
   }
 
   drawHud(g, col) {
-    g.textBaseline = 'top'; g.textAlign = 'center';
-    g.font = '700 36px system-ui, sans-serif';
-    g.fillStyle = '#fff';
-    g.fillText(['72', '84', '96'][this.level] + ' BPM', 158, 366);
-    g.fillText(['0.52', '0.58', '0.66'][this.level] + ' V', 308, 366);
-    g.font = '24px "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif';
-    g.fillStyle = css(col);
-    g.fillText(['平穩', '有變化', '變化明顯'][this.level], CX, 414);
+    const d = SAMPLE[this.view.level], base = 400;
+    const big = `700 38px ${FONT}`, small = `22px ${FONT}`;
+    const parts = (cx, list) => {   // 一行裡大小字混排，整組置中
+      const w = list.map(([t, f]) => { g.font = f; return g.measureText(t).width; });
+      let x = cx - w.reduce((a, b) => a + b, 0) / 2;
+      const left = x;
+      list.forEach(([t, f, c], i) => { g.font = f; g.fillStyle = c; g.fillText(t, x, base); x += w[i]; });
+      return left;
+    };
+    g.textAlign = 'left'; g.textBaseline = 'alphabetic';
+    const x = parts(158, [[String(d.bpm), big, '#fff'], [' BPM', small, GREY]]);
+    g.fillStyle = HEART; g.fillText('♥', x - 26, base - 4);
+    parts(308, [['GSR ', small, GREY], [d.gsr, big, '#fff'], [' V', small, GREY]]);
+    g.font = `24px ${FONT}`; g.textAlign = 'center'; g.fillStyle = css(mix(col, WHITE, 0.1));
+    g.fillText(d.text, CX, 438);
   }
 
-  drawBubble(g, bg) {
-    const msg = this.message;
+  drawBubble(g, msg) {
     if (!msg) return;
-    g.font = '24px "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif';
+    g.font = `24px ${FONT}`;
     const lines = [];
     let cur = '';
     for (const ch of msg) {
@@ -170,12 +133,12 @@ export class ScreenPreview {
     }
     if (cur) lines.push(cur);
     lines.splice(3);
-    const lh = 34, w = Math.max(...lines.map((l) => g.measureText(l).width));
-    const bw = w + 32, bh = lines.length * lh + 16, bx = CX - bw / 2, by = lines.length >= 3 ? 46 : 58;
-    g.fillStyle = css(BUBBLE);
+    const lh = 34, bw = Math.max(...lines.map((l) => g.measureText(l).width)) + 32, bh = lines.length * lh + 16;
+    const bx = CX - bw / 2, by = lines.length >= 3 ? 46 : 58;
+    g.fillStyle = BUBBLE;
     g.beginPath(); g.roundRect(bx, by, bw, bh, Math.min(22, bh / 2)); g.fill();
     g.beginPath(); g.moveTo(CX - 10, by + bh - 1); g.lineTo(CX + 10, by + bh - 1); g.lineTo(CX, by + bh + 10); g.fill();
-    g.fillStyle = css(INK); g.textAlign = 'center'; g.textBaseline = 'top';
-    lines.forEach((l, i) => g.fillText(l, CX, by + 10 + i * lh));
+    g.fillStyle = INK; g.textAlign = 'center'; g.textBaseline = 'top';
+    lines.forEach((l, i) => g.fillText(l, CX, by + 12 + i * lh));
   }
 }

@@ -2,7 +2,7 @@
 import { PetStage, PETS } from './stage.js';
 import { mountOutfitPanel } from './outfit_ui.js';
 import { mountFavorites } from './favorites.js';
-import { BACKGROUNDS } from '../backgrounds.js';
+import { BACKGROUNDS, bgCss as imageCss } from '../backgrounds.js';
 import { mountBgFx } from '../bgfx.js';
 
 const $ = (id) => document.getElementById(id);
@@ -210,7 +210,7 @@ for (const def of PETS) {
 const PLAIN = { id: 'plain', name: '柔和淡紫', image: null, light: { sky: '#ffffff', ground: '#c9b8e0', hemi: 1.4, key: '#ffffff', keyI: 1.4 } };
 const BG_LIST = [PLAIN, ...BACKGROUNDS];
 const MAGIC_SKY = 'radial-gradient(900px 500px at 50% 0%, #2b1f55 0%, #141a33 70%)';
-const bgCss = (bg) => (bg.image ? `url(${bg.image})` : bg.id === 'magic' ? MAGIC_SKY : '');
+const bgCss = (bg) => imageCss(bg) || (bg.id === 'magic' ? MAGIC_SKY : '');
 for (const bg of BG_LIST) {
   const b = document.createElement('button');
   b.className = 'bg-chip' + (bg.id === 'plain' ? ' plain' : '');
