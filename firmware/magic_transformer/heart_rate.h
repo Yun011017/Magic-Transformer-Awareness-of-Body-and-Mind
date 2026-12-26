@@ -1,0 +1,90 @@
+// ===== 心率顯示值 =====
+// 比較器會漏拍、也會被雜訊多觸發，直接用相鄰脈衝換算會跳出 40、170 這種怪數字。
+// 這裡看最近 HR_WINDOW_MS 的脈衝，找出大多數間隔都符合的心跳週期（漏拍 = 週期的 2、3 倍），
+// 找得到才更新，找不到就先保留上一個數字一段時間，之後才歸零（畫面顯示 --）。
+// 只有純計算、不碰硬體，方便在電腦上測試（firmware/tests/wear_detect）
+#pragma once
+#include <math.h>
+#include <stdint.h>
+#include "config.h"
+
+class HeartRate {
+ public:
+  // 每次偵測到心跳脈衝呼叫一次
+  void onBeat(uint32_t t) {
+    if (n_ == MAX_BEATS) drop(1);
+    beats_[n_++] = t;
+    uint8_t old = 0;
+    while (t - beats_[old] > HR_WINDOW_MS) old++;
+    if (old) drop(old);
+    float est = estimate();
+    if (est > 0) accept(est, t);
+  }
+
+  // holdMs：訊號不穩時，上一個數字最多保留多久
+  void update(uint32_t now, uint32_t holdMs) {
+    uint32_t age = now - goodAt_;
+    if ((int32_t)age < 0) age = 0;
+    shown_ = bpm_ > 0 && age <= holdMs;
+    // 不顯示之後還記得一陣子，訊號回來時第一個數字差很多就要再確認
+    if (bpm_ > 0 && age > HR_FORGET_MS) { bpm_ = 0; pendingN_ = 0; }
+  }
+
+  float bpm() const { return shown_ ? bpm_ : 0; }   // 0 = 還沒有可靠的數字
+
+ private:
+  static const uint8_t MAX_BEATS = 45;   // HR_WINDOW_MS 內最多的脈衝數（間隔至少 300 ms）
+
+  void drop(uint8_t k) {
+    for (uint8_t i = k; i < n_; i++) beats_[i - k] = beats_[i];
+    n_ -= k;
+  }
+
+  // 找最多間隔符合的週期，回傳 BPM；不夠可靠回傳 0
+  float estimate() const {
+    int n = n_ - 1, bestMatch = 0;
+    float bestErr = 0, best = 0;
+    for (int c = 0; c < n; c++) {
+      float p = beats_[c + 1] - beats_[c];
+      if (p < HR_IBI_MIN_MS || p > HR_IBI_MAX_MS) continue;
+      int match = 0, single = 0, count = 0;
+      float sum = 0, err = 0;
+      for (int i = 0; i < n; i++) {
+        float ibi = beats_[i + 1] - beats_[i];
+        for (int k = 1; k <= 3; k++) {
+          float d = fabsf(ibi - k * p);
+          if (d <= HR_TOLERANCE * p) {
+            match++; count += k; sum += ibi; err += d;
+            if (k == 1) single++;
+            break;
+          }
+        }
+      }
+      if (single < 2 || match < HR_MATCHES || match < HR_MATCH_RATIO * n) continue;
+      if (match > bestMatch || (match == bestMatch && err < bestErr)) { bestMatch = match; bestErr = err; best = 60000.0f * count / sum; }
+    }
+    return best;
+  }
+
+  // 和目前數字接近就平滑更新；差很多要連續 HR_JUMP_CONFIRM 次都這樣才換
+  void accept(float est, uint32_t t) {
+    if (bpm_ <= 0) {
+      bpm_ = est;
+    } else if (fabsf(est - bpm_) <= HR_JUMP_RATIO * bpm_) {
+      bpm_ += (est - bpm_) * 0.3f;
+    } else {
+      pendingN_ = (pendingN_ && fabsf(est - pending_) <= HR_JUMP_RATIO * pending_) ? pendingN_ + 1 : 1;
+      pending_ = est;
+      if (pendingN_ < HR_JUMP_CONFIRM) return;
+      bpm_ = est;
+    }
+    pendingN_ = 0;
+    goodAt_ = t;
+  }
+
+  uint32_t beats_[MAX_BEATS] = {0};
+  uint8_t n_ = 0, pendingN_ = 0;
+  float bpm_ = 0, pending_ = 0;
+  bool shown_ = false;
+  uint32_t goodAt_ = 0;
+};

@@ -62,8 +62,19 @@
 // ---------- 心跳偵測 ----------
 #define BEAT_REFRACTORY_MS 300  // 兩次心跳最短間隔，避免重複觸發
 #define PULSE_STABLE_MS 20      // 脈衝要維持這麼久才算心跳（實測心跳脈衝約 150 ms 以上），濾掉雜訊
-#define BEAT_TIMEOUT_MS 3000    // 超過 3 秒沒心跳 → 手指離開
-#define BPM_AVG_COUNT 5
+
+// ---------- 心率顯示值（heart_rate.h） ----------
+#define HR_WINDOW_MS 12000     // 看最近多久的脈衝
+#define HR_IBI_MIN_MS 450      // 心跳週期下限（約 133 BPM）
+#define HR_IBI_MAX_MS 1400     // 心跳週期上限（約 43 BPM）
+#define HR_MATCHES 4           // 至少幾個間隔符合同一個週期
+#define HR_MATCH_RATIO 0.7f    // 而且要占全部間隔的比例
+#define HR_TOLERANCE 0.15f     // 間隔和週期的容許誤差
+#define HR_JUMP_RATIO 0.15f    // 和目前數字差超過這個比例，要連續確認才換
+#define HR_JUMP_CONFIRM 4
+#define HR_HOLD_WORN_MS 30000  // 戴著 GSR 指套、訊號不穩時，上一個可靠的數字最多保留多久
+#define HR_HOLD_MS 8000        // 沒戴指套時最多保留多久
+#define HR_FORGET_MS 60000     // 超過這麼久就當成新的量測
 
 // ---------- GSR 分級（GSR_OUT 與基準的電壓差，單位 V） ----------
 // 實際 Grove GSR 感測器緊張時只變動約 0.1 V，所以改用絕對電壓差分級

@@ -3,6 +3,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <functional>
+#include "heart_rate.h"
 #include "trace.h"
 #include "wear_detect.h"
 
@@ -15,11 +16,14 @@ float noiseV() { return (rand() % 41 - 20) / 1000.0f; }   // ±20 mV 雜訊
 
 struct Sim {
   WearDetector w;
+  HeartRate hr;
   uint32_t t = 0;
   float v = 3.30f;
   int starts = 0;      // 進入「戴好」的次數
   uint32_t firstAt = 0;
   bool was = false;
+  float loBpm = 0, hiBpm = 0;
+  int wornN = 0, shownN = 0;
   void step(float gsr) {
     w.onGsr(gsr + noiseV());
     w.update(t);
@@ -50,7 +54,7 @@ void replayTrace(Sim& s) {
   for (uint32_t ms = 20000; ms < 298000; ms++) {
     while (e < nE && ms >= TRACE_EDGES[e].t + TRACE_EDGES[e].width) e++;
     bool high = e < nE && ms >= TRACE_EDGES[e].t;
-    if (f.sample(high) && ms - lastBeat >= BEAT_REFRACTORY_MS) { lastBeat = ms; s.w.onBeat(ms); }
+    if (f.sample(high) && ms - lastBeat >= BEAT_REFRACTORY_MS) { lastBeat = ms; s.w.onBeat(ms); s.hr.onBeat(ms); }
     if (ms % SAMPLE_INTERVAL_MS) continue;
     while (g < nG - 2 && ms / 1000.0f >= TRACE_GSR[g + 1].t) g++;
     float k = (ms / 1000.0f - TRACE_GSR[g].t) / (TRACE_GSR[g + 1].t - TRACE_GSR[g].t);
@@ -58,6 +62,12 @@ void replayTrace(Sim& s) {
     s.t = ms;
     bool before = s.was;
     s.step((TRACE_GSR[g].mv + k * (TRACE_GSR[g + 1].mv - TRACE_GSR[g].mv)) / 1000.0f * GSR_DIVIDER);
+    s.hr.update(ms, s.w.gsrOn() ? HR_HOLD_WORN_MS : HR_HOLD_MS);
+    float b = s.hr.bpm();
+    if (b > 0 && (b < s.loBpm || !s.loBpm)) s.loBpm = b;
+    if (b > s.hiBpm) s.hiBpm = b;
+    if (ms > 95000 && ms < 200000) { s.wornN++; s.shownN += b > 0; }
+    if (ms % 10000 == 0) printf("INFO 實機讀值 %u 秒：心率 %.0f\n", ms / 1000, b);
     if (before != s.was) printf("INFO 實機讀值 %.1f 秒：%s\n", ms / 1000.0f, s.was ? "戴好" : "離開");
   }
 }
@@ -84,7 +94,31 @@ int main() {
   { int slow = 0; for (int i = 0; i < 100; i++) { Sim s; s.run(5000, 0, none); s.run(20000, WEAR, missing); slow += !s.starts; }
     printf("INFO 四成漏拍：100 次中有 %d 次超過 20 秒才觸發\n", slow); check(slow <= 10, "四成漏拍也能觸發"); }
   { Sim s; s.run(30000, WEAR, heart); check(s.starts == 1, "開機時已經戴著：也能觸發"); }
-  { Sim s; replayTrace(s); check(s.starts && s.firstAt > 70000 && s.firstAt < 100000, "實機讀值：70 秒開始戴，100 秒前觸發"); }
+  { Sim s; replayTrace(s); check(s.starts && s.firstAt > 70000 && s.firstAt < 100000, "實機讀值：70 秒開始戴，100 秒前觸發");
+    check(s.loBpm > 58 && s.hiBpm < 76, "實機讀值：心率沒有怪數字");
+    printf("INFO 實機讀值：顯示的心率 %.0f～%.0f，戴著時有數字的時間 %.0f%%\n", s.loBpm, s.hiBpm, 100.0f * s.shownN / s.wornN); }
+  // 心率：f 產生間隔，跑 60 秒，回傳前 20 秒之後的最大誤差與顯示比例
+  auto rate = [](float truth, std::function<uint32_t()> gap, float& worst, float& shown) {
+    HeartRate h; worst = 0; int n = 0, on = 0;
+    uint32_t next = 300;
+    for (uint32_t t = 0; t < 60000; t += 20) {
+      if (t >= next) { h.onBeat(t); next = t + gap(); }
+      h.update(t, HR_HOLD_WORN_MS);
+      if (t < 20000) continue;
+      n++;
+      if (h.bpm() > 0) { on++; float e = fabsf(h.bpm() - truth); if (e > worst) worst = e; }
+    }
+    shown = 100.0f * on / n;
+  };
+  float worst, shown;
+  rate(75, heart, worst, shown); printf("INFO 75 BPM：誤差最多 %.1f，顯示 %.0f%%\n", worst, shown); check(worst < 4 && shown == 100, "穩定心跳：數字正確");
+  { float w = 0, s = 100; for (int i = 0; i < 100; i++) { rate(68.2f, missing, worst, shown); if (worst > w) w = worst; if (shown < s) s = shown; }
+    printf("INFO 68 BPM 四成漏拍 ×100：誤差最多 %.1f，最少顯示 %.0f%%\n", w, s); check(w < 8, "漏拍：不會變成一半或亂跳"); }
+  { auto extra = [] { static bool half = false; if (half) { half = false; return 500u; } if (rand() % 8 == 0) { half = true; return 380u; } return 850u + rand() % 61; };
+    float w = 0; for (int i = 0; i < 100; i++) { rate(68.2f, extra, worst, shown); if (worst > w) w = worst; }
+    printf("INFO 68 BPM 偶爾多觸發 ×100：誤差最多 %.1f\n", w); check(w < 8, "偶爾多觸發：數字不亂跳"); }
+  rate(0, hum, worst, shown); check(shown == 0, "規律干擾：不顯示心率");
+  { float s = 0; for (int i = 0; i < 100; i++) { rate(0, noise, worst, shown); s += shown; } printf("INFO 完全是雜訊 ×100：平均 %.0f%% 的時間會有數字\n", s / 100); }
   { PulseFilter f; int n = 0; for (int i = 0; i < 100000; i++) n += f.sample(rand() % 2);
     printf("INFO 抖動輸入 100 秒：算成 %d 個脈衝\n", n); }
   { PulseFilter f; int n = 0; for (int i = 0; i < 80000; i++) n += f.sample(i % 800 < 100); check(n == 100, "100 ms 的心跳脈衝：每拍剛好算一次"); }

@@ -4,7 +4,7 @@
 //
 //  功能：
 //    1. 讀取 PPG_ADC（GPIO4）、GSR_ADC（GPIO5）與 LM393 數位脈衝（GPIO6）
-//    2. 由比較器脈衝計算 BPM；建立 GSR 個人基準並分級（平穩／有變化／變化明顯）
+//    2. 由比較器脈衝計算 BPM（濾掉雜訊、容許漏拍）；建立 GSR 個人基準並分級（平穩／有變化／變化明顯）
 //    3. Wi-Fi + WebSocket（/ws）每 40 ms 傳送一筆 JSON 給網頁
 //    4. 從 LittleFS 提供網頁（data/ 資料夾，含 three.js 與 3D 寵物）
 //    5. 轉存並轉發網頁的「螢幕設定」給圓形螢幕（firmware/amoled_beibei）
@@ -29,6 +29,7 @@
 #include <AsyncTCP.h>
 #include <ESPAsyncWebServer.h>
 #include "config.h"
+#include "heart_rate.h"
 #include "wear_detect.h"
 
 #if ENABLE_WS2812
@@ -43,7 +44,7 @@ AsyncWebSocket ws("/ws");
 // 不用 GPIO 中斷：比較器在門檻附近抖動時，每秒可能觸發非常多次中斷，把 CPU 佔滿，
 // 造成看門狗重開。固定頻率讀取再濾掉短突波，訊號再亂負擔也一樣。
 portMUX_TYPE beatMux = portMUX_INITIALIZER_UNLOCKED;
-volatile uint32_t beatTimes[2] = {0, 0};  // [0] 最新一次、[1] 前一次
+volatile uint32_t beatAt = 0;     // 最新一次的時間
 volatile uint32_t beatCount = 0;
 
 void pulseTask(void*) {
@@ -53,10 +54,9 @@ void pulseTask(void*) {
     vTaskDelayUntil(&wake, 1);   // Arduino-ESP32 的 tick 是 1 ms
     if (!filter.sample(digitalRead(PIN_PULSE))) continue;
     uint32_t now = millis();
-    if (now - beatTimes[0] < BEAT_REFRACTORY_MS) continue;
+    if (now - beatAt < BEAT_REFRACTORY_MS) continue;
     portENTER_CRITICAL(&beatMux);
-    beatTimes[1] = beatTimes[0];
-    beatTimes[0] = now;
+    beatAt = now;
     beatCount++;
     portEXIT_CRITICAL(&beatMux);
   }
@@ -65,9 +65,8 @@ void pulseTask(void*) {
 // ---------- 狀態 ----------
 float ppgMv = 0, gsrV = 0, gsrSmooth = -1;
 int pulseLevel = 0;
-float bpm = 0;
-uint32_t intervals[BPM_AVG_COUNT] = {0};
-uint8_t intervalIdx = 0, intervalN = 0;
+float bpm = 0;            // 顯示用的心率，0 = 還沒有可靠的數字
+HeartRate heartRate;
 uint32_t lastBeatSeen = 0;
 
 float gsrBaseline = -1;
@@ -84,14 +83,6 @@ uint32_t fbSince = 0;
 WearDetector wear;
 
 // ---------- 小工具 ----------
-float median(uint32_t* a, uint8_t n) {
-  uint32_t b[BPM_AVG_COUNT];
-  memcpy(b, a, n * sizeof(uint32_t));
-  for (uint8_t i = 1; i < n; i++)
-    for (uint8_t j = i; j > 0 && b[j - 1] > b[j]; j--) { uint32_t t = b[j]; b[j] = b[j - 1]; b[j - 1] = t; }
-  return b[n / 2];
-}
-
 int gsrLevel() {
   if (gsrBaseline < 0) return 0;
   float d = fabs(gsrSmooth - gsrBaseline);   // 與基準的電壓差（V）
@@ -206,7 +197,7 @@ void feedbackUpdate() {
   } else {
     // 顏色依 GSR 分級：青綠 → 粉紅 → 紫；亮度在心跳後衰減
     static const uint8_t colors[3][3] = {{40, 220, 200}, {255, 110, 190}, {170, 110, 255}};
-    uint32_t since = now - beatTimes[0];
+    uint32_t since = now - beatAt;
     float glow = since < 400 ? 1.0f - since / 400.0f : 0.0f;
     float k = 0.15f + 0.85f * glow;
     const uint8_t* c = colors[gsrLevel()];
@@ -406,20 +397,16 @@ void loop() {
 
     // 新的心跳 → 更新 BPM
     portENTER_CRITICAL(&beatMux);
-    uint32_t b0 = beatTimes[0], b1 = beatTimes[1];
+    uint32_t b0 = beatAt;
     portEXIT_CRITICAL(&beatMux);
     if (b0 != lastBeatSeen) {
-      if (b1 && lastBeatSeen) {
-        intervals[intervalIdx] = b0 - b1;
-        intervalIdx = (intervalIdx + 1) % BPM_AVG_COUNT;
-        if (intervalN < BPM_AVG_COUNT) intervalN++;
-        if (intervalN >= 2) bpm = 60000.0f / median(intervals, intervalN);
-      }
       lastBeatSeen = b0;
       wear.onBeat(b0);
+      heartRate.onBeat(b0);
       feedbackBeat();
     }
-    if (b0 && now - b0 > BEAT_TIMEOUT_MS) { bpm = 0; intervalN = 0; }
+    heartRate.update(now, wear.gsrOn() ? HR_HOLD_WORN_MS : HR_HOLD_MS);
+    bpm = heartRate.bpm();
 
     // 基準
     if (collecting) {
