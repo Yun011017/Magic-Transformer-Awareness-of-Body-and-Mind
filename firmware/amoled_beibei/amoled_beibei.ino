@@ -18,7 +18,8 @@
 // 操作：
 //   - 點貝貝：互動反應；貝貝邀請深呼吸時，點貝貝開始
 //   - 長按貝貝 1.5 秒：重新建立基準
-//   - 點旁邊：貝貝看向你點的位置
+//   - 點旁邊：貝貝看向你點的位置；同步的角色會往那一側歪頭聽你說
+//   - 同步的角色還可以撫摸（來回摸）、拖著走、快滑後放開（會碰到圓框彈回來）
 //   - BOOT 鍵：連線時重新建立基準；沒連線時開關模擬數值（自動 → 平穩 → 有變化 → 變化明顯 → 關）
 //
 // 需要的函式庫：GFX Library for Arduino（Moon On Our Nation）、WebSockets（Markus Sattler）
@@ -37,7 +38,7 @@
 #include "beibei_font.h"
 #include "pet_lines.h"
 
-#define FW_VERSION "1.3"
+#define FW_VERSION "1.4"
 
 #define SCR 466
 #define CX  (SCR / 2)
@@ -436,11 +437,13 @@ void cheer(uint32_t now, bool byTap) {
 }
 
 void wake(uint32_t now);
+void resetPet(uint32_t now);
 
 void onLookChanged() {
   uint32_t now = millis();
   lookNoticeAt = now;
   tapMsg = nullptr;
+  resetPet(now);
   wake(now);
   cheer(now, false);
 }
@@ -617,10 +620,15 @@ const char *TAP_LINES[] = {"嘿嘿，好癢～", "謝謝你摸摸我！", "我�
 const PetLines *petLines() { return look.active && look.pet < PET_COUNT ? &PET_LINES[look.pet] : nullptr; }
 
 int petTop();
+void tapBeside(int16_t x, uint32_t now);
+void countPokes(uint32_t now);
 void onTap(int16_t x, int16_t y, uint32_t now) {
   lastTouchAt = now;
   touchX = x; touchY = y;
-  if (!inBeibei(x, y)) return;
+  if (!inBeibei(x, y)) {
+    if (look.active) tapBeside(x, now);     // 點旁邊：往那一側歪頭聽你說
+    return;
+  }
   if (offerBreath && !breathing) {
     breathing = true;
     breathStart = now;
@@ -628,6 +636,7 @@ void onTap(int16_t x, int16_t y, uint32_t now) {
     Serial.println("# breathing guide start");
     return;
   }
+  if (look.active) countPokes(now);
   cheer(now, true);
   const PetLines *L = petLines();
   tapMsg = L ? L->poke[random(0, 3)] : TAP_LINES[random(0, 3)];
@@ -1105,6 +1114,7 @@ void updateScreenPower(uint32_t now) {
   if (S.eco ? idle > ECO_DIM_MS : S.dim && idle > 60000) bright = max(1, bright / 4);
   if (off != screenOff) {
     screenOff = off;
+    if (off) resetPet(now);
     if (off) panel->displayOff(); else panel->displayOn();
     lastBright = -1;
     Serial.println(off ? "# screen off" : "# screen on");
@@ -1172,17 +1182,23 @@ void loop() {
   int16_t tx, ty;
   bool touching = readTouch(tx, ty);
   if (touching) {
-    if (!wasTouching) { pressAt = now; longDone = screenOff; }   // 關著的時候，第一下只喚醒
+    if (!wasTouching) {
+      pressAt = now;
+      longDone = screenOff;                                       // 關著的時候，第一下只喚醒
+      if (look.active && !longDone && !breathing && !offerBreath && inBeibei(tx, ty)) gestureDown(tx, ty, now);
+    } else gestureMove(tx, ty, now);
     wake(now);
     touchX = tx; touchY = ty; lastTouchAt = now;
-    if (!longDone && now - pressAt > 1500 && inBeibei(tx, ty) && mode != CONNECTING && fingerOn(now)) {
+    if (!longDone && !gestureClaims() && now - pressAt > 1500 && inBeibei(tx, ty) && mode != CONNECTING && fingerOn(now)) {
       longDone = true;
       startBaseline(now);
       tapMsg = "重新認識你…保持放鬆";
       tapMsgUntil = now + 2500;
     }
-  } else if (wasTouching && !longDone && now - pressAt < 600) {
-    onTap(touchX, touchY, now);
+  } else if (wasTouching) {
+    bool claimed = gestureClaims();                               // 撫摸、拖曳過就不算點擊
+    gestureUp(now);
+    if (!claimed && !longDone && now - pressAt < 600) onTap(touchX, touchY, now);
   }
   wasTouching = touching;
 

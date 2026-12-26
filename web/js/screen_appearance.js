@@ -8,12 +8,14 @@
 import { Box3, Sphere, Vector3, Vector2, Quaternion } from 'three';
 import { tickDrape } from './pets/drape.js';
 import { PETS } from './pets/data.js';
+import { LISTEN_AT, LISTEN_MS, LISTEN_HOLD, listen, gaze, actOf, actFrames, snapshot, anchors } from './screen_moves.js';
 
 const LEGACY = 160;              // 舊格式的邊長
 const BOX_W = 344, BOX_H = 262;  // 角色在 466×466 螢幕上最大的寬、高
 const BG_SIDE = 233;             // 背景邊長，螢幕平滑放大兩倍
 const VIEW_AZ = 0, VIEW_EL = 0.03;  // 正面、幾乎平視：角色一直看著螢幕前的人
-const MAX_PACK = 420 * 1024;     // 螢幕檔案區約 0.9 MB，更新時新舊兩份同時存在
+const MAX_CANVAS = 170000;       // 每一格最多幾個像素（和韌體的 CANVAS_MAX 相同）
+const MAX_PACK = 860 * 1024;     // 和韌體的 PACK_MAX 相同
 const CHUNK = 1020;              // 每塊位元組數（base64 後 1360 字，加上欄位不超過 2048）
 const NONE = 255;
 
@@ -25,21 +27,31 @@ const CLIPS = [
   { key: 'calm', n: 8, span: 2.6, state: 'calm', arousal: 0.2, face: {} },
   { key: 'closed', of: 'calm', face: { open: false } },
   { key: 'drowsy', of: 'calm', face: { drowsy: true } },
+  { key: 'smile', of: 'calm', face: { smile: true, rosy: 1 } },
+  { key: 'pout', of: 'calm', face: { sulk: true, rosy: 0.6 } },
   { key: 'curious', n: 6, span: 1.5, state: 'calm', arousal: 0.75, face: { curious: true } },
   { key: 'happy', n: 8, span: 0.62, state: 'happy', arousal: 0.4, yaw: 0.2, face: { smile: true, rosy: 1 } },
   { key: 'comfort', n: 7, span: 2.6, state: 'comfort', arousal: 0.3, yaw: 0.16, face: { sulk: true } },
   { key: 'poke', n: 7, once: true, state: 'calm', arousal: 0.3, face: { smile: true, rosy: 0.6 } },
   { key: 'coy', n: 11, span: 1.1, state: 'calm', arousal: 0.4, yaw: 0.38, face: { rosy: 1 } },
+  // 原地歪頭聆聽（左、右）和停住時的慢眨眼、招牌反應：見 screen_moves.js
+  { key: 'listenL', side: -1, state: 'calm', arousal: 0.2, face: {} },
+  { key: 'blinkL', side: -1, blink: true, state: 'calm', arousal: 0.2, face: { open: false } },
+  { key: 'listenR', side: 1, state: 'calm', arousal: 0.2, face: {} },
+  { key: 'blinkR', side: 1, blink: true, state: 'calm', arousal: 0.2, face: { open: false } },
+  { key: 'act', act: true, state: 'calm', arousal: 0.2, face: {} },
 ];
+const isMove = (c) => c.side || c.act;
 
 // ---------- 拍攝 ----------
-function pose(stage, t, dt, yaw = 0) {
+function pose(stage, t, dt, yaw = 0, extra) {
   const m = stage.pet;
   m.update(dt, t);
   // 整體的縮放和位移留給螢幕算
   m.motion.scale.set(1, 1, 1);
   m.motion.position.y = m.hover;
   m.motion.rotation.set(0, yaw, 0);
+  extra?.();
   m.root.updateMatrixWorld(true);
   for (const w of stage.worn.values()) { w.obj.userData.sway?.(t, dt); tickDrape(w.obj, t, dt); }
 }
@@ -57,9 +69,10 @@ function lookAhead(m) {
 // 依序擺好每一格，擺好就呼叫 shot(clipIndex, i)
 // still：只拍這幾個動作的第一格（給網頁預覽用）
 function play(stage, shot, still) {
-  const m = stage.pet, eyes = (m.faceParts?.eyes || []).map((e) => [e, e.quaternion.clone()]);
+  const m = stage.pet, eyes = (m.faceParts?.eyes || []).map((e) => [e, e.quaternion.clone(), e.position.clone()]);
   for (const c of CLIPS) {
     if (c.of || (still && !still.includes(c.key))) continue;
+    if (isMove(c)) { playMove(stage, c, eyes, shot); continue; }
     const faces = CLIPS.filter((x) => x === c || x.of === c.key);
     let t = 0;
     m.w = { calm: 0, happy: 0, comfort: 0, [c.state]: 1 };
@@ -82,6 +95,45 @@ function play(stage, shot, still) {
   eyes.forEach(([e, q]) => e.quaternion.copy(q));
 }
 
+// 有時間軸的動作。原本的待機擺動放慢成四分之一，才像停下來專心聽，結束時也接得回平靜的第一格
+function playMove(stage, c, eyes, shot) {
+  const m = stage.pet, id = CLIPS.indexOf(c), act = c.act && actOf(m);
+  const at = act ? actFrames(m) : c.blink ? [LISTEN_AT[LISTEN_HOLD]] : LISTEN_AT, total = act ? act.ms : LISTEN_MS;
+  let t = 0;
+  m.w = { calm: 1, happy: 0, comfort: 0 };
+  m.state = 'calm'; m.stateT = 3; m.arousal = m.arousalTarget = c.arousal; m.react = m.act = -1; m.glow = 0;
+  for (let i = 0; i < 40; i++) pose(stage, t += 0.05, 0.05);
+  const restore = snapshot(m);
+  if (act?.setup) m.extra = act.setup(m);
+  at.forEach((ms, i) => {
+    let eye = 0;
+    // 從上一格走過來，布料才會跟著飄
+    const from = i ? at[i - 1] : c.blink ? 0 : ms, steps = c.blink ? 12 : i ? 3 : 1;
+    for (let k = 1; k <= steps; k++) {
+      const now = from + ((ms - from) * k) / steps;
+      restore();
+      m.motion.scale.set(1, 1, 1);
+      pose(stage, t + 0.25 * Math.sin((Math.PI * now) / total), (ms - from) / steps / 1000, 0, () => {
+        if (act) act.draw(m, now / total);
+        else eye = listen(m, now, c.side);
+      });
+    }
+    m.showFace(act ? act.face(ms / total) : c.face);
+    eyes.forEach(([e, q, p]) => { e.quaternion.copy(q); e.position.copy(p); });
+    lookAhead(m);
+    if (!act) gaze(m, c.side, eye);
+    for (const x of m.crystals) x.material.emissiveIntensity = 0.24;
+    m.root.updateMatrixWorld(true);
+    const k = act ? act.track(ms / total) : { x: 0, y: 0, rot: 0, sq: 0 };
+    // 下一格換了表情（睜眼 → 瞇眼）：那一段快速切換，不要慢慢混，眼睛才不會疊影
+    const cut = act && JSON.stringify(act.face(ms / total)) !== JSON.stringify(act.face((at[i + 1] ?? total) / total));
+    shot(id, i, { cut, ms: (at[i + 1] ?? total + (act ? 60 : 0)) - ms, track: [k.x, k.y, k.rot * 4, k.sq * 10] });
+  });
+  restore();
+  m.extra?.removeFromParent(); m.extra = null;
+  eyes.forEach(([e, q, p]) => { e.quaternion.copy(q); e.position.copy(p); });
+}
+
 function capture(stage, still) {
   const m = stage.pet, R = stage.renderer;
   const keep = Object.fromEntries(['state', 'stateT', 'react', 'glow', 'arousal', 'arousalTarget', 'mood', 'blinkAt', 'act'].map((k) => [k, m[k]]));
@@ -100,50 +152,58 @@ function capture(stage, still) {
     cam.position.copy(ball.center).addScaledVector(new Vector3(Math.sin(VIEW_AZ) * Math.cos(VIEW_EL), Math.sin(VIEW_EL), Math.cos(VIEW_AZ) * Math.cos(VIEW_EL)), dist);
     cam.near = 0.05; cam.lookAt(ball.center); cam.updateProjectionMatrix(); cam.updateMatrixWorld();
 
-    // 第一輪：小圖找出所有動作合起來的外框
+    // 第一輪：小圖找外框。原本的動作決定角色多大；新動作只讓畫布變大，角色不會跟著縮小
     const S = 200, small = canvas2d(S, S);
-    const b = { x0: S, y0: S, x1: 0, y1: 0 };
+    const box = () => ({ x0: S, y0: S, x1: 0, y1: 0 }), b = box(), all = box();
     R.setSize(S, S, false);
     play(stage, (c) => {
       if (CLIPS[c].of) return;
       R.render(stage.scene, cam);
       small.clearRect(0, 0, S, S); small.drawImage(R.domElement, 0, 0);
-      const a = small.getImageData(0, 0, S, S).data;
-      for (let y = 0, k = 3; y < S; y++) for (let x = 0; x < S; x++, k += 4) if (a[k] > 60) {
-        if (x < b.x0) b.x0 = x; if (x > b.x1) b.x1 = x; if (y < b.y0) b.y0 = y; if (y > b.y1) b.y1 = y;
+      const a = small.getImageData(0, 0, S, S).data, list = isMove(CLIPS[c]) ? [all] : [b, all];
+      for (let y = 0, k = 3; y < S; y++) for (let x = 0; x < S; x++, k += 4) if (a[k] > 60) for (const q of list) {
+        if (x < q.x0) q.x0 = x; if (x > q.x1) q.x1 = x; if (y < q.y0) q.y0 = y; if (y > q.y1) q.y1 = y;
       }
-    });
-    b.x0 = Math.max(0, b.x0 - 1.5); b.y0 = Math.max(0, b.y0 - 1.5); b.x1 = Math.min(S, b.x1 + 2.5); b.y1 = Math.min(S, b.y1 + 2.5);
+    }, still);
+    for (const q of [b, all]) { q.x0 = Math.max(0, q.x0 - 1.5); q.y0 = Math.max(0, q.y0 - 1.5); q.x1 = Math.min(S, q.x1 + 2.5); q.y1 = Math.min(S, q.y1 + 2.5); }
 
     // 第二輪：正式拍，用兩倍大小再縮小，邊緣才平滑
     const zoom = Math.min(BOX_W / (b.x1 - b.x0), BOX_H / (b.y1 - b.y0));
     const w = Math.round((b.x1 - b.x0) * zoom) & ~1, h = Math.round((b.y1 - b.y0) * zoom) & ~1;
+    // 畫布：角色站好時的框，往外多出 ox（左）、oy（下）
+    const ox = Math.round((b.x0 - all.x0) * zoom), oy = Math.round((all.y1 - b.y1) * zoom);
+    const cw = Math.min(466, w + ox + Math.round((all.x1 - b.x1) * zoom) + 1) & ~1, ch = Math.min(466, h + oy + Math.round((b.y0 - all.y0) * zoom) + 1) & ~1;
+    if (cw * ch > MAX_CANVAS) throw new Error('這套造型太大，請少戴一兩件配件再試');
+    const left = b.x0 - ox / zoom, top = b.y1 + oy / zoom - ch / zoom;
     const full = Math.min(2048, Math.round(S * zoom * 2)), k = full / S;
-    const g = canvas2d(w, h), v = new Vector3();
+    const g = canvas2d(cw, ch), v = new Vector3();
     g.imageSmoothingQuality = 'high';
     R.setSize(full, full, false);
     const shots = CLIPS.map(() => []);
     // 轉身時螢幕要補中間的動作：身體轉軸在圖上的 x，和臉離轉軸多遠（像素）
-    const spot = (p) => ((p.project(cam).x + 1) / 2 * S - b.x0) * zoom;
+    const spot = (p) => ((p.project(cam).x + 1) / 2 * S - left) * zoom;
     const side = m.root.getWorldPosition(new Vector3()), eye = new Vector3();
     m.faceParts.eyes.forEach((e) => eye.add(e.getWorldPosition(v)));
     const depth = eye.divideScalar(m.faceParts.eyes.length).z - side.z;
     side.y = eye.y; side.z = eye.z;
     const edge = side.clone(); edge.x += depth;
     const axis = spot(side), reach = spot(edge) - axis;
-    play(stage, (c, i) => {
+    // 圖上的位置（一半解析度，放得進一個位元組）
+    const half = (p) => {
+      p.project(cam);
+      const px = ((p.x + 1) / 2 * S - left) * zoom, py = ((1 - p.y) / 2 * S - top) * zoom;
+      return px < 0 || py < 0 || px >= cw || py >= ch ? [NONE, NONE] : [px >> 1, py >> 1];
+    };
+    const fx = anchors(m).flatMap(half);
+    play(stage, (c, i, more) => {
       R.render(stage.scene, cam);
-      g.clearRect(0, 0, w, h);
-      g.drawImage(R.domElement, b.x0 * k, b.y0 * k, (b.x1 - b.x0) * k, (b.y1 - b.y0) * k, 0, 0, w, h);
-      const gems = m.crystals.slice(0, 2).flatMap((x) => {
-        new Box3().setFromObject(x).getCenter(v).project(cam);
-        const px = ((v.x + 1) / 2 * S - b.x0) * zoom, py = ((1 - v.y) / 2 * S - b.y0) * zoom;
-        return px < 0 || py < 0 || px >= w || py >= h ? [NONE, NONE] : [px >> 1, py >> 1];
-      });
+      g.clearRect(0, 0, cw, ch);
+      g.drawImage(R.domElement, left * k, top * k, cw / zoom * k, ch / zoom * k, 0, 0, cw, ch);
+      const gems = m.crystals.slice(0, 2).flatMap((x) => half(new Box3().setFromObject(x).getCenter(v)));
       while (gems.length < 4) gems.push(NONE);
-      shots[c][i] = { rgba: g.getImageData(0, 0, w, h).data, gems };
+      shots[c][i] = { rgba: g.getImageData(0, 0, cw, ch).data, gems, ms: more?.ms || 0, cut: more?.cut, track: more?.track || [0, 0, 0, 0] };
     }, still);
-    Object.assign(out, { w, h, shots, axis, reach });
+    Object.assign(out, { w, h, cw, ch, ox, oy, fx, shots, axis, reach });
   } finally {
     Object.assign(m, keep); m.w = keepW;
     for (const [o, v] of hidden) o.visible = v;
@@ -241,13 +301,14 @@ function encodeFrames(body, frames, refs, size, palette, index, loose) {
   });
 }
 
-async function pack(stage, bg, petId, floating, { w, h, shots, axis, reach }) {
-  const frames = shots.flat(), size = w * h;
+async function pack(stage, bg, petId, floating, { w, h, cw, ch, ox, oy, fx, shots, axis, reach }) {
+  const frames = shots.flat(), size = cw * ch;
   const { palette, index } = buildPalette(shots);
   const start = []; shots.reduce((n, l, i) => (start[i] = n, n + l.length), 0);
   // 每一格只存和參考格不同的地方：參考同動作的前一格，或同姿勢的原表情
   const refs = CLIPS.flatMap((c, k) => shots[k].map((_, i) => {
     if (c.of) return start[CLIPS.findIndex((x) => x.key === c.of)] + i;
+    if (c.blink) return start[k - 1] + LISTEN_HOLD;
     return i ? start[k] + i - 1 : k ? 0 : NONE;
   }));
   const side = bg.solid ? 0 : BG_SIDE;
@@ -276,20 +337,26 @@ async function pack(stage, bg, petId, floating, { w, h, shots, axis, reach }) {
     z = await deflate(body);
     if (z.length < MAX_PACK - 2048) break;
   }
-  const HEAD = 32, at = HEAD + CLIPS.length * 5 + frames.length * 5, out = new Uint8Array(at + 512 + z.length), d = new DataView(out.buffer);
-  out.set([80, 69, 84, 65, 1, PETS.findIndex((p) => p.id === petId), floating ? 1 : 0, 0]);
+  const HEAD = 48, FRAME = 10, at = HEAD + CLIPS.length * 5 + frames.length * FRAME, out = new Uint8Array(at + 512 + z.length), d = new DataView(out.buffer);
+  out.set([80, 69, 84, 65, 2, PETS.findIndex((p) => p.id === petId), floating ? 1 : 0, 0]);
   [w, h, frames.length, CLIPS.length, side, solid].forEach((v, i) => d.setUint16(8 + i * 2, v, true));
   d.setUint32(20, body.length, true);
   d.setUint32(24, z.length, true);
   d.setUint16(28, Math.max(0, Math.round(axis)), true);
   d.setUint16(30, Math.max(0, Math.round(reach)), true);
+  [cw, ch, ox, oy].forEach((v, i) => d.setUint16(32 + i * 2, v, true));
+  out.set(fx, 40);
   CLIPS.forEach((c, i) => {
     const o = HEAD + i * 5, src = c.of ? CLIPS.find((x) => x.key === c.of) : c;
     out[o] = start[i]; out[o + 1] = shots[i].length;
-    d.setUint16(o + 2, Math.round((c.once ? 1300 : src.span * 2000)), true);
+    d.setUint16(o + 2, Math.round(c.once ? 1300 : isMove(c) ? shots[i].reduce((s, f) => s + f.ms, 0) : src.span * 2000), true);
     out[o + 4] = Math.round((c.yaw || 0) * 100);
   });
-  frames.forEach((f, i) => out.set([refs[i], ...f.gems], HEAD + CLIPS.length * 5 + i * 5));
+  frames.forEach((f, i) => {
+    const o = HEAD + CLIPS.length * 5 + i * FRAME;
+    out.set([refs[i], ...f.gems, Math.round(f.ms / 10) | (f.cut ? 128 : 0)], o);
+    f.track.forEach((v, j) => d.setInt8(o + 6 + j, Math.max(-127, Math.min(127, Math.round(v)))));
+  });
   palette.forEach((c, i) => d.setUint16(at + i * 2, c, true));
   out.set(z, at + 512);
   if (out.length > MAX_PACK) throw new Error(`這套造型的素材太大（${Math.round(out.length / 1024)} KB），請少戴一兩件配件再試`);
@@ -299,24 +366,24 @@ async function pack(stage, bg, petId, floating, { w, h, shots, axis, reach }) {
 // 網頁的圓形預覽用：和螢幕同樣取景的去背姿勢圖。
 // 在 466×466 的畫面上水平置中，圖的下緣放在 y = foot（沒有顯示數值時再往下 14）
 export function lookPoses(stage, keys = ['calm', 'happy', 'comfort']) {
-  const { w, h, shots } = capture(stage, keys);
+  const { w, h, cw, ch, ox, oy, shots } = capture(stage, keys);
   const poses = {};
   for (const key of keys) {
     const g = canvas2d(w, h);
-    g.putImageData(new ImageData(shots[CLIPS.findIndex((c) => c.key === key)][0].rgba, w, h), 0, 0);
+    g.putImageData(new ImageData(shots[CLIPS.findIndex((c) => c.key === key)][0].rgba, cw, ch), -ox, h + oy - ch);
     poses[key] = g.canvas;
   }
   return { w, h, foot: stage.pet.floating ? 342 : 358, poses };
 }
 
 // 舊韌體用的三張合成圖
-async function legacyPixels(bg, { w, h, shots }) {
+async function legacyPixels(bg, { w, h, cw, ch, ox, oy, shots }) {
   const n = LEGACY, pixels = [];
   const back = canvas2d(n, n), g = canvas2d(n, n), one = canvas2d(w, h);
   await drawBackground(back, n, bg);
   for (const key of ['calm', 'happy', 'comfort']) {
     const s = shots[CLIPS.findIndex((c) => c.key === key)][0];
-    one.putImageData(new ImageData(s.rgba, w, h), 0, 0);
+    one.putImageData(new ImageData(s.rgba, cw, ch), -ox, h + oy - ch);
     const k = key === 'comfort' ? 0.29 : 0.33;
     g.drawImage(back.canvas, 0, 0);
     g.drawImage(one.canvas, (n - w * k) / 2, 126 - h * k, w * k, h * k);
