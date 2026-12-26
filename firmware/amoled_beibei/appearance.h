@@ -13,7 +13,7 @@
 #include <esp_partition.h>
 #include <miniz.h>
 
-enum PetClip { CLIP_CALM, CLIP_CLOSED, CLIP_DROWSY, CLIP_CURIOUS, CLIP_HAPPY, CLIP_COMFORT, CLIP_POKE, CLIP_COUNT };
+enum PetClip { CLIP_CALM, CLIP_CLOSED, CLIP_DROWSY, CLIP_CURIOUS, CLIP_HAPPY, CLIP_COMFORT, CLIP_POKE, CLIP_COY, CLIP_COUNT };
 
 constexpr size_t PACK_MAX = 430 * 1024;       // 檔案上限（檔案區要同時放得下新舊兩份）
 constexpr size_t PET_ARENA = 5800000;         // 解壓後的動畫格上限，開機就保留，避免 PSRAM 變零碎

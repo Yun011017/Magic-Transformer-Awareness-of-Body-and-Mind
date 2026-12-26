@@ -12,13 +12,15 @@ struct PetAnim {
   uint8_t frame = 0;
   float phase = 0;           // 來回播放的相位
   float pop = 0;             // 換動作時壓扁一下
-  float comfort = 0, joy = 0, curious = 0;
+  float comfort = 0, joy = 0, curious = 0, coy = 0;
+  uint32_t joyAt = 0;        // 開心場景開始的時間
   float shy = 0;             // 蜷縮後退的程度（0 在前面，1 退到最後面）
   uint32_t shyAt = 0;
   float swing = 0;           // 左右搖擺的相位
   uint32_t clipAt = 0;
+  // tilt：以腳底為支點傾斜的角度，正的往右
   // 這一格的位置（畫的時候算好，點擊判斷和特效也用）
-  float sx = 1, sy = 1, shear = 0, foot = PET_FOOT, cx = CX, ground = PET_FOOT;
+  float sx = 1, sy = 1, tilt = 0, foot = PET_FOOT, cx = CX, ground = PET_FOOT;
 };
 PetAnim pa;
 
@@ -83,39 +85,38 @@ void petInit() {
   }
 }
 
+// 以腳底為支點縮放、旋轉後貼上（角色整個轉，不是把上半身推歪，所以不會變形）
 void blitPet() {
   const int W = look.w, H = look.h;
   const uint8_t *src = look.pix + (size_t)pa.frame * W * H;
   const uint32_t *pal = look.pal;
-  float top = pa.foot - H * pa.sy;
-  int y0 = max(0, (int)ceilf(top)), y1 = min(SCR - 1, (int)floorf(pa.foot));
-  int32_t step = 65536 / pa.sx;
-  static const uint8_t EMPTY[SCR + 1] = {0};
-  static uint8_t a[SCR + 2], b[SCR + 2];         // 目前兩列（左右各補一格透明），放內部記憶體比較快
-  a[0] = b[0] = a[W + 1] = b[W + 1] = 0;
-  int loaded = -99;
+  auto at = [&](int i, int j) -> uint8_t { return i < 0 || j < 0 || i >= W || j >= H ? PIX_NONE : src[j * W + i]; };
+  const float c = cosf(pa.tilt), n = sinf(pa.tilt);
+  const float half = W * pa.sx / 2, tall = H * pa.sy;
+  const int y0 = max(0, (int)(pa.foot - tall * c - half * fabsf(n)) - 1), y1 = min(SCR - 1, (int)(pa.foot + half * fabsf(n)) + 1);
+  const int32_t du = c / pa.sx * 65536, dv = -n / pa.sy * 65536;
   for (int y = y0; y <= y1; y++) {
-    float v = (y - top) / pa.sy - 0.5f;
-    int iy = (int)floorf(v), wy = (int)((v - iy) * 8);
-    if (iy != loaded) {
-      memcpy(a + 1, iy >= 0 && iy < H ? src + iy * W : EMPTY, W);
-      memcpy(b + 1, iy + 1 >= 0 && iy + 1 < H ? src + (iy + 1) * W : EMPTY, W);
-      loaded = iy;
-    }
-    float left = pa.cx - W * pa.sx / 2 + (y - pa.foot) * pa.shear;
-    int x0 = max(0, (int)ceilf(left - 0.5f)), x1 = min(SCR - 1, (int)(left + W * pa.sx));
-    int32_t u = (int32_t)(((x0 - left) / pa.sx + 0.5f) * 65536);   // +1 格補邊，-0.5 像素中心
+    float Y = pa.foot - y;
+    // 這一列落在圖片左右邊界內的範圍
+    int x0 = max(0, (int)ceilf(pa.cx + (Y * n - half) / c) - 1), x1 = min(SCR - 1, (int)floorf(pa.cx + (Y * n + half) / c) + 1);
+    float X = x0 - pa.cx;
+    int32_t u = (int32_t)(((X * c - Y * n) / pa.sx + W / 2.0f - 0.5f) * 65536);
+    int32_t v = (int32_t)((H - (X * n + Y * c) / pa.sy - 0.5f) * 65536);
     uint16_t *d = fb + y * SCR + x0;
-    for (int x = x0; x <= x1; x++, d++, u += step) {
-      int i = u >> 16;
-      if (i < 0) continue;
-      if (i > W) break;
-      uint8_t p = a[i], q = a[i + 1], r = b[i], s = b[i + 1];
+    for (int x = x0; x <= x1; x++, d++, u += du, v += dv) {
+      int i = u >> 16, j = v >> 16;
+      uint8_t p, q, r, s;
+      if ((unsigned)i < (unsigned)(W - 1) && (unsigned)j < (unsigned)(H - 1)) {
+        const uint8_t *o = src + j * W + i;
+        p = o[0]; q = o[1]; r = o[W]; s = o[W + 1];
+      } else {
+        p = at(i, j); q = at(i + 1, j); r = at(i, j + 1); s = at(i + 1, j + 1);
+      }
       if (p == q && p == r && p == s) {
         if (p) *d = pack565(pal[p]);
         continue;
       }
-      const uint8_t *w = BLEND4[wy * 8 + ((u >> 13) & 7)];
+      const uint8_t *w = BLEND4[((v >> 13) & 7) * 8 + ((u >> 13) & 7)];
       uint32_t under = spread565(*d);
       uint32_t m = (p ? pal[p] : under) * w[0] + (q ? pal[q] : under) * w[1] + (r ? pal[r] : under) * w[2] + (s ? pal[s] : under) * w[3];
       *d = pack565((m >> 5) & 0x07E0F81F);
@@ -128,15 +129,18 @@ void blitPet() {
 uint8_t pickClip(uint32_t now, const Scene &s) {
   if (s.breathing) return CLIP_CLOSED;                        // 閉眼跟著呼吸
   if (now < happyUntil && happyByTap) return CLIP_POKE;
+  if (happyByTap && happyUntil && now - happyUntil < 2600) return CLIP_COY;   // 被摸完撒嬌一下
   if (s.waiting) return fmodf(t, 6) < 1.6f ? CLIP_DROWSY : CLIP_CLOSED;   // 打瞌睡
   if (s.linked) return CLIP_CURIOUS;
-  if (s.happy || now < happyUntil) return CLIP_HAPPY;
+  if (s.happy || now < happyUntil) return now - pa.joyAt < 2000 ? CLIP_HAPPY : CLIP_COY;   // 先跳，再撒嬌
   if (s.comfort) return CLIP_COMFORT;
   if (s.changing) return CLIP_CURIOUS;
+  if (fmodf(t, 14) > 10.8f) return CLIP_COY;                  // 平常偶爾撒嬌
   return now >= blinkAt && now < blinkAt + 130 ? CLIP_CLOSED : CLIP_CALM;
 }
 
 void updatePet(uint32_t now, float dt, const Scene &s) {
+  if (!s.happy && now >= happyUntil) pa.joyAt = now;
   uint8_t c = pickClip(now, s);
   auto pose = [](uint8_t k) { return k == CLIP_CLOSED || k == CLIP_DROWSY ? (uint8_t)CLIP_CALM : k; };
   if (pose(c) != pose(pa.clip)) { pa.pop = 1; pa.phase = 0; pa.clipAt = now; }
@@ -144,26 +148,29 @@ void updatePet(uint32_t now, float dt, const Scene &s) {
   pa.pop = max(0.0f, pa.pop - dt * 5);
   float k = 1 - expf(-dt * 3);
   pa.comfort += ((c == CLIP_COMFORT) - pa.comfort) * k;
+  pa.coy += ((c == CLIP_COY) - pa.coy) * k;
   pa.joy += ((c == CLIP_HAPPY || s.linked) - pa.joy) * (1 - expf(-dt * 8));
 
   // 動作快慢：心率越快、訊號變化越大就越快；等手指時慢慢的
   const auto &cl = look.clip[c];
   float pulse = s.live && sig.bpm > 0 ? constrain(sig.bpm / 72, 0.8f, 1.5f) : 1;
   float speed = s.waiting ? 0.6f : (0.85f + smoothI * 0.6f) * pulse;
+  // 左右搖擺的相位：跳躍、撒嬌、鬧彆扭時，身體轉向和搖擺同步
+  pa.swing = fmodf(pa.swing + dt * (c == CLIP_HAPPY || s.linked ? 4.2f : c == CLIP_COY ? 3.3f : c == CLIP_COMFORT ? 1.7f : 2.4f * speed), TWO_PI);
+  float swing = sinf(pa.swing);
   int i;
   if (c == CLIP_POKE) i = min(cl.n - 1, (int)((now - happyStart) * cl.n / cl.ms));
+  else if (c == CLIP_HAPPY || c == CLIP_COY || c == CLIP_COMFORT) i = lroundf((1 + swing) / 2 * (cl.n - 1));
   else {
-    pa.phase = fmodf(pa.phase + TWO_PI * dt * 1000 / cl.ms * (c == CLIP_HAPPY ? 1 : speed), TWO_PI);
+    pa.phase = fmodf(pa.phase + TWO_PI * dt * 1000 / cl.ms * speed, TWO_PI);
     i = lroundf((1 - cosf(pa.phase)) / 2 * (cl.n - 1));
   }
   pa.frame = cl.first + i;
 
-  // 平時面向正前方、位置不晃，像一直看著你；有情緒時才左右搖擺、跳躍或蜷縮後退
+  // 平時面向正前方、位置不晃，像一直看著你；有情緒時才搖擺、跳躍、撒嬌或蜷縮後退
   bool guided = breathPhase(now) >= 0;
   float bp = max(0.0f, breathPhase(now));
   pa.curious += ((c == CLIP_CURIOUS && !s.linked) - pa.curious) * k;
-  pa.swing = fmodf(pa.swing + dt * (pa.joy > 0.5f ? 4.2f : 2.4f * speed), TWO_PI);
-  float swing = sinf(pa.swing);
 
   // 蜷縮後退：先嚇一跳快速退開、抖一下，再慢慢靠回來一點
   if (c == CLIP_COMFORT && !pa.shyAt) pa.shyAt = now;
@@ -176,10 +183,11 @@ void updatePet(uint32_t now, float dt, const Scene &s) {
   float breath = guided ? bp * 0.13f - 0.05f : sinf(t * 1.6f * speed * (1 - pa.comfort * 0.45f)) * (0.018f + smoothI * 0.012f + pa.comfort * 0.022f);
   float size = 1 - pa.shy * 0.27f + pa.curious * 0.035f;          // 好奇時湊近一點
   float hop = fabsf(cosf(pa.swing));                              // 從一邊跳到另一邊
-  float squash = pa.joy * (hop < 0.3f ? (0.3f - hop) * 0.42f : -0.03f) + pa.pop * 0.06f + pa.shy * 0.05f;
-  pa.sx = size * (1 + breath * (guided ? 1 : 0.8f) + squash + beatGlow * 0.045f);
-  pa.sy = size * (1 + breath * (guided ? 1 : -0.6f) - squash + beatGlow * 0.03f);
-  pa.sx = min(pa.sx, 372.0f / look.w);                            // 不要超出圓形螢幕
+  // 寬高幾乎同步縮放，角色不會變胖；只有落地的瞬間壓低一點點
+  float squash = pa.joy * (hop < 0.25f ? (0.25f - hop) * 0.1f : -0.015f) + pa.pop * 0.02f;
+  float whole = min(size * (1 + (guided ? breath : breath * 0.4f) + beatGlow * 0.035f), 372.0f / look.w);
+  pa.sx = whole * (1 + squash * 0.6f);
+  pa.sy = whole * (1 - squash + (guided ? 0 : breath * 0.4f));
 
   float lift = pa.joy * hop * 26;
   bool poked = now < happyUntil && happyByTap;
@@ -187,9 +195,10 @@ void updatePet(uint32_t now, float dt, const Scene &s) {
   float bob = look.floating ? sinf(t * 1.1f * speed) * (6 + smoothI * 3) : 0;
   pa.ground = PET_FOOT + (s.numbers ? 0 : 14) - pa.shy * 24;      // 往後退：地面位置變高
   pa.foot = pa.ground - (look.floating ? PET_FLOAT : 0) + bob - lift + look.below * pa.sy;
-  pa.cx = CX + swing * (pa.joy * 20 + pa.curious * 7) + tremble;
-  pa.shear = -swing * (pa.joy * 0.11f + pa.curious * 0.075f);     // 身體往搖的那一邊傾
-  if (now - lastTouchAt < 2000 && !poked) pa.shear -= lookX * 0.05f;   // 點旁邊：往那邊探頭
+  pa.cx = CX + swing * (pa.joy * 20 + pa.curious * 7 + pa.coy * 5) + tremble;
+  // 往搖的那一邊歪；撒嬌時頭往反方向歪，像在扭
+  pa.tilt = swing * (pa.joy * 0.09f + pa.curious * 0.06f - pa.coy * 0.085f + pa.comfort * 0.025f);
+  if (now - lastTouchAt < 2000 && !poked) pa.tilt += lookX * 0.04f * (1 - pa.coy);   // 點旁邊：往那邊探頭
 }
 
 void drawPetFx(uint32_t now, const Scene &s, RGB col) {
@@ -198,8 +207,8 @@ void drawPetFx(uint32_t now, const Scene &s, RGB col) {
     const uint8_t *g = look.gem[pa.frame];
     for (int i = 0; i < 4; i += 2) {
       if (g[i] == 255) continue;
-      float y = pa.foot - (look.h - g[i + 1] * 2) * pa.sy;
-      float x = pa.cx + (g[i] * 2 - look.w / 2) * pa.sx + (y - pa.foot) * pa.shear;
+      float lx = (g[i] * 2 - look.w / 2) * pa.sx, ly = (look.h - g[i + 1] * 2) * pa.sy;
+      float x = pa.cx + lx * cosf(pa.tilt) + ly * sinf(pa.tilt), y = pa.foot + lx * sinf(pa.tilt) - ly * cosf(pa.tilt);
       int r = 14 + beatGlow * 16;
       softEllipse(x, y, r, r, mix(col, WHITE_, 0.6f), beatGlow * 24);
     }

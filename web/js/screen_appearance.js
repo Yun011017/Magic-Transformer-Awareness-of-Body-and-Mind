@@ -20,24 +20,26 @@ const NONE = 255;
 // 動作（順序要和 firmware/amoled_beibei/appearance.h 的 PetClip 相同）
 // span：拍攝的時間長度（秒）。播放時來回一趟，兩端放慢，所以看不出接點。
 // of：和哪個動作同一組姿勢，只換表情
+// yaw：從第一格到最後一格，身體由左轉到右的角度（弧度）；眼睛仍然看著正前方
 const CLIPS = [
-  { key: 'calm', n: 10, span: 2.6, state: 'calm', arousal: 0.2, face: {} },
+  { key: 'calm', n: 8, span: 2.6, state: 'calm', arousal: 0.2, face: {} },
   { key: 'closed', of: 'calm', face: { open: false } },
   { key: 'drowsy', of: 'calm', face: { drowsy: true } },
-  { key: 'curious', n: 8, span: 1.5, state: 'calm', arousal: 0.75, face: { curious: true } },
-  { key: 'happy', n: 8, span: 0.62, state: 'happy', arousal: 0.4, face: { smile: true, rosy: 1 } },
-  { key: 'comfort', n: 8, span: 2.6, state: 'comfort', arousal: 0.3, face: { sulk: true } },
-  { key: 'poke', n: 8, once: true, state: 'calm', arousal: 0.3, face: { smile: true, rosy: 0.6 } },
+  { key: 'curious', n: 6, span: 1.5, state: 'calm', arousal: 0.75, face: { curious: true } },
+  { key: 'happy', n: 8, span: 0.62, state: 'happy', arousal: 0.4, yaw: 0.2, face: { smile: true, rosy: 1 } },
+  { key: 'comfort', n: 7, span: 2.6, state: 'comfort', arousal: 0.3, yaw: 0.16, face: { sulk: true } },
+  { key: 'poke', n: 7, once: true, state: 'calm', arousal: 0.3, face: { smile: true, rosy: 0.6 } },
+  { key: 'coy', n: 9, span: 1.1, state: 'calm', arousal: 0.4, yaw: 0.42, face: { rosy: 1 } },
 ];
 
 // ---------- 拍攝 ----------
-function pose(stage, t, dt) {
+function pose(stage, t, dt, yaw = 0) {
   const m = stage.pet;
   m.update(dt, t);
   // 整體的縮放和位移留給螢幕算
   m.motion.scale.set(1, 1, 1);
   m.motion.position.y = m.hover;
-  m.motion.rotation.set(0, 0, 0);
+  m.motion.rotation.set(0, yaw, 0);
   m.root.updateMatrixWorld(true);
   for (const w of stage.worn.values()) { w.obj.userData.sway?.(t, dt); tickDrape(w.obj, t, dt); }
 }
@@ -62,11 +64,12 @@ function play(stage, shot, still) {
     let t = 0;
     m.w = { calm: 0, happy: 0, comfort: 0, [c.state]: 1 };
     m.state = c.state; m.stateT = 3; m.arousal = m.arousalTarget = c.arousal; m.react = -1; m.glow = 0;
-    for (let i = 0; i < 40; i++) pose(stage, t += 0.05, 0.05);
+    const yaw = (k) => (c.yaw && !still ? c.yaw * (2 * k - 1) : 0);
+    for (let i = 0; i < 40; i++) pose(stage, t += 0.05, 0.05, yaw(0));
     const span = c.once ? m.reactDur * 0.98 : c.span;
     if (c.once) m.react = 0;
     for (let i = 0; i < (still ? 1 : c.n); i++) {
-      if (i) for (let k = 0, h = span / (c.n - 1) / 4; k < 4; k++) pose(stage, t += h, h);
+      if (i) for (let k = 0, h = span / (c.n - 1) / 4; k < 4; k++) pose(stage, t += h, h, yaw((i - 1 + (k + 1) / 4) / (c.n - 1)));
       for (const f of faces) {
         m.showFace(f.face);
         eyes.forEach(([e, q]) => e.quaternion.copy(q));
