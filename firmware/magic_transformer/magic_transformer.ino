@@ -10,6 +10,8 @@
 //    5. 轉存並轉發網頁的「螢幕設定」給圓形螢幕（firmware/amoled_beibei）
 //    6. Serial 輸出 Serial Plotter 格式（STEP 10-1 驗證用，網頁 USB 模式也能讀）
 //    7. WS2812B／震動馬達／喇叭回饋（config.h 的 FULL_FEEDBACK：0 數據＋網頁版、1 實體＋網頁版）
+//       開機時全部關著，GSR 指套和 PPG 手指都放好才震兩下＋彩色燈，之後才是心跳回饋
+//       Serial 輸入 t 可以直接試一次震兩下＋彩色燈（檢查燈環、馬達接線）
 //
 //  需要的函式庫（Arduino IDE → 程式庫管理員）：
 //    - ESP Async WebServer（作者 ESP32Async）
@@ -27,6 +29,7 @@
 #include <AsyncTCP.h>
 #include <ESPAsyncWebServer.h>
 #include "config.h"
+#include "wear_detect.h"
 
 #if ENABLE_WS2812
 #include <Adafruit_NeoPixel.h>
@@ -65,6 +68,10 @@ uint32_t baselineN = 0;
 uint32_t lastSample = 0, lastSend = 0, lastClean = 0;
 uint32_t motorOffAt = 0;
 
+FeedbackState fbState = FB_IDLE;
+uint32_t fbSince = 0;
+WearDetector wear;
+
 // ---------- 小工具 ----------
 float median(uint32_t* a, uint8_t n) {
   uint32_t b[BPM_AVG_COUNT];
@@ -90,8 +97,9 @@ void startBaseline() {
   Serial.println("# baseline start");
 }
 
-// ---------- 回饋（STEP 11～13，預設關閉） ----------
+// ---------- 回饋（STEP 11～13） ----------
 void feedbackBeat() {
+  if (fbState != FB_ACTIVE) return;   // 還沒放好手指、或正在播歡迎效果時不反應
 #if ENABLE_MOTOR
   // 強度依 GSR 分級：40%／50%／60%，上限 60%（馬達平均約 3 V）
   static const int pwm[3] = {MOTOR_PWM_MIN, (MOTOR_PWM_MIN + MOTOR_PWM_MAX) / 2, MOTOR_PWM_MAX};
@@ -104,18 +112,87 @@ void feedbackBeat() {
 #endif
 }
 
-void feedbackUpdate() {
+void setFeedbackState(FeedbackState st) {
+  static const char* names[3] = {"idle", "welcome", "active"};
+  fbState = st;
+  fbSince = millis();
+  motorOffAt = 0;
 #if ENABLE_MOTOR
-  if (motorOffAt && millis() > motorOffAt) { analogWrite(PIN_MOTOR, 0); motorOffAt = 0; }
+  analogWrite(PIN_MOTOR, 0);
+#endif
+  Serial.printf("# feedback %s\n", names[st]);
+}
+
+// 依「手指有沒有放好」切換狀態
+void feedbackStateUpdate() {
+  static bool lastGsr = false, lastPpg = false;
+  if (wear.gsrOn() != lastGsr || wear.ppgOn() != lastPpg) {
+    lastGsr = wear.gsrOn();
+    lastPpg = wear.ppgOn();
+    Serial.printf("# wear GSR %s (%.3f V, open %.3f V), PPG %s\n",
+                  lastGsr ? "on" : "off", gsrSmooth, wear.openV(), lastPpg ? "on" : "off");
+  }
+  if (fbState == FB_IDLE && wear.worn()) setFeedbackState(FB_WELCOME);
+  else if (fbState == FB_WELCOME && millis() - fbSince >= WELCOME_MS)
+    setFeedbackState(wear.worn() ? FB_ACTIVE : FB_IDLE);
+  else if (fbState == FB_ACTIVE && !wear.worn()) setFeedbackState(FB_IDLE);
+}
+
+// Serial Monitor 送出單獨一行 t：試播一次歡迎效果（網頁用 USB 送來的 JSON 不會誤觸）
+void pollSerialTest() {
+  static char first = 0;
+  static uint8_t len = 0;
+  while (Serial.available()) {
+    char c = Serial.read();
+    if (c == '\r') continue;
+    if (c == '\n') {
+      if (len == 1 && first == 't' && fbState == FB_IDLE) setFeedbackState(FB_WELCOME);
+      len = 0;
+    } else {
+      if (len == 0) first = c;
+      if (len < 2) len++;
+    }
+  }
+}
+
+void feedbackUpdate() {
+  feedbackStateUpdate();
+  uint32_t now = millis();
+  uint32_t el = now - fbSince;
+#if ENABLE_MOTOR
+  if (fbState == FB_WELCOME) {
+    // 震兩下：開、停、開，之後關
+    bool on = el < WELCOME_BUZZ_MS ||
+              (el >= WELCOME_BUZZ_MS + WELCOME_GAP_MS && el < 2 * WELCOME_BUZZ_MS + WELCOME_GAP_MS);
+    analogWrite(PIN_MOTOR, on ? MOTOR_PWM_MAX : 0);
+  } else if (motorOffAt && now > motorOffAt) {
+    analogWrite(PIN_MOTOR, 0);
+    motorOffAt = 0;
+  }
 #endif
 #if ENABLE_WS2812
-  // 顏色依 GSR 分級：青綠 → 粉紅 → 紫；亮度在心跳後衰減
-  static const uint8_t colors[3][3] = {{40, 220, 200}, {255, 110, 190}, {170, 110, 255}};
-  uint32_t since = millis() - beatTimes[0];
-  float glow = since < 400 ? 1.0f - since / 400.0f : 0.0f;
-  float k = 0.15f + 0.85f * glow;
-  const uint8_t* c = colors[gsrLevel()];
-  for (int i = 0; i < WS2812_COUNT; i++) pixels.setPixelColor(i, pixels.Color(c[0] * k, c[1] * k, c[2] * k));
+  static uint32_t lastLed = 0;
+  if (now - lastLed < LED_INTERVAL_MS) return;
+  lastLed = now;
+  if (fbState == FB_IDLE) {
+    pixels.clear();
+  } else if (fbState == FB_WELCOME) {
+    // 整圈彩虹轉一圈，最後 400 ms 漸暗
+    uint32_t left = el < WELCOME_MS ? WELCOME_MS - el : 0;
+    uint8_t v = left < 400 ? 255 * left / 400 : 255;
+    for (int i = 0; i < WS2812_COUNT; i++) {
+      uint16_t hue = 65536UL * i / WS2812_COUNT + 65536UL * el / WELCOME_MS;
+      pixels.setPixelColor(i, pixels.ColorHSV(hue, 255, v));
+    }
+  } else {
+    // 顏色依 GSR 分級：青綠 → 粉紅 → 紫；亮度在心跳後衰減
+    static const uint8_t colors[3][3] = {{40, 220, 200}, {255, 110, 190}, {170, 110, 255}};
+    uint32_t since = now - beatTimes[0];
+    float glow = since < 400 ? 1.0f - since / 400.0f : 0.0f;
+    float k = 0.15f + 0.85f * glow;
+    const uint8_t* c = colors[gsrLevel()];
+    for (int i = 0; i < WS2812_COUNT; i++) pixels.setPixelColor(i, pixels.Color(c[0] * k, c[1] * k, c[2] * k));
+  }
   pixels.show();
 #endif
 }
@@ -300,6 +377,8 @@ void loop() {
     gsrV = gsrAdcMv / 1000.0f * GSR_DIVIDER;               // 還原 GSR_OUT 電壓
     gsrSmooth = gsrSmooth < 0 ? gsrV : gsrSmooth * 0.9f + gsrV * 0.1f;
     pulseLevel = digitalRead(PIN_PULSE);
+    wear.onGsr(gsrSmooth);
+    wear.update(now);
 
     // 新的心跳 → 更新 BPM
     noInterrupts();
@@ -313,6 +392,7 @@ void loop() {
         if (intervalN >= 2) bpm = 60000.0f / median(intervals, intervalN);
       }
       lastBeatSeen = b0;
+      wear.onBeat(b0);
       feedbackBeat();
     }
     if (b0 && now - b0 > BEAT_TIMEOUT_MS) { bpm = 0; intervalN = 0; }
@@ -350,6 +430,8 @@ void loop() {
     lastClean = now;
     ws.cleanupClients();
   }
+
+  pollSerialTest();
 
   feedbackUpdate();
 }

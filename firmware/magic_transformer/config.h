@@ -69,3 +69,19 @@
 #define GSR_BASELINE_MS 10000
 #define GSR_LEVEL1 0.04f  // |ΔV| ≥ 0.04 V → 有變化
 #define GSR_LEVEL2 0.10f  // |ΔV| ≥ 0.10 V → 變化明顯
+
+// ---------- 手指套好、放好的判斷（wear_detect.h） ----------
+// 開機後燈和馬達都關著；GSR 指套套好、PPG 手指也放好，才震兩下＋彩色燈，再開始心跳回饋
+#define GSR_OPEN_V 0.0f        // 沒戴指套時的 GSR_OUT（V）。0 = 自動（用開機後的最高值，所以要先開機再戴）
+#define GSR_WORN_DROP 0.20f    // 比沒戴時低這麼多（V）就算戴好；太難觸發就調小，沒戴就觸發就調大
+#define WEAR_BEATS 4           // 要連續幾個規律的心跳間隔（約 4～5 秒）
+#define WEAR_IBI_MIN_MS 400    // 心跳間隔下限（150 BPM），更快的當成雜訊
+#define WEAR_IBI_MAX_MS 1500   // 心跳間隔上限（40 BPM）
+#define WEAR_IBI_RATIO 1.35f   // 這幾個間隔最長／最短不可超過的倍數
+#define WEAR_LOST_MS 6000      // 超過這段時間沒有規律心跳 → 手指離開，關燈、停震動，等下一次戴好
+
+// 戴好時的歡迎效果
+#define WELCOME_BUZZ_MS 200    // 每一下震動的時間
+#define WELCOME_GAP_MS 200     // 兩下之間的間隔
+#define WELCOME_MS 2000        // 彩色燈時間，結束後進入原本的心跳回饋
+#define LED_INTERVAL_MS 20     // 燈環更新間隔
