@@ -5,14 +5,14 @@
 // 舊韌體不認得新格式（不會回應），就改傳原本的三張 160×160 合成圖。
 //
 // appearancePixels() 的回傳值請當成不透明的物件，直接交給 sendAppearance()。
-import { Box3, Sphere, Vector3, Vector2 } from 'three';
+import { Box3, Sphere, Vector3, Vector2, Quaternion } from 'three';
 import { tickDrape } from './pets/drape.js';
 import { PETS } from './pets/data.js';
 
 const LEGACY = 160;              // 舊格式的邊長
-const BOX_W = 316, BOX_H = 246;  // 角色在 466×466 螢幕上最大的寬、高
+const BOX_W = 344, BOX_H = 262;  // 角色在 466×466 螢幕上最大的寬、高
 const BG_SIDE = 233;             // 背景邊長，螢幕平滑放大兩倍
-const VIEW_AZ = 0.26, VIEW_EL = 0.13;
+const VIEW_AZ = 0, VIEW_EL = 0.03;  // 正面、幾乎平視：角色一直看著螢幕前的人
 const MAX_PACK = 420 * 1024;     // 螢幕檔案區約 0.9 MB，更新時新舊兩份同時存在
 const CHUNK = 1020;              // 每塊位元組數（base64 後 1360 字，加上欄位不超過 2048）
 const NONE = 255;
@@ -42,10 +42,20 @@ function pose(stage, t, dt) {
   for (const w of stage.worn.values()) { w.obj.userData.sway?.(t, dt); tickDrape(w.obj, t, dt); }
 }
 
+// 眼睛本來跟著臉的弧度往外偏，拍的時候轉向正前方，兩眼的反光一致才像在看你
+const turn = new Quaternion();
+function lookAhead(m) {
+  for (const e of m.faceParts?.eyes || []) {
+    e.parent.getWorldQuaternion(turn);
+    e.quaternion.slerp(turn.invert(), 0.75);
+    e.updateMatrixWorld(true);
+  }
+}
+
 // 依序擺好每一格，擺好就呼叫 shot(clipIndex, i)
 // still：只拍這幾個動作的第一格（給網頁預覽用）
 function play(stage, shot, still) {
-  const m = stage.pet;
+  const m = stage.pet, eyes = (m.faceParts?.eyes || []).map((e) => [e, e.quaternion.clone()]);
   for (const c of CLIPS) {
     if (c.of || (still && !still.includes(c.key))) continue;
     const faces = CLIPS.filter((x) => x === c || x.of === c.key);
@@ -59,11 +69,14 @@ function play(stage, shot, still) {
       if (i) for (let k = 0, h = span / (c.n - 1) / 4; k < 4; k++) pose(stage, t += h, h);
       for (const f of faces) {
         m.showFace(f.face);
+        eyes.forEach(([e, q]) => e.quaternion.copy(q));
+        lookAhead(m);
         for (const x of m.crystals) x.material.emissiveIntensity = 0.24;
         shot(CLIPS.indexOf(f), i);
       }
     }
   }
+  eyes.forEach(([e, q]) => e.quaternion.copy(q));
 }
 
 function capture(stage, still) {
@@ -279,7 +292,7 @@ export function lookPoses(stage, keys = ['calm', 'happy', 'comfort']) {
     g.putImageData(new ImageData(shots[CLIPS.findIndex((c) => c.key === key)][0].rgba, w, h), 0, 0);
     poses[key] = g.canvas;
   }
-  return { w, h, foot: stage.pet.floating ? 340 : 356, poses };
+  return { w, h, foot: stage.pet.floating ? 342 : 358, poses };
 }
 
 // 舊韌體用的三張合成圖

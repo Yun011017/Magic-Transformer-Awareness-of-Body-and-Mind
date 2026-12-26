@@ -992,15 +992,15 @@ void drawSyncedPet(uint32_t now, RGB col) {
     ringLine(CX, CX, r + 9, r + 9, 2, col, 11);
   }
   // 影子留在地上，角色跳起來時變淡
-  int ground = PET_FOOT + (scene.numbers ? 0 : 14);
-  if (!plain) softEllipse(CX, ground - 4, look.w * 0.42f, 15, BLACK_, look.floating ? 9 : 17 - (int)min(8.0f, max(0.0f, ground + look.below - pa.foot) * 0.5f));
+  int ground = pa.ground;
+  if (!plain) softEllipse(pa.cx, ground - 4, look.w * 0.42f * pa.sx, 15 * pa.sx, BLACK_, look.floating ? 9 : 17 - (int)min(8.0f, max(0.0f, ground + look.below - pa.foot) * 0.5f));
   // 心跳光環
   for (auto &r : rings) {
     if (!r.on) continue;
     float k = (now - r.t0) / 1200.0f;
     if (k >= 1) { r.on = false; continue; }
     float rx = 84 * (1 + k * 1.3f);
-    ringLine(CX, ground - 6, rx, rx * 0.24f, 3, mix(r.c, WHITE_, 0.25f), 28 * (1 - k));
+    ringLine(pa.cx, ground - 6, rx, rx * 0.24f, 3, mix(r.c, WHITE_, 0.25f), 28 * (1 - k));
   }
   blitPet();
   drawPetFx(now, scene, col);

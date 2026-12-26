@@ -4,24 +4,27 @@
 // （公式參考網頁 web/js/pets/core.js 的 Creature.update()）
 // ============================
 const RGB PANEL = {0x10, 0x0c, 0x20};   // 文字底下的半透明深色
-#define PET_FOOT 356        // 角色腳底的位置
-#define PET_FLOAT_FOOT 340  // 浮空角色的最低點
+#define PET_FOOT 358        // 角色腳底的位置
+#define PET_FLOAT 16        // 浮空角色離地多高
 
 struct PetAnim {
   uint8_t clip = CLIP_CALM;
   uint8_t frame = 0;
   float phase = 0;           // 來回播放的相位
   float pop = 0;             // 換動作時壓扁一下
-  float comfort = 0, joy = 0;
+  float comfort = 0, joy = 0, curious = 0;
+  float shy = 0;             // 蜷縮後退的程度（0 在前面，1 退到最後面）
+  uint32_t shyAt = 0;
+  float swing = 0;           // 左右搖擺的相位
   uint32_t clipAt = 0;
   // 這一格的位置（畫的時候算好，點擊判斷和特效也用）
-  float sx = 1, sy = 1, shear = 0, foot = PET_FOOT, cx = CX;
+  float sx = 1, sy = 1, shear = 0, foot = PET_FOOT, cx = CX, ground = PET_FOOT;
 };
 PetAnim pa;
 
 int petTop() { return pa.foot - look.h * pa.sy; }
 bool inPet(int16_t x, int16_t y) {
-  return abs(x - CX) < look.w / 2 + 6 && y > petTop() - 6 && y < pa.foot + 10;
+  return abs(x - (int)pa.cx) < look.w * pa.sx / 2 + 6 && y > petTop() - 6 && y < pa.foot + 10;
 }
 
 // ---------- 半透明繪圖 ----------
@@ -155,24 +158,38 @@ void updatePet(uint32_t now, float dt, const Scene &s) {
   }
   pa.frame = cl.first + i;
 
-  // 整體的縮放與位移
-  float bp = breathPhase(now);
-  float breath = bp >= 0 ? bp * 0.14f - 0.04f : sinf(t * 1.6f * speed * (1 - pa.comfort * 0.45f)) * (0.018f + smoothI * 0.012f + pa.comfort * 0.022f);
-  float size = 1 - pa.comfort * 0.12f;
-  float hopK = fabsf(sinf(t * 4.2f));
-  float squash = pa.joy * (hopK < 0.25f ? (0.25f - hopK) * 0.3f : 0) + pa.pop * 0.06f;
-  bool guided = bp >= 0;
+  // 平時面向正前方、位置不晃，像一直看著你；有情緒時才左右搖擺、跳躍或蜷縮後退
+  bool guided = breathPhase(now) >= 0;
+  float bp = max(0.0f, breathPhase(now));
+  pa.curious += ((c == CLIP_CURIOUS && !s.linked) - pa.curious) * k;
+  pa.swing = fmodf(pa.swing + dt * (pa.joy > 0.5f ? 4.2f : 2.4f * speed), TWO_PI);
+  float swing = sinf(pa.swing);
+
+  // 蜷縮後退：先嚇一跳快速退開、抖一下，再慢慢靠回來一點
+  if (c == CLIP_COMFORT && !pa.shyAt) pa.shyAt = now;
+  if (c != CLIP_COMFORT && c != CLIP_POKE) pa.shyAt = 0;
+  float since = pa.shyAt ? (now - pa.shyAt) / 1000.0f : 0;
+  float want = c == CLIP_COMFORT ? 0.6f + 0.4f * expf(-since / 6) : 0;
+  pa.shy += (want - pa.shy) * (1 - expf(-dt * (want > pa.shy ? 9 : 2.5f)));
+  float tremble = c == CLIP_COMFORT ? sinf(t * 38) * 3.2f * expf(-since * 1.6f) : 0;
+
+  float breath = guided ? bp * 0.13f - 0.05f : sinf(t * 1.6f * speed * (1 - pa.comfort * 0.45f)) * (0.018f + smoothI * 0.012f + pa.comfort * 0.022f);
+  float size = 1 - pa.shy * 0.27f + pa.curious * 0.035f;          // 好奇時湊近一點
+  float hop = fabsf(cosf(pa.swing));                              // 從一邊跳到另一邊
+  float squash = pa.joy * (hop < 0.3f ? (0.3f - hop) * 0.42f : -0.03f) + pa.pop * 0.06f + pa.shy * 0.05f;
   pa.sx = size * (1 + breath * (guided ? 1 : 0.8f) + squash + beatGlow * 0.045f);
   pa.sy = size * (1 + breath * (guided ? 1 : -0.6f) - squash + beatGlow * 0.03f);
-  // 角色滿版時不要超出圓形螢幕
-  float most = 344.0f / look.w;
-  pa.sx = min(pa.sx, most);
-  float lift = pa.joy * hopK * 15;
-  if (now < happyUntil && happyByTap) lift += fabsf(sinf(min(1.0f, (now - happyStart) / 600.0f) * TWO_PI)) * 14;
-  float bob = look.floating ? sinf(t * 1.1f * speed) * (7 + smoothI * 4) : 0;
-  pa.foot = (look.floating ? PET_FLOAT_FOOT : PET_FOOT) + bob - lift + (s.numbers ? 0 : 14) + look.below * pa.sy;
-  pa.shear = pa.joy * sinf(t * 2.1f) * 0.05f - lookX * 0.025f;
-  pa.cx = CX;
+  pa.sx = min(pa.sx, 372.0f / look.w);                            // 不要超出圓形螢幕
+
+  float lift = pa.joy * hop * 26;
+  bool poked = now < happyUntil && happyByTap;
+  if (poked) lift += fabsf(sinf(min(1.0f, (now - happyStart) / 600.0f) * TWO_PI)) * 18;
+  float bob = look.floating ? sinf(t * 1.1f * speed) * (6 + smoothI * 3) : 0;
+  pa.ground = PET_FOOT + (s.numbers ? 0 : 14) - pa.shy * 24;      // 往後退：地面位置變高
+  pa.foot = pa.ground - (look.floating ? PET_FLOAT : 0) + bob - lift + look.below * pa.sy;
+  pa.cx = CX + swing * (pa.joy * 20 + pa.curious * 7) + tremble;
+  pa.shear = -swing * (pa.joy * 0.11f + pa.curious * 0.075f);     // 身體往搖的那一邊傾
+  if (now - lastTouchAt < 2000 && !poked) pa.shear -= lookX * 0.05f;   // 點旁邊：往那邊探頭
 }
 
 void drawPetFx(uint32_t now, const Scene &s, RGB col) {
