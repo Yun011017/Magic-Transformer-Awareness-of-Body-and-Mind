@@ -43,10 +43,11 @@ function pose(stage, t, dt) {
 }
 
 // 依序擺好每一格，擺好就呼叫 shot(clipIndex, i)
-function play(stage, shot) {
+// still：只拍這幾個動作的第一格（給網頁預覽用）
+function play(stage, shot, still) {
   const m = stage.pet;
   for (const c of CLIPS) {
-    if (c.of) continue;
+    if (c.of || (still && !still.includes(c.key))) continue;
     const faces = CLIPS.filter((x) => x === c || x.of === c.key);
     let t = 0;
     m.w = { calm: 0, happy: 0, comfort: 0, [c.state]: 1 };
@@ -54,7 +55,7 @@ function play(stage, shot) {
     for (let i = 0; i < 40; i++) pose(stage, t += 0.05, 0.05);
     const span = c.once ? m.reactDur * 0.98 : c.span;
     if (c.once) m.react = 0;
-    for (let i = 0; i < c.n; i++) {
+    for (let i = 0; i < (still ? 1 : c.n); i++) {
       if (i) for (let k = 0, h = span / (c.n - 1) / 4; k < 4; k++) pose(stage, t += h, h);
       for (const f of faces) {
         m.showFace(f.face);
@@ -65,7 +66,7 @@ function play(stage, shot) {
   }
 }
 
-function capture(stage) {
+function capture(stage, still) {
   const m = stage.pet, R = stage.renderer;
   const keep = Object.fromEntries(['state', 'stateT', 'react', 'glow', 'arousal', 'arousalTarget', 'mood', 'blinkAt'].map((k) => [k, m[k]]));
   const keepW = { ...m.w }, size = R.getSize(new Vector2()), ratio = R.getPixelRatio();
@@ -117,7 +118,7 @@ function capture(stage) {
       });
       while (gems.length < 4) gems.push(NONE);
       shots[c][i] = { rgba: g.getImageData(0, 0, w, h).data, gems };
-    });
+    }, still);
     Object.assign(out, { w, h, shots });
   } finally {
     Object.assign(m, keep); m.w = keepW;
@@ -266,6 +267,19 @@ async function pack(stage, bg, petId, floating, { w, h, shots }) {
   out.set(z, at + 512);
   if (out.length > MAX_PACK) throw new Error(`這套造型的素材太大（${Math.round(out.length / 1024)} KB），請少戴一兩件配件再試`);
   return out;
+}
+
+// 網頁的圓形預覽用：和螢幕同樣取景的去背姿勢圖。
+// 在 466×466 的畫面上水平置中，圖的下緣放在 y = foot（沒有顯示數值時再往下 14）
+export function lookPoses(stage, keys = ['calm', 'happy', 'comfort']) {
+  const { w, h, shots } = capture(stage, keys);
+  const poses = {};
+  for (const key of keys) {
+    const g = canvas2d(w, h);
+    g.putImageData(new ImageData(shots[CLIPS.findIndex((c) => c.key === key)][0].rgba, w, h), 0, 0);
+    poses[key] = g.canvas;
+  }
+  return { w, h, foot: stage.pet.floating ? 340 : 356, poses };
 }
 
 // 舊韌體用的三張合成圖
