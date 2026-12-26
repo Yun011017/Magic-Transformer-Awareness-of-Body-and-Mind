@@ -63,7 +63,7 @@ function play(stage, shot, still) {
     const faces = CLIPS.filter((x) => x === c || x.of === c.key);
     let t = 0;
     m.w = { calm: 0, happy: 0, comfort: 0, [c.state]: 1 };
-    m.state = c.state; m.stateT = 3; m.arousal = m.arousalTarget = c.arousal; m.react = -1; m.glow = 0;
+    m.state = c.state; m.stateT = 3; m.arousal = m.arousalTarget = c.arousal; m.react = m.act = -1; m.glow = 0;
     const yaw = (k) => (c.yaw && !still ? c.yaw * (2 * k - 1) : 0);
     for (let i = 0; i < 40; i++) pose(stage, t += 0.05, 0.05, yaw(0));
     const span = c.once ? m.reactDur * 0.98 : c.span;
@@ -84,7 +84,7 @@ function play(stage, shot, still) {
 
 function capture(stage, still) {
   const m = stage.pet, R = stage.renderer;
-  const keep = Object.fromEntries(['state', 'stateT', 'react', 'glow', 'arousal', 'arousalTarget', 'mood', 'blinkAt'].map((k) => [k, m[k]]));
+  const keep = Object.fromEntries(['state', 'stateT', 'react', 'glow', 'arousal', 'arousalTarget', 'mood', 'blinkAt', 'act'].map((k) => [k, m[k]]));
   const keepW = { ...m.w }, size = R.getSize(new Vector2()), ratio = R.getPixelRatio();
   const hidden = [stage.fx, stage.shadow, stage.ring, stage.ringGlow].map((o) => [o, o.visible]);
   const cam = stage.camera.clone();
