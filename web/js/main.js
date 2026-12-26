@@ -315,7 +315,7 @@ function tick() {
   $('baselineBar').style.width = `${state.baselineProgress() * 100}%`;
   updateScenario();
 
-  pet.setState({ intensity: state.intensity(), bpm: state.bpm, active: state.fingerOn(), level: state.level(), scenario: scenarioRun?.key });
+  pet.setState({ intensity: state.intensity(), bpm: state.bpm, active: state.fingerOn(), waiting: !!source && !state.fingerOn(), level: state.level(), scenario: scenarioRun?.key });
 
   drawPpg($('ppgChart'), state.ppg, state.ppg.length ? state.ppg[state.ppg.length - 1].t : now);
   drawGsr($('gsrChart'), state.gsr, state.gsr.length ? state.gsr[state.gsr.length - 1].t : now,

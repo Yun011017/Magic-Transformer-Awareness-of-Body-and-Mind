@@ -13,9 +13,6 @@
 #define SENSOR_PORT 80
 #define SENSOR_PATH "/ws"
 
-// 開機或斷線超過這段時間還連不上感測器，就改用假資料示範（仍持續在背景重連）
-#define DEMO_AFTER_MS 15000
-
 // ---------- 訊號分析（和網頁 web/js/signal.js 相同）----------
 #define NO_BEAT_TIMEOUT_MS 3000   // 超過這段時間沒心跳 = 手指離開
 #define BASELINE_MS 10000         // 建立基準的時間
@@ -36,6 +33,8 @@
 // ---------- 畫面 ----------
 #define FLIP_180 1        // 預設方向，1：USB 朝下時畫面為正；0：USB 朝上時為正
 #define BRIGHTNESS 200    // 預設亮度 0～255
+#define ECO_DIM_MS 30000   // 省電模式：閒置多久變暗
+#define ECO_OFF_MS 120000  // 省電模式：閒置多久關螢幕
 
 // 觸控方向（點的位置和反應對不上時再調整）
 #define TOUCH_SWAP_XY  0

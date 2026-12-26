@@ -44,9 +44,9 @@ button.on { background: var(--accent); color: #fff; border-color: var(--accent);
 .cam button { padding: .32rem .7rem; font-size: .85rem; }
 .states {
   position: absolute; bottom: 18px; left: 50%; transform: translateX(-50%);
-  display: flex; gap: 10px; z-index: 2;
+  display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; width: max-content; max-width: calc(100% - 28px); z-index: 2;
 }
-.states button { padding: .6rem 1.4rem; font-size: 1rem; white-space: nowrap; }
+.states button { padding: .6rem 1.15rem; font-size: 1rem; white-space: nowrap; }
 .present { position: absolute; bottom: 18px; right: 14px; z-index: 3; font-size: .85rem; }
 
 .panel { overflow: auto; padding: 1rem 1.1rem 2rem; background: #f8f5fd; border-left: 1px solid var(--line); }
@@ -146,3 +146,9 @@ button.on { background: var(--accent); color: #fff; border-color: var(--accent);
 .fmt .info.on { background: var(--accent); color: #fff; }
 .fmt-info { margin: .35rem 0 0; padding: .5rem .7rem; border-radius: 10px; background: #f1ecfd; color: var(--ink); font-size: .8rem; line-height: 1.55; }
 .fmt-info b { color: var(--accent); }
+
+/* 手機：五個表情按鈕排成一列 */
+@media (max-width: 640px) {
+  .states { gap: 5px; max-width: calc(100% - 12px); }
+  .states button { padding: .5rem .7rem; font-size: .88rem; }
+}

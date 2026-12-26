@@ -188,6 +188,14 @@ export function buildFace(parent, surf, o) {
   const mouth = arcLine(surf, [[-mw, my - mw * 0.35], [-mw * 0.45, my - mw * 0.02], [0, my + mw * 0.28], [mw * 0.45, my - mw * 0.02], [mw, my - mw * 0.35]], 0.0075, lineInk, 0.004);
   mouth.name = 'mouth';
   sulky.add(mouth);
+  // 好奇臉（訊號有變化）：眼睛睜大、小小的「o」嘴
+  const oh = new THREE.Mesh(new THREE.CircleGeometry(o.eyeR * 0.27, 16), mat('#7d3f63', { flatShading: false, roughness: 0.6 }));
+  oh.name = 'mouth_oh';
+  oh.position.copy(surf.point(0, my, 0.006));
+  surf.orient(oh, 0, my);
+  oh.scale.set(0.85, 1.1, 1);
+  oh.visible = false;
+  face.add(oh);
   sulky.visible = false;
   for (const l of lids) l.visible = false;
   face.add(sulky);
@@ -201,7 +209,7 @@ export function buildFace(parent, surf, o) {
   }
   face.add(blush);
   parent.add(face);
-  return { face, eyes, closed, happy, blush, sulky, lids, eyeX: o.eyeX, eyeY: o.eyeY, eyeR: o.eyeR, blushX: o.blushX, blushY: o.blushY, blushR: o.blushR };
+  return { face, eyes, closed, happy, blush, sulky, lids, oh, eyeX: o.eyeX, eyeY: o.eyeY, eyeR: o.eyeR, blushX: o.blushX, blushY: o.blushY, blushR: o.blushR };
 }
 
 // ---------- 角色基底 ----------
@@ -225,6 +233,7 @@ export class Creature {
     this.state = 'calm';
     this.w = { calm: 1, happy: 0, comfort: 0 };
     this.stateT = 0;
+    this.mood = null; // 平靜時的細部表情：'sleep' 打瞌睡（沒放手指）、'curious' 好奇（訊號有變化）
     this.react = -1; // 點擊回應進度（秒），-1 表示沒有
     this.reactDur = def.reactDur ?? 1.4;
     this.arousal = 0.3;
@@ -272,6 +281,7 @@ export class Creature {
   }
   setArousal(v) { this.arousalTarget = Math.max(0, Math.min(1, v)); }
   heartbeat() { this.glow = 1; }
+  setMood(m) { this.mood = m; }
   poke() { this.react = 0; }
 
   // 每一幀呼叫
@@ -313,7 +323,13 @@ export class Creature {
     let open = 1;
     if (this.blinkAt < 0) { open = 0; if (this.blinkAt < -0.13) this.blinkAt = 2.5 + Math.random() * 3; }
     const happyEyes = (this.w.happy > 0.5 && t % 2.4 < 1.7) || P.r > 0.35;
-    this.showFace({ open: open > 0, smile: happyEyes, sulk: this.w.comfort > 0.4 && !happyEyes, rosy: this.w.happy });
+    // 打瞌睡：多半閉著眼，偶爾撐開一半；好奇：眼睛睜大不眨
+    const mood = this.w.calm > 0.6 && !happyEyes ? this.mood : null;
+    const drowsy = mood === 'sleep' && t % 6 < 1.6;
+    this.showFace({
+      open: mood === 'sleep' ? drowsy : mood === 'curious' || open > 0,
+      smile: happyEyes, sulk: this.w.comfort > 0.4 && !happyEyes, rosy: this.w.happy, drowsy, curious: mood === 'curious',
+    });
     // 水晶：心跳時亮一下
     for (const c of this.crystals) c.material.emissiveIntensity = 0.22 + this.glow * 0.9 + this.w.happy * 0.08;
 
@@ -323,14 +339,16 @@ export class Creature {
   animate() {}
 
   // 換表情：smile 笑眼、sulk 半垂眼＋眉毛＋嘟嘴、open 眼睛張開（眨眼時為 false）、rosy 腮紅變大的程度 0–1
-  showFace({ open = true, smile = false, sulk = false, rosy = 0 }) {
+  // drowsy 眼皮半垂（沒有眉毛和嘟嘴）、curious 眼睛睜大加小嘴
+  showFace({ open = true, smile = false, sulk = false, rosy = 0, drowsy = false, curious = false }) {
     const F = this.faceParts;
     if (!F) return;
     F.sulky.visible = sulk;
-    for (const l of F.lids) l.visible = sulk;
+    for (const l of F.lids) l.visible = sulk || drowsy;
+    F.oh.visible = curious;
     for (const e of F.eyes) {
-      e.visible = open && !smile; e.scale.y = 1;
-      e.children[1].visible = e.children[2].visible = !sulk; // 原本的大高光收起來
+      e.visible = open && !smile; e.scale.setScalar(curious ? 1.14 : 1);
+      e.children[1].visible = e.children[2].visible = !sulk && !drowsy; // 原本的大高光收起來
     }
     // 腮紅：開心變大變明顯
     const bs = 1 + rosy * 0.3;
