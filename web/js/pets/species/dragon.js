@@ -1,6 +1,6 @@
 // 03 晶角龍：蜜桃粉身體、奶油色肚子、兩根短角、蝙蝠狀小翅膀、彎曲尾巴與水晶尾尖
 import * as THREE from 'three';
-import { Creature, V, mat, lowBall, crystal, crystalMat, Surface, buildFace } from '../core.js';
+import { Creature, V, mat, lowBall, crystal, crystalMat, Surface, buildFace, ease, span, bump } from '../core.js';
 
 // 蝙蝠翅膀：根部在原點，往 +x 展開，下緣有三個弧形缺口
 function wingGeometry() {
@@ -94,6 +94,16 @@ export class CrystalDragon extends Creature {
     this.mount('back', this.motion, V(0, BC.y - 0.12, -BR.z + 0.03)); // 翅膀根部以下，披風不擋翅膀
     this.mount('side', this.motion, V(0, BC.y, 0));
     this.BR = BR; this.BC = BC;
+    // 表演用的水晶火花：平常藏起來
+    this.mouth = surf.point(0, -0.05, 0.02);
+    this.sparks = ['#ff9ec4', '#ffd48a', '#9ff0e4', '#d8b4ff', '#ffb6a0'].map((c, i) => {
+      const s = this.part(`act_spark_${i + 1}`, crystal(crystalMat(c), 0.085, 1.2), this.actor);
+      s.visible = false;
+      s.scale.setScalar(0.001); // 藏起來時縮成一點，量外形才不會算進去
+      return s;
+    });
+    this.actDur = 5;
+    this.actStars = [0.5, 0.72];
   }
 
   animate(P) {
@@ -112,5 +122,26 @@ export class CrystalDragon extends Creature {
       else s.rotation.y = Math.sin(t * 1.5 * speed - i * 0.6) * 0.15, s.rotation.x = TAIL_CURL + shrink * 0.25;
     });
     this.motion.position.y += r * 0.18;
+
+    // 表演「起飛吐水晶火花」：蹲低收翅 → 大翅膀拍四下飛起來 → 往前吐出一串小水晶 → 落地彈一下
+    const k = P.act;
+    const crouch = bump((k - 0.02) / 0.14) + bump((k - 0.86) / 0.12) * 0.7, fly = span(k, 0.14, 0.3, 0.74, 0.88), roar = span(k, 0.42, 0.48, 0.64, 0.7);
+    for (const w of this.wings) {
+      const { sx } = w.userData, flap = fly * Math.sin(ease(k, 0.14, 0.88) * Math.PI * 8);
+      w.rotation.y += sx * (crouch * 0.5 - fly * 0.15);
+      w.rotation.z += sx * (fly * 0.15 + flap * 0.6 - crouch * 0.25);
+    }
+    this.motion.position.y += fly * 0.18;
+    this.actor.scale.set(1 + crouch * 0.05, 1 - crouch * 0.12, 1 + crouch * 0.05);
+    this.actor.rotation.x = roar * 0.12 - span(k, 0.34, 0.42, 0.44, 0.48) * 0.16;
+    this.tailSegs.forEach((s, i) => { if (i) s.rotation.x += fly * 0.12; });
+    this.sparks.forEach((s, i) => {
+      const u = ease(k, 0.43 + i * 0.03, 0.66 + i * 0.03), a = (i - 2) * 0.32;
+      s.visible = u > 0 && u < 1;
+      s.position.set(this.mouth.x + Math.sin(a) * u * 0.5, this.mouth.y + fly * 0.16 + (0.12 + Math.cos(i * 2.4) * 0.16) * u, this.mouth.z + 0.05 + u * 0.42);
+      s.scale.setScalar(Math.max(0.001, Math.min(1, bump(u) * 2)));
+      s.rotation.set(u * 5, u * 7 + i, 0);
+    });
+    if (k > 0.72 && k < 0.96) this.showFace({ smile: true, rosy: 1 });
   }
 }

@@ -1,6 +1,6 @@
 // 04 星鈴水母：粉藍色傘狀身體、波浪傘緣、五條短觸手、下方懸掛淡紫色水晶
 import * as THREE from 'three';
-import { Creature, V, mat, crystal, crystalMat, Surface, buildFace } from '../core.js';
+import { Creature, V, mat, crystal, crystalMat, Surface, buildFace, ease, span, bump } from '../core.js';
 
 const BELL_Y = 0.86; // 傘體高度（觸手末端剛好離地）
 
@@ -67,6 +67,17 @@ export class StarJelly extends Creature {
     this.mount('head_side', bell, surf.point(0.3, 0.3, 0.0));
     this.mount('neck', bell, V(0, -0.03, 0)); // 傘緣
     this.bell = bell;
+    // 表演用的鈴聲波紋：平常藏起來
+    this.rings = [0, 1, 2].map((i) => {
+      const g = this.part(`act_ring_${i + 1}`, new THREE.Mesh(new THREE.TorusGeometry(1, 0.022, 5, 40), mat('#fff0b8', { transparent: true, opacity: 0.8, emissive: '#ffe08a', emissiveIntensity: 0.7, depthWrite: false, name: `ring${i}` })), this.actor);
+      g.material = g.material.clone(); // 每圈各自淡出
+      g.rotation.x = Math.PI / 2;
+      g.visible = false;
+      g.scale.setScalar(0.001); // 藏起來時縮成一點，量外形才不會算進去
+      return g;
+    });
+    this.actDur = 5.4;
+    this.actStars = [0.1, 0.5];
   }
 
   animate(P) {
@@ -85,5 +96,28 @@ export class StarJelly extends Creature {
     const h = this.parts.crystal_hanger;
     h.rotation.z = Math.sin(t * 1.3 * speed + 1) * 0.15;
     h.rotation.x = Math.sin(t * 1.1 * speed) * 0.1;
+
+    // 表演「搖鈴鐺」：身體當鈴鐺左右搖，水晶是鈴舌，敲一下就盪出一圈聲波 → 觸手收攏往上一衝 → 張開觸手慢慢飄下來
+    const k = P.act;
+    const ringing = span(k, 0.03, 0.1, 0.46, 0.56), swing = Math.sin(ease(k, 0.03, 0.56) * Math.PI * 6) * ringing;
+    const squeeze = bump((k - 0.54) / 0.14), dart = span(k, 0.6, 0.7, 0.74, 1), open = span(k, 0.7, 0.8, 0.88, 1);
+    this.bell.rotation.z = swing * 0.26;
+    this.bell.scale.x *= 1 + squeeze * 0.1 - dart * 0.08 + open * 0.06; this.bell.scale.z *= 1 + squeeze * 0.1 - dart * 0.08 + open * 0.06;
+    this.bell.scale.y *= 1 - squeeze * 0.16 + dart * 0.1;
+    this.motion.position.y += dart * 0.14;
+    h.rotation.z -= swing * 0.95;
+    for (const tn of this.tents) {
+      const side = tn.userData.i - 2;
+      tn.rotation.z += -swing * 0.4 + side * (open * 0.24 - (dart - open) * 0.06);
+      tn.rotation.x -= open * 0.25;
+    }
+    this.rings.forEach((g, i) => {
+      const u = ease(k, 0.1 + i * 0.13, 0.32 + i * 0.13);
+      g.visible = u > 0 && u < 1;
+      g.position.y = BELL_Y - 0.02 + this.motion.position.y;
+      g.scale.setScalar(g.visible ? 0.5 + u * 0.32 : 0.001);
+      g.material.opacity = 0.85 * (1 - u);
+    });
+    if (k > 0.68 && k < 0.96) this.showFace({ smile: true, rosy: 1 });
   }
 }

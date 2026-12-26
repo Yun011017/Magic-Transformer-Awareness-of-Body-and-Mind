@@ -325,6 +325,7 @@ function tick() {
 
   pet.setState({ intensity: state.intensity(), bpm: state.bpm, active: state.fingerOn(), level: state.level(), scenario: scenarioRun?.key });
 
+  pet.stage.quiet = state.collecting || scenarioRun?.key === 'breath'; // 這時要放鬆，角色不自動表演
   drawPpg($('ppgChart'), state.ppg, state.ppg.length ? state.ppg[state.ppg.length - 1].t : now);
   drawGsr($('gsrChart'), state.gsr, state.gsr.length ? state.gsr[state.gsr.length - 1].t : now,
     state.baseline?.gsr, CONFIG.gsrLevels);
@@ -557,7 +558,10 @@ async function sendLook(send) {
   setLookMsg('wait', '準備素材…', 0);
   // 從這裡開始固定成現在這一套；傳送途中再換裝，算下一次的變更
   const sig = currentSig(), bg = currentBg();
-  const art = await appearancePixels(pet.stage, bg.solid ? { ...bg, image: solidImage(bg.solid) } : bg);
+  const resume = pet.stage.settle(); // 正在表演的話先回到平常的姿勢再拍
+  const shot = appearancePixels(pet.stage, bg.solid ? { ...bg, image: solidImage(bg.solid) } : bg);
+  resume();
+  const art = await shot;
   try {
     await sendAppearance(send, art, (fn) => { lookListener = fn; }, (n) => setLookMsg('wait', `同步中 ${n}%`, n));
   } catch (err) {

@@ -5,6 +5,7 @@
 // - 訊號強度 intensity → 激發程度 arousal（動作幅度與速度）
 
 import { PetStage } from './pets/stage.js';
+import { mountTurnHint } from './pets/turn_hint.js';
 import { PETS, petById } from './pets/data.js';
 import { BACKGROUNDS, bgCss } from './backgrounds.js';
 import { mountBgFx } from './bgfx.js';
@@ -13,10 +14,11 @@ export class Pet3D {
   constructor(container) {
     this.container = container;
     // 搭配存在 magicPetOutfit，和 pets.html 共用
-    this.stage = new PetStage(container, { transparent: true, insets: { top: 0.27, bottom: 0.16 }, storeKey: 'magicPetOutfit' });
+    this.stage = new PetStage(container, { transparent: true, insets: { top: 0.27, bottom: 0.16 }, storeKey: 'magicPetOutfit', live: true });
     this.bgFx = mountBgFx(container, { posY: 0.78 }); // 背景動態（和 .pet-canvas 的 background-position 一致）
     this.happyUntil = 0;
     this.onPoke = null;
+    mountTurnHint(this.stage);
     window.petAPI = {
       setPetState: (v) => this.stage.setPetState(v),
       setHeartRate: (bpm) => this.stage.setHeartRate(bpm),

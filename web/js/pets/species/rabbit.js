@@ -1,6 +1,6 @@
 // 01 月眠兔：淡紫色球形身體、長垂耳、小圓腳、額頭薄荷色水晶，坐在淡黃色月牙上
 import * as THREE from 'three';
-import { Creature, V, mat, lowBall, crystal, crystalMat, Surface, buildFace } from '../core.js';
+import { Creature, V, mat, lowBall, crystal, crystalMat, Surface, buildFace, ease, span, bump } from '../core.js';
 
 // 月牙：外緣圓弧＋內緣（中間厚、兩端尖）擠出成低多邊形
 function moonGeometry() {
@@ -60,6 +60,8 @@ export class MoonRabbit extends Creature {
     this.mount('neck', bodyPivot, surf.point(0, -0.2, 0.01));
     this.mount('back', bodyPivot, V(0, BC.y + 0.02, -BR.z + 0.02));
     this.bodyPivot = bodyPivot;
+    this.actDur = 5.6;
+    this.actStars = [0.7, 0.88];
   }
 
   animate(P) {
@@ -78,5 +80,20 @@ export class MoonRabbit extends Creature {
       e.rotation.z = sx * (0.3 * happy + 0.3 * r - 0.12 * shrink + sway);
       e.rotation.x = -0.35 * shrink + 0.1 * comfort;
     });
+
+    // 表演「月亮溜滑梯」：在月牙的弧面上來回滑兩趟，月牙跟著翹；最後蹲一下、轉一圈跳起來，落回月牙
+    const k = P.act, body = this.bodyPivot;
+    const go = span(k, 0.02, 0.1, 0.54, 0.62), lean = go * Math.sin(ease(k, 0.02, 0.62) * Math.PI * 4) * 0.55;
+    const crouch = bump((k - 0.6) / 0.1) + bump((k - 0.86) / 0.1) * 0.8, jump = bump((k - 0.68) / 0.2);
+    body.position.x = Math.sin(lean) * 0.34;
+    body.position.y += (1 - Math.cos(lean)) * 0.34 + jump * 0.22 - crouch * 0.03;
+    body.rotation.z -= lean * 0.75;
+    body.rotation.y = ease(k, 0.68, 0.88) * Math.PI * 2;
+    body.scale.set(1 + crouch * 0.05, 1 - crouch * 0.1, 1 + crouch * 0.05);
+    this.parts.moon.rotation.z -= lean * 0.45;
+    this.parts.moon.position.y = 0.6 - bump((k - 0.86) / 0.12) * 0.05;
+    // 耳朵慢半拍，往反方向甩；跳起來時往上飛
+    for (const e of this.ears) e.rotation.z += lean * 0.45 + e.userData.sx * jump * 0.55;
+    if (k > 0.66 && k < 0.95) this.showFace({ smile: true, rosy: 1 });
   }
 }

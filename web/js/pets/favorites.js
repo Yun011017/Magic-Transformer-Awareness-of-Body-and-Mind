@@ -11,7 +11,7 @@ const sig = (pet, items) => `${pet}:${[...items].sort().join()}`;
 
 // 縮圖：用另一台相機拍一張平靜表情，不動到畫面上的鏡頭；不含地上的光環、陰影和狀態特效
 function snap(stage, size = 160) {
-  const off = [stage.shadow, stage.ring, stage.ringGlow, stage.fx].map((o) => [o, o.visible]), r = stage.renderer, cam = stage.camera.clone();
+  const off = [stage.shadow, stage.ring, stage.ringGlow, stage.fx].map((o) => [o, o.visible]), r = stage.renderer, cam = stage.camera.clone(), resume = stage.settle();
   for (const [o] of off) o.visible = false;
   try {
     stage.pet.showFace({ smile: false, sulk: false, rosy: 0 }); // 下一次更新（或建模）會換回原本的表情
@@ -30,7 +30,7 @@ function snap(stage, size = 160) {
     const d = Math.max(x1 - x0, y1 - y0) * 1.06, k = size / d;
     c.getContext('2d').drawImage(t, size / 2 - ((x0 + x1) / 2) * k, size / 2 - ((y0 + y1) / 2) * k, W * k, H * k);
     return c.toDataURL('image/webp', 0.85);
-  } finally { for (const [o, v] of off) o.visible = v; r.render(stage.scene, stage.camera); }
+  } finally { for (const [o, v] of off) o.visible = v; resume(); r.render(stage.scene, stage.camera); }
 }
 
 /** @param {{ stage, host: HTMLElement, pets: {id,name}[], apply(pet: string, items: string[]): void }} o */

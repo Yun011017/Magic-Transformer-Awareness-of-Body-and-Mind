@@ -94,3 +94,11 @@
 .set-card .badge.deluxe { background: linear-gradient(90deg, #d7a85c, #c79be0); }
 .set-card.deluxe { background: linear-gradient(135deg, rgba(231, 201, 143, .16), rgba(205, 187, 233, .16)); }
 .set-card small.scene { color: #9a8bb8; font-size: .6rem; }
+
+/* 角色下方的操作提示（點一下看表演、左右拖曳看造型） */
+.turn-hint {
+  position: absolute; left: 50%; bottom: var(--hint-bottom, 84px); transform: translateX(-50%); z-index: 1; margin: 0;
+  padding: .3rem .8rem; border-radius: 999px; background: rgba(38, 26, 74, .5); color: #fff; font-size: .8rem; white-space: nowrap;
+  pointer-events: none; transition: opacity .5s;
+}
+.turn-hint.gone, .presenting .turn-hint { opacity: 0; }

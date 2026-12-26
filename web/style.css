@@ -297,9 +297,10 @@ input[type=text] { width: 9.5rem; }
 .acc-thumb { width: 36px; height: 36px; flex: none; background-size: contain; background-repeat: no-repeat; background-position: center; }
 .acc-thumb.none { border: 2px dashed #d6c3dc; border-radius: 50%; width: 26px; height: 26px; margin: 0 5px; }
 
-/* 對話泡泡放在兩側選單下面，不會被擋住 */
-.bubble { top: 10.2rem; }
-@media (max-width: 640px) { .bubble { top: 11rem; } }
+/* 對話泡泡放在兩側選單下面、角色上方，不擋臉，也留空間給角色跳起來；點和拖曳會穿過去 */
+.bubble { top: 5.4rem; width: max-content; pointer-events: none; }
+.stage-hud { pointer-events: none; }
+@media (max-width: 640px) { .bubble { max-width: calc(100% - 1.5rem); } }
 
 /* ---------- 螢幕設定頁 ---------- */
 .btn.on { border-color: var(--teal); background: rgba(111, 227, 212, .15); }

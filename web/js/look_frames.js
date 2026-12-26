@@ -5,7 +5,7 @@ import { Box3, Sphere, Vector2 } from 'three';
 export const POSES = ['calm', 'happy', 'comfort'];
 
 export function lookFrames(stage, size = 466) {
-  const model = stage.pet, r = stage.renderer;
+  const model = stage.pet, r = stage.renderer, resume = stage.settle();
   const keep = Object.fromEntries(['state', 'stateT', 'react', 'glow', 'arousal', 'arousalTarget'].map((k) => [k, model[k]]));
   const weights = { ...model.w }, fx = stage.fx.visible, old = r.getSize(new Vector2());
 
@@ -38,6 +38,7 @@ export function lookFrames(stage, size = 466) {
     Object.assign(model, keep);
     Object.assign(model.w, weights);
     model.update(0, stage.clock.elapsedTime);
+    resume();
     stage.fx.visible = fx;
     r.setSize(old.x, old.y, false);
     r.render(stage.scene, stage.camera);

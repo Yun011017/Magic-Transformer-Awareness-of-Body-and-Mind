@@ -1,6 +1,6 @@
 // 06 夢織蛾：奶油色卵圓身體、兩根短觸角、四片粉紫色幾何翅膀、薄荷色菱形翅紋
 import * as THREE from 'three';
-import { Creature, V, mat, lowBall, tube, crystalMat, Surface, buildFace } from '../core.js';
+import { Creature, V, mat, lowBall, tube, crystalMat, Surface, buildFace, ease, span, bump } from '../core.js';
 
 // 幾何翅膀：從根部往外的菱形，往 +x 延伸
 function wingMesh(len, wid, color) {
@@ -44,7 +44,7 @@ export class DreamMoth extends Creature {
       mark.position.set(len * 0.58, 0, 0.06);
       inner.add(mark);
       pivot.add(inner);
-      pivot.userData = { sx, upper: y > 0 };
+      pivot.userData = { sx, upper: y > 0, x: pivot.position.x, z: pivot.position.z };
       this.wings.push(pivot);
     }
     this.faceParts = buildFace(this.motion, surf, { skin: C.body, eyeX: 0.13, eyeY: 0.05, eyeR: 0.058, blushX: 0.23, blushY: -0.05, blushR: 0.05 });
@@ -57,6 +57,8 @@ export class DreamMoth extends Creature {
     this.mount('head', this.motion, surf.point(-0.2, 0.28, 0.0)); // 觸角旁的額側
     this.mount('neck', this.motion, V(0, BC.y - 0.12, 0));
     this.mount('waist', this.motion, V(0, BC.y - 0.24, 0));
+    this.actDur = 5.4;
+    this.actStars = [0.38, 0.9];
   }
 
   animate(P) {
@@ -74,5 +76,23 @@ export class DreamMoth extends Creature {
       a.rotation.x = -shrink * 0.3;
     }
     this.motion.position.y += r * 0.2;
+
+    // 表演「破繭織夢」：翅膀往前合攏把自己包成繭 → 整個張開灑下夢粉 → 左右滑翔畫一個 8 字
+    const k = P.act;
+    const cocoon = span(k, 0.04, 0.2, 0.32, 0.4), burst = span(k, 0.32, 0.4, 0.44, 0.56), glide = span(k, 0.44, 0.54, 0.86, 1), u = ease(k, 0.44, 1) * Math.PI * 2;
+    for (const w of this.wings) {
+      const { sx, x, z, upper } = w.userData;
+      w.position.x = x + sx * cocoon * 0.24;
+      w.position.z = z + cocoon * 0.3;
+      w.rotation.y = w.rotation.y * (1 - cocoon) - sx * (cocoon * 2.05 + burst * 0.25) + sx * glide * Math.sin(u * 3) * 0.4;
+      w.rotation.z = sx * (upper ? 1 : -1) * (burst * 0.2 - cocoon * 0.12);
+    }
+    this.actor.scale.setScalar(1 - cocoon * 0.08 + burst * 0.04);
+    this.actor.position.set(glide * Math.sin(u) * 0.14, glide * Math.sin(u * 2) * 0.06, 0);
+    this.actor.rotation.z = -glide * Math.cos(u) * 0.2;
+    this.actor.rotation.y = glide * Math.sin(u) * 0.3;
+    for (const a of this.antennae) a.rotation.z -= a.userData.sx * (burst * 0.35 - cocoon * 0.3);
+    if (k > 0.36 && k < 0.95) this.showFace({ smile: true, rosy: 1 });
+    else if (cocoon > 0.6) this.showFace({ open: false });
   }
 }
