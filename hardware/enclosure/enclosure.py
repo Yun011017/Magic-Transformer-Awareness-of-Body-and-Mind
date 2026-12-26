@@ -469,9 +469,11 @@ def bottom_shell():
 
 
 # ---------------------------------------------------------------- 上蓋（外面素面，裡面裝螢幕面板）
-def top_lid():
+def top_lid(outer=None, skin=None):
+    """outer：換用別的外形實體（預設 lid_outer()）；skin：螺絲柱頂端切齊用的旋轉體，要完全埋在牆裡。
+    兩個都是給 lid_scallop.py 試不同外表面用的，不給就是原本的上蓋。"""
     # v8：圓頂外形、內腔都用剖面旋轉做
-    s = lid_outer().cut(revolved(LID_IN_PTS, LID_IN_R))
+    s = (outer or lid_outer()).cut(revolved(LID_IN_PTS, LID_IN_R))
     # 前面的開蓋把手（貝殼盒那種小舌頭），和底殼的拇指凹口對齊
     tab = (cq.Workplane("XZ")
            .polyline([(R_RIM - 3.0, Z_SPLIT), (R_RIM + LID_TAB_L, Z_SPLIT),
@@ -489,7 +491,7 @@ def top_lid():
         # v8：伸進牆裡 1.5 mm（內腔上緣是圓弧，只伸 0.5 會和圓弧幾乎相切）
         # 用比外形小一圈的旋轉體切齊（埋在牆裡），不要和有波浪的外表面剛好重合
         inner_skin = [(0, Z_SPLIT), (R_RIM - 1.0, Z_SPLIT), (R_RIM - 1.0, Z_SPLIT + 7.0), (34.0, Z_DOME - 1.0), (0, Z_DOME - 1.0)]
-        s = s.union(post.intersect(cyl(R_IN + 1.5, 0, 80)).intersect(revolved(inner_skin, LID_OUT_R)))
+        s = s.union(post.intersect(cyl(R_IN + 1.5, 0, 80)).intersect(skin or revolved(inner_skin, LID_OUT_R)))
         s = s.cut(cyl(0.9, FACE_Z + TOP_T - 1, FACE_Z + TOP_T + 6, xy))
 
     # 鉸鏈：上蓋中間關節
