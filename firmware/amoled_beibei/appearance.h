@@ -5,7 +5,8 @@
 //   0  "PETA"、版本 1、角色編號、旗標（1 = 浮空角色）、保留
 //   8  寬、高、格數、動作數、背景邊長（0 = 純色）、純色（各 uint16）
 //   20 解壓後長度、壓縮長度（各 uint32）
-//   28 每個動作 4 位元組：第一格、格數、播放一趟的毫秒（uint16）
+//   28 轉身的中心軸 x、臉到軸的距離（像素，uint16）
+//   32 每個動作 5 位元組：第一格、格數、播放一趟的毫秒（uint16）、左右各轉幾度（弧度 × 100）
 //      每一格 5 位元組：參考格（255 = 沒有）、兩顆水晶的 x/2、y/2（255 = 沒有）
 //      調色盤 256 × RGB565，再來是 zlib 資料（每格 寬×高，最後是背景）
 // ============================
@@ -27,9 +28,10 @@ struct PetLook {
   bool floating = false;
   int w = 0, h = 0, frames = 0;
   int below = 0;                // 站好時腳底離畫格下緣幾個像素
-  struct { uint8_t first, n; uint16_t ms; } clip[CLIP_COUNT];
+  struct { uint8_t first, n; uint16_t ms; float yaw; } clip[CLIP_COUNT];
   uint8_t gem[PET_FRAMES][4];
   uint32_t pal[256];            // RGB565 展開成 0b00000gggggg00000rrrrr000000bbbbb，混色用
+  int axis = 0, reach = 0;      // 轉身的中心軸，和臉到軸的距離
   bool solidBg = true;
   uint16_t solid = 0;
   uint8_t *pix = nullptr;       // frames × w × h，每個位元組是調色盤編號
@@ -82,14 +84,14 @@ void expandBackground(const uint8_t *src, int side) {
 
 // 檢查並解開整份檔案。格式不對時不動原本的角色；開始解壓後才失敗的話，由呼叫端重新載入舊檔
 bool openPack(const uint8_t *p, size_t len) {
-  if (!look.pix || !look.bg || len < 28 || memcmp(p, "PETA\1", 5)) return false;
+  if (!look.pix || !look.bg || len < 32 || memcmp(p, "PETA\1", 5)) return false;
   int w = rd16(p + 8), h = rd16(p + 10), frames = rd16(p + 12), clips = rd16(p + 14), side = rd16(p + 16);
   uint32_t rawLen = rd32(p + 20), zLen = rd32(p + 24);
-  size_t head = 28 + clips * 4 + frames * 5 + 512, size = (size_t)w * h;
+  size_t head = 32 + clips * 5 + frames * 5 + 512, size = (size_t)w * h;
   if (!w || !h || w > SCR || h > SCR || !frames || frames > PET_FRAMES || clips != CLIP_COUNT || side == 1 || side > SCR ||
       rawLen > PET_ARENA || rawLen != size * frames + (size_t)side * side * 2 || zLen > len || head + zLen != len) return false;
-  const uint8_t *clip = p + 28, *info = clip + clips * 4, *pal = info + frames * 5;
-  for (int i = 0; i < clips; i++) if (!clip[i * 4 + 1] || clip[i * 4] + clip[i * 4 + 1] > frames || !rd16(clip + i * 4 + 2)) return false;
+  const uint8_t *clip = p + 32, *info = clip + clips * 5, *pal = info + frames * 5;
+  for (int i = 0; i < clips; i++) if (!clip[i * 5 + 1] || clip[i * 5] + clip[i * 5 + 1] > frames || !rd16(clip + i * 5 + 2)) return false;
   for (int f = 0; f < frames; f++) if (info[f * 5] != 255 && info[f * 5] >= f) return false;
 
   look.active = false;
@@ -111,7 +113,9 @@ bool openPack(const uint8_t *p, size_t len) {
   look.pet = p[5];
   look.floating = p[6] & 1;
   look.w = w; look.h = h; look.frames = frames;
-  for (int i = 0; i < clips; i++) look.clip[i] = { clip[i * 4], clip[i * 4 + 1], rd16(clip + i * 4 + 2) };
+  for (int i = 0; i < clips; i++) look.clip[i] = { clip[i * 5], clip[i * 5 + 1], rd16(clip + i * 5 + 2), clip[i * 5 + 4] / 100.0f };
+  look.axis = rd16(p + 28);
+  look.reach = min<int>(rd16(p + 30), w);
   for (int f = 0; f < frames; f++) memcpy(look.gem[f], info + f * 5 + 1, 4);
   for (int i = 0; i < 256; i++) look.pal[i] = spread565(rd16(pal + i * 2));
   look.solidBg = side == 0;

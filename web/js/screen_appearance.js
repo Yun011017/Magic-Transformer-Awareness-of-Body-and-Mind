@@ -29,7 +29,7 @@ const CLIPS = [
   { key: 'happy', n: 8, span: 0.62, state: 'happy', arousal: 0.4, yaw: 0.2, face: { smile: true, rosy: 1 } },
   { key: 'comfort', n: 7, span: 2.6, state: 'comfort', arousal: 0.3, yaw: 0.16, face: { sulk: true } },
   { key: 'poke', n: 7, once: true, state: 'calm', arousal: 0.3, face: { smile: true, rosy: 0.6 } },
-  { key: 'coy', n: 9, span: 1.1, state: 'calm', arousal: 0.4, yaw: 0.42, face: { rosy: 1 } },
+  { key: 'coy', n: 11, span: 1.1, state: 'calm', arousal: 0.4, yaw: 0.38, face: { rosy: 1 } },
 ];
 
 // ---------- 拍攝 ----------
@@ -123,6 +123,14 @@ function capture(stage, still) {
     g.imageSmoothingQuality = 'high';
     R.setSize(full, full, false);
     const shots = CLIPS.map(() => []);
+    // 轉身時螢幕要補中間的動作：身體轉軸在圖上的 x，和臉離轉軸多遠（像素）
+    const spot = (p) => ((p.project(cam).x + 1) / 2 * S - b.x0) * zoom;
+    const side = m.root.getWorldPosition(new Vector3()), eye = new Vector3();
+    m.faceParts.eyes.forEach((e) => eye.add(e.getWorldPosition(v)));
+    const depth = eye.divideScalar(m.faceParts.eyes.length).z - side.z;
+    side.y = eye.y; side.z = eye.z;
+    const edge = side.clone(); edge.x += depth;
+    const axis = spot(side), reach = spot(edge) - axis;
     play(stage, (c, i) => {
       R.render(stage.scene, cam);
       g.clearRect(0, 0, w, h);
@@ -135,7 +143,7 @@ function capture(stage, still) {
       while (gems.length < 4) gems.push(NONE);
       shots[c][i] = { rgba: g.getImageData(0, 0, w, h).data, gems };
     }, still);
-    Object.assign(out, { w, h, shots });
+    Object.assign(out, { w, h, shots, axis, reach });
   } finally {
     Object.assign(m, keep); m.w = keepW;
     for (const [o, v] of hidden) o.visible = v;
@@ -233,7 +241,7 @@ function encodeFrames(body, frames, refs, size, palette, index, loose) {
   });
 }
 
-async function pack(stage, bg, petId, floating, { w, h, shots }) {
+async function pack(stage, bg, petId, floating, { w, h, shots, axis, reach }) {
   const frames = shots.flat(), size = w * h;
   const { palette, index } = buildPalette(shots);
   const start = []; shots.reduce((n, l, i) => (start[i] = n, n + l.length), 0);
@@ -268,17 +276,20 @@ async function pack(stage, bg, petId, floating, { w, h, shots }) {
     z = await deflate(body);
     if (z.length < MAX_PACK - 2048) break;
   }
-  const HEAD = 28, at = HEAD + CLIPS.length * 4 + frames.length * 5, out = new Uint8Array(at + 512 + z.length), d = new DataView(out.buffer);
+  const HEAD = 32, at = HEAD + CLIPS.length * 5 + frames.length * 5, out = new Uint8Array(at + 512 + z.length), d = new DataView(out.buffer);
   out.set([80, 69, 84, 65, 1, PETS.findIndex((p) => p.id === petId), floating ? 1 : 0, 0]);
   [w, h, frames.length, CLIPS.length, side, solid].forEach((v, i) => d.setUint16(8 + i * 2, v, true));
   d.setUint32(20, body.length, true);
   d.setUint32(24, z.length, true);
+  d.setUint16(28, Math.max(0, Math.round(axis)), true);
+  d.setUint16(30, Math.max(0, Math.round(reach)), true);
   CLIPS.forEach((c, i) => {
-    const o = HEAD + i * 4, src = c.of ? CLIPS.find((x) => x.key === c.of) : c;
+    const o = HEAD + i * 5, src = c.of ? CLIPS.find((x) => x.key === c.of) : c;
     out[o] = start[i]; out[o + 1] = shots[i].length;
     d.setUint16(o + 2, Math.round((c.once ? 1300 : src.span * 2000)), true);
+    out[o + 4] = Math.round((c.yaw || 0) * 100);
   });
-  frames.forEach((f, i) => out.set([refs[i], ...f.gems], HEAD + CLIPS.length * 4 + i * 5));
+  frames.forEach((f, i) => out.set([refs[i], ...f.gems], HEAD + CLIPS.length * 5 + i * 5));
   palette.forEach((c, i) => d.setUint16(at + i * 2, c, true));
   out.set(z, at + 512);
   if (out.length > MAX_PACK) throw new Error(`這套造型的素材太大（${Math.round(out.length / 1024)} KB），請少戴一兩件配件再試`);

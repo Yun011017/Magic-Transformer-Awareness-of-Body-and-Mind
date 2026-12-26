@@ -9,7 +9,9 @@ const RGB PANEL = {0x10, 0x0c, 0x20};   // 文字底下的半透明深色
 
 struct PetAnim {
   uint8_t clip = CLIP_CALM;
-  uint8_t frame = 0;
+  uint8_t frame = 0, next = 0;   // 現在介於哪兩格之間
+  float mixK = 0;                // 0 = 完全是 frame，1 = 完全是 next
+  float turn = 0;                // 這兩格之間轉了多少（弧度）
   float phase = 0;           // 來回播放的相位
   float pop = 0;             // 換動作時壓扁一下
   float comfort = 0, joy = 0, curious = 0, coy = 0;
@@ -85,12 +87,52 @@ void petInit() {
   }
 }
 
+// 動畫只有幾十格，直接一格一格播會頓。這裡把前後兩格混在一起，
+// 轉身的動作再依臉的弧度把兩格都推到中間的角度，看起來就是連續的。
+int32_t warpA[SCR + 1], warpB[SCR + 1];   // 每一欄要往旁邊推多少（16.16）
+bool smoothPet = true;                    // 畫太慢時自動關掉混合，保住流暢度
+
+void setWarp() {
+  float r = look.reach * 1.35f;
+  for (int i = 0; i <= look.w; i++) {
+    float u = r > 1 ? (i - look.axis) / r : 1, k = u * u < 1 ? sqrtf(1 - u * u) * look.reach * pa.turn : 0;
+    warpA[i] = k * pa.mixK * 65536;
+    warpB[i] = -k * (1 - pa.mixK) * 65536;
+  }
+}
+
+// 取一點（雙線性），和底下的畫面混好
+struct PetTap {
+  const uint8_t *src;
+  uint8_t only;      // 四個點同色時是那個顏色的編號
+  bool flat;
+  inline uint32_t get(int32_t u, int32_t v, uint32_t under) {
+    const int W = look.w, H = look.h, i = u >> 16, j = v >> 16;
+    uint8_t p, q, r, s;
+    if ((unsigned)i < (unsigned)(W - 1) && (unsigned)j < (unsigned)(H - 1)) {
+      const uint8_t *o = src + j * W + i;
+      p = o[0]; q = o[1]; r = o[W]; s = o[W + 1];
+    } else {
+      auto at = [&](int x, int y) -> uint8_t { return x < 0 || y < 0 || x >= W || y >= H ? PIX_NONE : src[y * W + x]; };
+      p = at(i, j); q = at(i + 1, j); r = at(i, j + 1); s = at(i + 1, j + 1);
+    }
+    flat = p == q && p == r && p == s;
+    only = p;
+    const uint32_t *pal = look.pal;
+    if (flat) return p ? pal[p] : under;
+    const uint8_t *w = BLEND4[((v >> 13) & 7) * 8 + ((u >> 13) & 7)];
+    return (((p ? pal[p] : under) * w[0] + (q ? pal[q] : under) * w[1] + (r ? pal[r] : under) * w[2] + (s ? pal[s] : under) * w[3]) >> 5) & 0x07E0F81F;
+  }
+};
+
 // 以腳底為支點縮放、旋轉後貼上（角色整個轉，不是把上半身推歪，所以不會變形）
 void blitPet() {
   const int W = look.w, H = look.h;
-  const uint8_t *src = look.pix + (size_t)pa.frame * W * H;
-  const uint32_t *pal = look.pal;
-  auto at = [&](int i, int j) -> uint8_t { return i < 0 || j < 0 || i >= W || j >= H ? PIX_NONE : src[j * W + i]; };
+  const size_t size = (size_t)W * H;
+  const uint32_t mixK = smoothPet ? (uint32_t)(pa.mixK * 32 + 0.5f) : 0;
+  PetTap A{look.pix + (smoothPet || pa.mixK < 0.5f ? pa.frame : pa.next) * size}, B{look.pix + pa.next * size};
+  setWarp();
+  const int32_t *shift = smoothPet || pa.mixK < 0.5f ? warpA : warpB;   // 不混合時仍然把最近的一格推到正確角度
   const float c = cosf(pa.tilt), n = sinf(pa.tilt);
   const float half = W * pa.sx / 2, tall = H * pa.sy;
   const int y0 = max(0, (int)(pa.foot - tall * c - half * fabsf(n)) - 1), y1 = min(SCR - 1, (int)(pa.foot + half * fabsf(n)) + 1);
@@ -104,22 +146,18 @@ void blitPet() {
     int32_t v = (int32_t)((H - (X * n + Y * c) / pa.sy - 0.5f) * 65536);
     uint16_t *d = fb + y * SCR + x0;
     for (int x = x0; x <= x1; x++, d++, u += du, v += dv) {
-      int i = u >> 16, j = v >> 16;
-      uint8_t p, q, r, s;
-      if ((unsigned)i < (unsigned)(W - 1) && (unsigned)j < (unsigned)(H - 1)) {
-        const uint8_t *o = src + j * W + i;
-        p = o[0]; q = o[1]; r = o[W]; s = o[W + 1];
-      } else {
-        p = at(i, j); q = at(i + 1, j); r = at(i, j + 1); s = at(i + 1, j + 1);
-      }
-      if (p == q && p == r && p == s) {
-        if (p) *d = pack565(pal[p]);
-        continue;
-      }
-      const uint8_t *w = BLEND4[((v >> 13) & 7) * 8 + ((u >> 13) & 7)];
+      int i = constrain(u >> 16, 0, W);
       uint32_t under = spread565(*d);
-      uint32_t m = (p ? pal[p] : under) * w[0] + (q ? pal[q] : under) * w[1] + (r ? pal[r] : under) * w[2] + (s ? pal[s] : under) * w[3];
-      *d = pack565((m >> 5) & 0x07E0F81F);
+      uint32_t a = A.get(u - shift[i], v, under);
+      if (mixK) {
+        uint32_t b = B.get(u - warpB[i], v, under);
+        if (A.flat && B.flat && A.only == B.only) {
+          if (A.only) *d = pack565(a);
+          continue;
+        }
+        a = ((a * (32 - mixK) + b * mixK) >> 5) & 0x07E0F81F;
+      } else if (A.flat && !A.only) continue;
+      *d = pack565(a);
     }
   }
 }
@@ -158,14 +196,19 @@ void updatePet(uint32_t now, float dt, const Scene &s) {
   // 左右搖擺的相位：跳躍、撒嬌、鬧彆扭時，身體轉向和搖擺同步
   pa.swing = fmodf(pa.swing + dt * (c == CLIP_HAPPY || s.linked ? 4.2f : c == CLIP_COY ? 3.3f : c == CLIP_COMFORT ? 1.7f : 2.4f * speed), TWO_PI);
   float swing = sinf(pa.swing);
-  int i;
-  if (c == CLIP_POKE) i = min(cl.n - 1, (int)((now - happyStart) * cl.n / cl.ms));
-  else if (c == CLIP_HAPPY || c == CLIP_COY || c == CLIP_COMFORT) i = lroundf((1 + swing) / 2 * (cl.n - 1));
+  float at;   // 播到第幾格（有小數）
+  if (c == CLIP_POKE) at = (float)(now - happyStart) * cl.n / cl.ms;
+  else if (cl.yaw > 0) at = (1 + swing) / 2 * (cl.n - 1);
   else {
     pa.phase = fmodf(pa.phase + TWO_PI * dt * 1000 / cl.ms * speed, TWO_PI);
-    i = lroundf((1 - cosf(pa.phase)) / 2 * (cl.n - 1));
+    at = (1 - cosf(pa.phase)) / 2 * (cl.n - 1);
   }
+  at = constrain(at, 0.0f, (float)(cl.n - 1));
+  int i = min((int)at, max(0, cl.n - 2));
   pa.frame = cl.first + i;
+  pa.next = min(pa.frame + 1, cl.first + cl.n - 1);
+  pa.mixK = at - i;
+  pa.turn = cl.n > 1 ? cl.yaw * 2 / (cl.n - 1) : 0;
 
   // 平時面向正前方、位置不晃，像一直看著你；有情緒時才搖擺、跳躍、撒嬌或蜷縮後退
   bool guided = breathPhase(now) >= 0;

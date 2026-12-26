@@ -979,6 +979,7 @@ void drawCharacter(uint32_t now, RGB col) {
 }
 
 // 網頁同步過來的角色：背景 → 影子和光圈 → 角色 → 特效
+float petCostMs = 0;   // 畫角色花的時間，印在序列埠
 void drawSyncedPet(uint32_t now, RGB col) {
   bool plain = look.solidBg || S.eco;
   if (plain) gfx->fillScreen(S.eco ? 0 : look.solid);
@@ -1002,7 +1003,13 @@ void drawSyncedPet(uint32_t now, RGB col) {
     float rx = 84 * (1 + k * 1.3f);
     ringLine(pa.cx, ground - 6, rx, rx * 0.24f, 3, mix(r.c, WHITE_, 0.25f), 28 * (1 - k));
   }
+  // 畫角色的時間太久就不混合前後格（實機較慢時的保險）
+  static float cost = 0;
+  uint32_t t0 = micros();
   blitPet();
+  cost += ((micros() - t0) / 1000.0f - cost) * 0.1f;
+  if (cost > 38) { smoothPet = false; petCostMs = cost; cost = 0; }
+  else if (smoothPet) petCostMs = cost;
   drawPetFx(now, scene, col);
 }
 
@@ -1239,8 +1246,8 @@ void loop() {
 
   frames++;
   if (now - fpsAt >= 10000) {
-    Serial.printf("# fps %.1f, mode %d, bpm %.1f, gsr %.3f, level %d\n",
-                  frames * 1000.0f / (now - fpsAt), mode, sig.bpm, sig.gsr, level());
+    Serial.printf("# fps %.1f, pet %.1f ms%s, mode %d, bpm %.1f, gsr %.3f, level %d\n",
+                  frames * 1000.0f / (now - fpsAt), petCostMs, smoothPet ? "" : " (no blend)", mode, sig.bpm, sig.gsr, level());
     frames = 0; fpsAt = now;
   }
 }
