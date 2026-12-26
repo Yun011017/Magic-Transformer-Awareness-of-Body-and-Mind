@@ -1,7 +1,7 @@
 // ===== 「手指套好、放好」判斷 =====
 // 兩個條件都成立才算戴好：
-//   1. GSR 指套套好：GSR_OUT 比「沒戴時」低 GSR_WORN_DROP 以上（皮膚導電會把電壓拉低）
-//   2. PPG 手指放好：連續 WEAR_BEATS 個心跳間隔都合理而且規律（雜訊觸發的脈衝不規律，不算）
+//   1. GSR 指套套好：GSR_OUT 比沒戴時低 GSR_WORN_DROP 以上（沒戴時非常平，只有約 0.01 V 的緩慢漂移）
+//   2. PPG 手指放好：最近 10 秒的脈衝大多符合同一個心跳週期（容許漏拍）
 // 只有純計算、不碰硬體，方便在電腦上測試（firmware/tests/wear_detect）
 #pragma once
 #include <stdint.h>
@@ -11,55 +11,102 @@
 // 放在標頭檔，Arduino 自動產生的函式宣告才認得這個型別
 enum FeedbackState { FB_IDLE, FB_WELCOME, FB_ACTIVE };
 
+// 每 1 ms 餵一次 PULSE 腳位；持續為高 PULSE_STABLE_MS 才算一次心跳，回傳 true
+// 高、低都要累積才會翻轉，所以短突波和門檻附近的抖動不會算進去
+class PulseFilter {
+ public:
+  bool sample(bool level) {
+    if (level) { if (count_ < PULSE_STABLE_MS) count_++; }
+    else if (count_ > 0) count_--;
+    if (!high_ && count_ == PULSE_STABLE_MS) { high_ = true; return true; }
+    if (high_ && count_ == 0) high_ = false;
+    return false;
+  }
+
+ private:
+  uint8_t count_ = 0;
+  bool high_ = false;
+};
+
 class WearDetector {
  public:
-  // 每次取樣呼叫一次；gsr 是平滑後的 GSR_OUT（V）
+  // 每次取樣（SAMPLE_INTERVAL_MS）呼叫一次；gsr 是 GSR_OUT（V）
   void onGsr(float gsr) {
-    if (gsr > openV_) openV_ = gsr;   // 沒戴時電壓最高，開機後自動記住
-    float ref = GSR_OPEN_V > 0 ? GSR_OPEN_V : openV_;
-    float drop = ref - gsr;
-    // 遲滯：戴上要降超過門檻，拿下要回到門檻的一半以內，避免在邊界反覆跳
-    if (gsrOn_) gsrOn_ = drop > GSR_WORN_DROP * 0.5f;
-    else gsrOn_ = drop >= GSR_WORN_DROP;
+    const float dt = SAMPLE_INTERVAL_MS / 1000.0f;
+    if (slow_ < 0) { slow_ = ref_ = gsr; return; }
+    slow_ += (gsr - slow_) * dt / GSR_WEAR_TAU_S;   // 平滑到只剩緩慢變化
+    if (warmup_ < 2 * GSR_WEAR_TAU_S) { warmup_ += dt; ref_ = slow_; return; }   // 剛開機先等平滑值穩定
+    if (!gsrOn_) {
+      // 沒戴：ref_ 跟著最高值，並允許緩慢往下飄
+      ref_ -= GSR_DRIFT_V_PER_S * dt;
+      if (slow_ > ref_) ref_ = slow_;
+      if (ref_ - slow_ >= GSR_WORN_DROP) { gsrOn_ = true; ref_ = slow_; }
+    } else {
+      // 戴著：ref_ 跟著最低值，並允許緩慢往上飄；快速回升代表指套拿下來了
+      ref_ += GSR_WORN_DRIFT_V_PER_S * dt;
+      if (slow_ < ref_) ref_ = slow_;
+      if (slow_ - ref_ >= GSR_REMOVE_RISE) { gsrOn_ = false; ref_ = slow_; }
+    }
   }
 
   // 每次偵測到心跳脈衝呼叫一次
   void onBeat(uint32_t t) {
-    uint32_t dt = t - lastBeat_;
-    bool first = !hasBeat_;
-    hasBeat_ = true;
-    lastBeat_ = t;
-    if (first || dt < WEAR_IBI_MIN_MS || dt > WEAR_IBI_MAX_MS) { n_ = 0; return; }
-    // 間隔要和前面幾個差不多，否則從這一個重新數
-    uint32_t lo = dt, hi = dt;
-    for (uint8_t i = 0; i < n_; i++) {
-      if (ibi_[i] < lo) lo = ibi_[i];
-      if (ibi_[i] > hi) hi = ibi_[i];
-    }
-    if (hi > lo * WEAR_IBI_RATIO) n_ = 0;
-    if (n_ == WEAR_BEATS) {
-      for (uint8_t i = 1; i < n_; i++) ibi_[i - 1] = ibi_[i];
-      n_--;
-    }
-    ibi_[n_++] = dt;
-    if (n_ == WEAR_BEATS) ppgOn_ = true;
-    if (n_ >= 2) lastGood_ = t;   // 已經放好後，漏掉一兩拍不會馬上當成手指離開
+    if (nBeats_ == MAX_BEATS) drop(1);
+    beats_[nBeats_++] = t;
+    if (nBeats_ < 2) return;
+    uint32_t last = t - beats_[nBeats_ - 2];
+    // 已經放好後，只要還有像心跳的間隔就算手指還在
+    if (ppgOn_ && last >= WEAR_IBI_MIN_MS && last <= WEAR_IBI_MAX_MS) lastGood_ = t;
+    if (looksLikeHeart(t)) { ppgOn_ = true; lastGood_ = t; }
   }
 
-  // 太久沒有規律心跳 → 手指離開
+  // 太久沒有像心跳的脈衝 → 手指離開
   void update(uint32_t now) {
-    if (ppgOn_ && (int32_t)(now - lastGood_) > WEAR_LOST_MS) { ppgOn_ = false; n_ = 0; }
+    if (ppgOn_ && (int32_t)(now - lastGood_) > WEAR_LOST_MS) { ppgOn_ = false; nBeats_ = 0; }
   }
 
   bool gsrOn() const { return gsrOn_; }
   bool ppgOn() const { return ppgOn_; }
   bool worn() const { return gsrOn_ && ppgOn_; }
-  float openV() const { return GSR_OPEN_V > 0 ? GSR_OPEN_V : openV_; }
+  float gsrSlow() const { return slow_; }
+  float gsrRef() const { return ref_; }
 
  private:
-  float openV_ = -1;
-  bool gsrOn_ = false, ppgOn_ = false, hasBeat_ = false;
-  uint32_t lastBeat_ = 0, lastGood_ = 0;
-  uint32_t ibi_[WEAR_BEATS] = {0};
-  uint8_t n_ = 0;
+  static const uint8_t MAX_BEATS = 40;   // WEAR_WINDOW_MS 內最多的脈衝數（間隔至少 300 ms）
+
+  void drop(uint8_t k) {
+    for (uint8_t i = k; i < nBeats_; i++) beats_[i - k] = beats_[i];
+    nBeats_ -= k;
+  }
+
+  // 最近 WEAR_WINDOW_MS 的間隔裡，大多數是否符合同一個心跳週期。
+  // 比較器偶爾會漏拍，所以間隔是週期的 2、3 倍也算符合。
+  bool looksLikeHeart(uint32_t now) {
+    uint8_t old = 0;
+    while (old < nBeats_ && now - beats_[old] > WEAR_WINDOW_MS) old++;
+    if (old) drop(old);
+    if (nBeats_ < WEAR_MATCHES + 1) return false;
+    int n = nBeats_ - 1;
+    for (int c = 0; c < n; c++) {
+      float period = beats_[c + 1] - beats_[c];
+      if (period < WEAR_IBI_MIN_MS || period > WEAR_IBI_MAX_MS) continue;
+      int match = 0, single = 0;
+      for (int i = 0; i < n; i++) {
+        float ibi = beats_[i + 1] - beats_[i];
+        for (int k = 1; k <= 3; k++) {
+          float diff = ibi - k * period;
+          if (diff < 0) diff = -diff;
+          if (diff <= WEAR_TOLERANCE * period) { match++; if (k == 1) single++; break; }
+        }
+      }
+      if (single >= 2 && match >= WEAR_MATCHES && match >= WEAR_MATCH_RATIO * n) return true;
+    }
+    return false;
+  }
+
+  float slow_ = -1, ref_ = -1, warmup_ = 0;
+  bool gsrOn_ = false, ppgOn_ = false;
+  uint32_t lastGood_ = 0;
+  uint32_t beats_[MAX_BEATS] = {0};
+  uint8_t nBeats_ = 0;
 };

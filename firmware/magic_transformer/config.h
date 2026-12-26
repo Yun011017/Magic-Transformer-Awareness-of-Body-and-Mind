@@ -61,6 +61,7 @@
 
 // ---------- 心跳偵測 ----------
 #define BEAT_REFRACTORY_MS 300  // 兩次心跳最短間隔，避免重複觸發
+#define PULSE_STABLE_MS 20      // 脈衝要維持這麼久才算心跳（實測心跳脈衝約 150 ms 以上），濾掉雜訊
 #define BEAT_TIMEOUT_MS 3000    // 超過 3 秒沒心跳 → 手指離開
 #define BPM_AVG_COUNT 5
 
@@ -72,13 +73,19 @@
 
 // ---------- 手指套好、放好的判斷（wear_detect.h） ----------
 // 開機後只亮彩色燈、不震動；GSR 指套套好、PPG 手指也放好，才震兩下，再開始心跳回饋
-#define GSR_OPEN_V 0.0f        // 沒戴指套時的 GSR_OUT（V）。0 = 自動（用開機後的最高值，所以要先開機再戴）
-#define GSR_WORN_DROP 0.10f    // 比沒戴時低這麼多（V）就算戴好；實測沒戴約差 0.03 V，戴上後慢慢降 0.20 V 以上
-#define WEAR_BEATS 4           // 要連續幾個規律的心跳間隔（約 4～5 秒）
-#define WEAR_IBI_MIN_MS 400    // 心跳間隔下限（150 BPM），更快的當成雜訊
-#define WEAR_IBI_MAX_MS 1500   // 心跳間隔上限（40 BPM）
-#define WEAR_IBI_RATIO 1.35f   // 這幾個間隔最長／最短不可超過的倍數
-#define WEAR_LOST_MS 6000      // 超過這段時間沒有規律心跳 → 手指離開，回到彩色燈、停震動，等下一次戴好
+// 數值依 2026-12-27 在實機錄的讀值調整（firmware/tests/wear_detect 有同一段讀值的測試）
+#define GSR_WEAR_TAU_S 2.0f           // 判斷用的平滑時間（秒）
+#define GSR_WORN_DROP 0.020f          // 比沒戴時低這麼多（V）就算戴好；沒戴就觸發就調大
+#define GSR_DRIFT_V_PER_S 0.0002f     // 沒戴時允許的緩慢下降（實測開機後約 0.01 V／分鐘）
+#define GSR_REMOVE_RISE 0.040f        // 戴著時快速回升這麼多（V）就算拿下來
+#define GSR_WORN_DRIFT_V_PER_S 0.001f // 戴著時允許的緩慢回升
+#define WEAR_WINDOW_MS 10000   // 看最近多久的脈衝
+#define WEAR_MATCHES 4         // 至少幾個間隔符合同一個心跳週期
+#define WEAR_MATCH_RATIO 0.7f  // 而且要占全部間隔的比例
+#define WEAR_TOLERANCE 0.15f   // 間隔和週期的容許誤差
+#define WEAR_IBI_MIN_MS 500    // 心跳週期下限（120 BPM）
+#define WEAR_IBI_MAX_MS 1300   // 心跳週期上限（約 46 BPM）
+#define WEAR_LOST_MS 20000     // 超過這段時間沒有像心跳的脈衝 → 手指離開，回到彩色燈、停震動，等下一次戴好
 
 // 手指還沒放好時的彩色燈
 #define IDLE_LEVEL 140         // 亮度 0～255（再乘上 WS2812_BRIGHT），0 = 不亮

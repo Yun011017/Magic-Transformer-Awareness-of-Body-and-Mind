@@ -39,16 +39,27 @@ Adafruit_NeoPixel pixels(WS2812_COUNT, PIN_WS2812, NEO_GRB + NEO_KHZ800);
 AsyncWebServer server(80);
 AsyncWebSocket ws("/ws");
 
-// ---------- 心跳偵測（中斷） ----------
+// ---------- 心跳偵測（每 1 ms 讀一次腳位） ----------
+// 不用 GPIO 中斷：比較器在門檻附近抖動時，每秒可能觸發非常多次中斷，把 CPU 佔滿，
+// 造成看門狗重開。固定頻率讀取再濾掉短突波，訊號再亂負擔也一樣。
+portMUX_TYPE beatMux = portMUX_INITIALIZER_UNLOCKED;
 volatile uint32_t beatTimes[2] = {0, 0};  // [0] 最新一次、[1] 前一次
 volatile uint32_t beatCount = 0;
 
-void IRAM_ATTR onPulseRise() {
-  uint32_t now = millis();
-  if (now - beatTimes[0] < BEAT_REFRACTORY_MS) return;
-  beatTimes[1] = beatTimes[0];
-  beatTimes[0] = now;
-  beatCount++;
+void pulseTask(void*) {
+  PulseFilter filter;
+  TickType_t wake = xTaskGetTickCount();
+  for (;;) {
+    vTaskDelayUntil(&wake, 1);   // Arduino-ESP32 的 tick 是 1 ms
+    if (!filter.sample(digitalRead(PIN_PULSE))) continue;
+    uint32_t now = millis();
+    if (now - beatTimes[0] < BEAT_REFRACTORY_MS) continue;
+    portENTER_CRITICAL(&beatMux);
+    beatTimes[1] = beatTimes[0];
+    beatTimes[0] = now;
+    beatCount++;
+    portEXIT_CRITICAL(&beatMux);
+  }
 }
 
 // ---------- 狀態 ----------
@@ -129,8 +140,8 @@ void feedbackStateUpdate() {
   if (wear.gsrOn() != lastGsr || wear.ppgOn() != lastPpg) {
     lastGsr = wear.gsrOn();
     lastPpg = wear.ppgOn();
-    Serial.printf("# wear GSR %s (%.3f V, open %.3f V), PPG %s\n",
-                  lastGsr ? "on" : "off", gsrSmooth, wear.openV(), lastPpg ? "on" : "off");
+    Serial.printf("# wear GSR %s (%.3f V, ref %.3f V), PPG %s\n",
+                  lastGsr ? "on" : "off", wear.gsrSlow(), wear.gsrRef(), lastPpg ? "on" : "off");
   }
   if (fbState == FB_IDLE && wear.worn()) setFeedbackState(FB_WELCOME);
   else if (fbState == FB_WELCOME && millis() - fbSince >= WELCOME_MS)
@@ -362,7 +373,7 @@ void setup() {
   analogSetPinAttenuation(PIN_PPG_ADC, ADC_11db);
   analogSetPinAttenuation(PIN_GSR_ADC, ADC_11db);
   pinMode(PIN_PULSE, INPUT);
-  attachInterrupt(digitalPinToInterrupt(PIN_PULSE), onPulseRise, RISING);
+  xTaskCreatePinnedToCore(pulseTask, "pulse", 3072, nullptr, 3, nullptr, 1);
 
 #if ENABLE_MOTOR
   pinMode(PIN_MOTOR, OUTPUT);
@@ -390,13 +401,13 @@ void loop() {
     gsrV = gsrAdcMv / 1000.0f * GSR_DIVIDER;               // 還原 GSR_OUT 電壓
     gsrSmooth = gsrSmooth < 0 ? gsrV : gsrSmooth * 0.9f + gsrV * 0.1f;
     pulseLevel = digitalRead(PIN_PULSE);
-    wear.onGsr(gsrSmooth);
+    wear.onGsr(gsrV);
     wear.update(now);
 
     // 新的心跳 → 更新 BPM
-    noInterrupts();
+    portENTER_CRITICAL(&beatMux);
     uint32_t b0 = beatTimes[0], b1 = beatTimes[1];
-    interrupts();
+    portEXIT_CRITICAL(&beatMux);
     if (b0 != lastBeatSeen) {
       if (b1 && lastBeatSeen) {
         intervals[intervalIdx] = b0 - b1;
