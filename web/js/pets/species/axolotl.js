@@ -54,13 +54,11 @@ export class BubbleAxolotl extends Creature {
     // 表演用的泡泡：平常藏起來
     this.mouth = surf.point(0, -0.06, 0.02);
     this.bubbles = [[-0.27, 0.08, 0.17], [0.16, 0.2, 0.09], [0.36, 0.1, 0.11]].map(([x, y, size], i) => {
-      const b = this.part(`act_bubble_${i + 1}`, new THREE.Group(), this.actor);
+      const b = this.prop(`act_bubble_${i + 1}`, new THREE.Group(), this.actor, this.surf.c);
       b.add(new THREE.Mesh(new THREE.IcosahedronGeometry(1, 2), bubbleMat()));
       const shine = new THREE.Mesh(new THREE.SphereGeometry(0.16, 8, 6), shineMat());
       shine.position.set(-0.42, 0.5, 0.62);
       b.add(shine);
-      b.visible = false;
-      b.scale.setScalar(0.001); // 藏起來時縮成一點，量外形才不會算進去
       b.userData = { x, y, size };
       return b;
     });

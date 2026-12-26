@@ -72,21 +72,18 @@ export class StarJelly extends Creature {
     this.mount('neck', bell, V(0, -0.03, 0)); // 傘緣
     this.bell = bell;
     // 表演用的鈴聲波紋：平常藏起來
+    const home = V(0, this.hover + BELL_Y + 0.2, 0);
     this.rings = [0, 1, 2].map((i) => {
-      const g = this.part(`act_ring_${i + 1}`, new THREE.Mesh(new THREE.TorusGeometry(1, 0.022, 5, 40), mat('#fff0b8', { transparent: true, opacity: 0.8, emissive: '#ffe08a', emissiveIntensity: 0.7, depthWrite: false, name: `ring${i}` })), this.actor);
+      const g = this.prop(`act_ring_${i + 1}`, new THREE.Mesh(new THREE.TorusGeometry(1, 0.022, 5, 40), mat('#fff0b8', { transparent: true, opacity: 0.8, emissive: '#ffe08a', emissiveIntensity: 0.7, depthWrite: false, name: `ring${i}` })), this.actor, home);
       g.material = g.material.clone(); // 每圈各自淡出
       g.rotation.x = Math.PI / 2;
-      g.visible = false;
-      g.scale.setScalar(0.001); // 藏起來時縮成一點，量外形才不會算進去
       return g;
     });
     // 飛起轉圈時灑下的光點：沿著飛過的路徑一顆一顆出現，慢慢飄落
     const starGeo = starGeometry(0.078, 0.016);
     this.trail = Array.from({ length: 16 }, (_, i) => {
       const c = ['#ffe9a8', '#ffc2e2', '#bff3ea'][i % 3];
-      const st = this.part(`act_trail_${i + 1}`, new THREE.Mesh(starGeo, mat(c, { emissive: c, emissiveIntensity: 0.4 })), this.root);
-      st.visible = false;
-      st.scale.setScalar(0.001);
+      const st = this.prop(`act_trail_${i + 1}`, new THREE.Mesh(starGeo, mat(c, { emissive: c, emissiveIntensity: 0.4 })), this.root, home);
       return st;
     });
     this.actDur = 7;
@@ -132,7 +129,7 @@ export class StarJelly extends Creature {
     this.trail.forEach((st, i) => {
       const at = 0.5 + i * 0.024, life = (k - at) / 0.17, a = spinAt(at) + Math.PI * 0.9;
       st.visible = life > 0 && life < 1;
-      st.scale.setScalar(st.visible ? Math.min(1, life * 6) * (1 - life * life) : 0.001);
+      st.scale.setScalar(Math.min(1, life * 6) * (1 - life * life));
       st.position.set(Math.sin(spinAt(at)) * ORBIT + Math.sin(a) * 0.64, this.hover + BELL_Y - 0.12 + flyAt(at) * LIFT - life * 0.3 + (i % 4) * 0.05, Math.cos(a) * 0.64);
       st.rotation.set(0, 0.3, life * 3 + i);
     });
@@ -140,7 +137,7 @@ export class StarJelly extends Creature {
       const u = ease(k, 0.09 + i * 0.09, 0.26 + i * 0.09);
       g.visible = u > 0 && u < 1;
       g.position.y = BELL_Y - 0.02 + this.motion.position.y;
-      g.scale.setScalar(g.visible ? 0.5 + u * 0.32 : 0.001);
+      g.scale.setScalar(0.5 + u * 0.32);
       g.material.opacity = 0.85 * (1 - u);
     });
     if (k > 0.5 && k < 0.97) this.showFace({ smile: true, rosy: 1 });

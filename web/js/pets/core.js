@@ -227,6 +227,7 @@ export class Creature {
     this.parts = {};
     this.mounts = {};
     this.crystals = [];
+    this.props = [];
     this.floating = !!def.floating; // 浮空角色：下方顯示淡青色光環
     this.hover = def.hover ?? 0;
     this.state = 'calm';
@@ -257,6 +258,17 @@ export class Creature {
     this.parts[name] = obj;
     return obj;
   }
+
+  // 表演用的小道具（泡泡、火花、星星）：animate() 裡設 visible 才出現
+  // 沒出現時縮成一點、收在身體中心 home，量外形（縮圖、取景、同步到螢幕）才不會被撐大
+  prop(name, obj, parent, home) {
+    this.part(name, obj, parent);
+    this.props.push({ obj, home });
+    obj.visible = false;
+    this.stow();
+    return obj;
+  }
+  stow() { for (const { obj, home } of this.props) if (!obj.visible) { obj.position.copy(home); obj.scale.setScalar(0.001); } }
 
   // 配件掛載點：配件會跟著這個節點的父層一起動
   mount(name, parent, pos, rot) {
@@ -333,6 +345,7 @@ export class Creature {
     for (const c of this.crystals) c.material.emissiveIntensity = 0.22 + this.glow * 0.9 + this.w.happy * 0.08;
 
     this.animate(P);
+    this.stow();
   }
 
   animate() {}

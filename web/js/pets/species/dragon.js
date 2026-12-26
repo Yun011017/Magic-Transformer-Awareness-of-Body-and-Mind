@@ -97,9 +97,7 @@ export class CrystalDragon extends Creature {
     // 表演用的水晶火花：平常藏起來
     this.mouth = surf.point(0, -0.05, 0.02);
     this.sparks = ['#ff9ec4', '#ffd48a', '#9ff0e4', '#d8b4ff', '#ffb6a0'].map((c, i) => {
-      const s = this.part(`act_spark_${i + 1}`, crystal(crystalMat(c), 0.085, 1.2), this.actor);
-      s.visible = false;
-      s.scale.setScalar(0.001); // 藏起來時縮成一點，量外形才不會算進去
+      const s = this.prop(`act_spark_${i + 1}`, crystal(crystalMat(c), 0.085, 1.2), this.actor, this.surf.c);
       return s;
     });
     this.actDur = 5;
@@ -139,7 +137,7 @@ export class CrystalDragon extends Creature {
       const u = ease(k, 0.43 + i * 0.03, 0.66 + i * 0.03), a = (i - 2) * 0.32;
       s.visible = u > 0 && u < 1;
       s.position.set(this.mouth.x + Math.sin(a) * u * 0.5, this.mouth.y + fly * 0.16 + (0.12 + Math.cos(i * 2.4) * 0.16) * u, this.mouth.z + 0.05 + u * 0.42);
-      s.scale.setScalar(Math.max(0.001, Math.min(1, bump(u) * 2)));
+      s.scale.setScalar(Math.min(1, bump(u) * 2));
       s.rotation.set(u * 5, u * 7 + i, 0);
     });
     if (k > 0.72 && k < 0.96) this.showFace({ smile: true, rosy: 1 });
