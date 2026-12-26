@@ -1,21 +1,26 @@
 """
 試做：完整圓弧＋扇貝紋路的上蓋（只換外表面）。內腔、鉸鏈、螺絲柱、把手、接合處都沿用 enclosure.py。
-執行：  python lid_scallop.py      輸出：  trial/top_lid_scallop.stl、.step
+執行：  python lid_scallop.py          輸出 trial/top_lid_scallop.stl、.step（和 v21 同高）
+        python lid_scallop.py puffy    輸出 trial/top_lid_scallop_puffy.stl、.step（圓頂加高 8 mm，更澎）
 
 外表面＝一整片圓弧面（肋條頂端的包絡面），溝從這個面往內刻。
-高度、接合處外徑和原本一樣，所以可以直接換到現有的底殼上。
+接合處外徑和原本一樣，所以兩款都可以直接換到現有的底殼上。
 """
 import math
 import os
+import sys
 import cadquery as cq
 import enclosure as E
 
+PUFFY = "puffy" in sys.argv[1:]
 H = E.Z_DOME + E.WAVE_A - E.Z_SPLIT   # 接合面到最高點 24.2 mm（和 v21 含波浪的總高相同）
-DOME_N = 2.6                          # 圓弧飽滿度：2 = 橢圓，越大肩膀越飽滿（內部螢幕模組需要的空間決定）
+if PUFFY:
+    H += 8.0
+DOME_N = 2.15 if PUFFY else 2.6                          # 圓弧飽滿度：2 = 橢圓，越大肩膀越飽滿（內部螢幕模組需要的空間決定）
 PITCH, CREST0 = E.WAVE_PITCH, E.WAVE_CREST0   # 和底殼波浪對齊
 UMBO = E.WAVE_UMBO                    # 肋條放射中心（靠鉸鏈）
-DEPTH = 3.0                           # 靠邊緣的溝深
-DEPTH_TOP = 1.2                       # 內腔頂角上方（r≈30）的溝深，留牆厚
+DEPTH = 3.4 if PUFFY else 3.0                           # 靠邊緣的溝深
+DEPTH_TOP = 2.8 if PUFFY else 1.2                       # 內腔頂角上方（r≈30）的溝深，留牆厚
 VALLEY = 0.28                         # 溝底圓滑程度（越小溝越窄、肋條越圓胖）
 POLE = (-42.0, 0.0)                   # 曲面網格的極點，放在還沒長出肋條的平滑殼頂
 POLE_R = 0.8
@@ -151,12 +156,13 @@ def top_lid_scallop(pts=None):
 if __name__ == "__main__":
     out = os.path.join(E.HERE, "trial")
     os.makedirs(out, exist_ok=True)
+    name = "top_lid_scallop_puffy" if PUFFY else "top_lid_scallop"
     pts = grid()
     print("最薄牆厚 %.2f mm，位置 (%.1f, %.1f, %.1f)" % min_wall(pts))
     lid = top_lid_scallop(pts)
     v, bb = lid.val(), lid.val().BoundingBox()
     print(f"實體 {len(lid.solids().vals())}  valid={v.isValid()}  體積 {v.Volume() / 1000:.1f} cm3  "
           f"x {bb.xmin:.1f}..{bb.xmax:.1f}  y {bb.ymin:.1f}..{bb.ymax:.1f}  z {bb.zmin:.1f}..{bb.zmax:.1f}")
-    cq.exporters.export(lid, os.path.join(out, "top_lid_scallop.step"))
-    cq.exporters.export(lid.rotate((0, 0, 0), (1, 0, 0), 180), os.path.join(out, "top_lid_scallop.stl"),
+    cq.exporters.export(lid, os.path.join(out, name + ".step"))
+    cq.exporters.export(lid.rotate((0, 0, 0), (1, 0, 0), 180), os.path.join(out, name + ".stl"),
                         tolerance=0.03, angularTolerance=0.12)
