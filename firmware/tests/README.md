@@ -12,5 +12,6 @@
 | `step18_tft` | 18 | 1.44 吋 TFT（ST7735S）顯示 PPG 波形、BPM、GSR | Adafruit GFX、Adafruit ST7735 and ST7789 |
 | `step20_amoled_pet` | 20 | Waveshare 1.43C 圓形 AMOLED（466×466）2D 電子寵物：點擊互動、假心跳資料。開發板設定不同，見該資料夾 README | GFX Library for Arduino |
 | `step20_screen_check` | 20 | 1.43C 螢幕、觸控、LED 診斷 | GFX Library for Arduino |
+| `step21_ring_test` | 21 | 燈環診斷：用 5 種方式送資料，找出亂色是時序、Wi-Fi 還是線路造成的 | — |
 
 STEP 15 的整合韌體（實體＋網頁版）在 `../magic_transformer/`。STEP 1～9、14、16、17 只有接線與量測，沒有程式。
