@@ -71,14 +71,18 @@
 #define GSR_LEVEL2 0.10f  // |ΔV| ≥ 0.10 V → 變化明顯
 
 // ---------- 手指套好、放好的判斷（wear_detect.h） ----------
-// 開機後燈和馬達都關著；GSR 指套套好、PPG 手指也放好，才震兩下＋彩色燈，再開始心跳回饋
+// 開機後只亮彩色燈、不震動；GSR 指套套好、PPG 手指也放好，才震兩下，再開始心跳回饋
 #define GSR_OPEN_V 0.0f        // 沒戴指套時的 GSR_OUT（V）。0 = 自動（用開機後的最高值，所以要先開機再戴）
 #define GSR_WORN_DROP 0.10f    // 比沒戴時低這麼多（V）就算戴好；實測沒戴約差 0.03 V，戴上後慢慢降 0.20 V 以上
 #define WEAR_BEATS 4           // 要連續幾個規律的心跳間隔（約 4～5 秒）
 #define WEAR_IBI_MIN_MS 400    // 心跳間隔下限（150 BPM），更快的當成雜訊
 #define WEAR_IBI_MAX_MS 1500   // 心跳間隔上限（40 BPM）
 #define WEAR_IBI_RATIO 1.35f   // 這幾個間隔最長／最短不可超過的倍數
-#define WEAR_LOST_MS 6000      // 超過這段時間沒有規律心跳 → 手指離開，關燈、停震動，等下一次戴好
+#define WEAR_LOST_MS 6000      // 超過這段時間沒有規律心跳 → 手指離開，回到彩色燈、停震動，等下一次戴好
+
+// 手指還沒放好時的彩色燈
+#define IDLE_LEVEL 140         // 亮度 0～255（再乘上 WS2812_BRIGHT），0 = 不亮
+#define IDLE_TURN_MS 8000      // 彩虹轉一圈的時間
 
 // 戴好時的歡迎效果
 #define WELCOME_BUZZ_MS 200    // 每一下震動的時間

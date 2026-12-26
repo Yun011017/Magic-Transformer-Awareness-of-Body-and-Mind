@@ -7,7 +7,7 @@
 #include <stdint.h>
 #include "config.h"
 
-// 回饋狀態：等手指放好（全部關）→ 歡迎（震兩下＋彩色）→ 心跳回饋
+// 回饋狀態：等手指放好（彩色燈、不震動）→ 歡迎（震兩下＋彩色）→ 心跳回饋
 // 放在標頭檔，Arduino 自動產生的函式宣告才認得這個型別
 enum FeedbackState { FB_IDLE, FB_WELCOME, FB_ACTIVE };
 

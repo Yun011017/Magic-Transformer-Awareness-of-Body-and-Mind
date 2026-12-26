@@ -10,7 +10,7 @@
 //    5. 轉存並轉發網頁的「螢幕設定」給圓形螢幕（firmware/amoled_beibei）
 //    6. Serial 輸出 Serial Plotter 格式（STEP 10-1 驗證用，網頁 USB 模式也能讀）
 //    7. WS2812B／震動馬達／喇叭回饋（config.h 的 FULL_FEEDBACK：0 數據＋網頁版、1 實體＋網頁版）
-//       開機時全部關著，GSR 指套和 PPG 手指都放好才震兩下＋彩色燈，之後才是心跳回饋
+//       手指沒放好時只亮彩色、不震動；GSR 指套和 PPG 手指都放好才震兩下，之後才是心跳回饋
 //       Serial 輸入 t 可以直接試一次震兩下＋彩色燈（檢查燈環、馬達接線）
 //
 //  需要的函式庫（Arduino IDE → 程式庫管理員）：
@@ -138,6 +138,17 @@ void feedbackStateUpdate() {
   else if (fbState == FB_ACTIVE && !wear.worn()) setFeedbackState(FB_IDLE);
 }
 
+#if ENABLE_WS2812
+// 整圈彩虹，turnMs 轉一圈；level 0～255，0 = 全暗
+void showRainbow(uint32_t el, uint32_t turnMs, uint8_t level) {
+  uint16_t shift = 65536ULL * el / turnMs;
+  for (int i = 0; i < WS2812_COUNT; i++) {
+    uint16_t hue = 65536UL * i / WS2812_COUNT + shift;
+    pixels.setPixelColor(i, pixels.ColorHSV(hue, 255, level));
+  }
+}
+#endif
+
 // Serial Monitor 送出單獨一行 t：試播一次歡迎效果（網頁用 USB 送來的 JSON 不會誤觸）
 void pollSerialTest() {
   static char first = 0;
@@ -175,15 +186,12 @@ void feedbackUpdate() {
   if (now - lastLed < LED_INTERVAL_MS) return;
   lastLed = now;
   if (fbState == FB_IDLE) {
-    pixels.clear();
+    // 等手指放好：彩虹慢慢轉，比較暗
+    showRainbow(now % IDLE_TURN_MS, IDLE_TURN_MS, IDLE_LEVEL);
   } else if (fbState == FB_WELCOME) {
-    // 整圈彩虹轉一圈，最後 400 ms 漸暗
+    // 整圈彩虹快轉一圈，最後 400 ms 漸暗
     uint32_t left = el < WELCOME_MS ? WELCOME_MS - el : 0;
-    uint8_t v = left < 400 ? 255 * left / 400 : 255;
-    for (int i = 0; i < WS2812_COUNT; i++) {
-      uint16_t hue = 65536UL * i / WS2812_COUNT + 65536UL * el / WELCOME_MS;
-      pixels.setPixelColor(i, pixels.ColorHSV(hue, 255, v));
-    }
+    showRainbow(el, WELCOME_MS, left < 400 ? 255 * left / 400 : 255);
   } else {
     // 顏色依 GSR 分級：青綠 → 粉紅 → 紫；亮度在心跳後衰減
     static const uint8_t colors[3][3] = {{40, 220, 200}, {255, 110, 190}, {170, 110, 255}};
