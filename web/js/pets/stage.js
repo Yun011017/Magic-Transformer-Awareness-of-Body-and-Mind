@@ -19,6 +19,8 @@ const sceneById = (id) => SCENES.find((s) => s.id === id);
 const sameSet = (a, b) => SETS.some((s) => s.items.includes(a) && s.items.includes(b));
 const VIEWS = { front: 0, three_quarter: 0.5 };
 const TURN = 1.35; // 拖曳最多轉到離鏡頭正面約 77 度
+const GAZE = 2.5; // 點擊互動演完後，再看著人幾秒才轉回側面
+const UP = new THREE.Vector3(0, 1, 0);
 const noMotion = matchMedia('(prefers-reduced-motion: reduce)');
 
 function softTexture(inner, outer) {
@@ -65,6 +67,8 @@ export class PetStage {
     this.zoom = 1;
     this.turn = this.turnGoal = 0; // 拖曳轉動的角度
     this.turnHold = 0; // 放開後停一下再轉回來
+    this.gaze = false; // 點擊互動時轉正看著人
+    this.lookUp = 0; // 看著人時微微抬頭（鏡頭比角色高一點）
     this.actWait = 5; // 幾秒後自動表演
     this.quiet = false; // 建立基準、呼吸情境時設 true，不自動表演
 
@@ -132,7 +136,7 @@ export class PetStage {
     this.holder.name = 'pet_holder';
     this.scene.add(this.holder);
 
-    // 點擊角色 → 表演（或一次性回應）；左右拖曳 → 轉動看造型
+    // 點擊角色 → 轉正看著人並表演（或一次性回應）；左右拖曳 → 轉動看造型
     this.ray = new THREE.Raycaster();
     let down = null;
     this.drag = null;
@@ -146,6 +150,7 @@ export class PetStage {
       if (!d.on) {
         if (Math.abs(e.clientX - d.x) <= 6) return;
         d.on = true;
+        this.gaze = false;
         r.domElement.style.cursor = 'grabbing';
         this.emit('turn');
       }
@@ -395,7 +400,15 @@ export class PetStage {
   poke() {
     if (this.opts.live && this.pet.state !== 'comfort') this.perform(); // 安撫時不鬧它，只輕輕回應
     else this.pet.poke();
+    if (this.opts.live) this.lookAtViewer();
     this.emit('poke', this.def);
+  }
+  // 平常側著身；點擊互動時轉到正對鏡頭，和人對看
+  lookAtViewer() {
+    const d = this.camera.position.clone().sub(this.controls.target);
+    this.turnGoal = Math.atan2(d.x, d.z);
+    this.turnHold = GAZE;
+    this.gaze = true;
   }
   // 角色專屬表演（貝貝躲貓貓、月眠兔溜月亮…），內容寫在 species/*.js 的 animate()
   perform() { this.pet.perform(); }
@@ -455,12 +468,12 @@ export class PetStage {
     this.camera.updateProjectionMatrix();
     this.controls.update();
   }
-  setView(v) { if (v in VIEWS) { this.view = v; this.rotateMode && this.setRotateMode(false); this.applyView(); } }
+  setView(v) { if (v in VIEWS) { this.view = v; this.turnGoal = 0; this.gaze = false; this.rotateMode && this.setRotateMode(false); this.applyView(); } }
   setRotateMode(on) {
     this.rotateMode = !!on;
     this.controls.enableRotate = this.rotateMode;
     this.controls.enableZoom = this.rotateMode;
-    if (on) this.turnGoal = 0;
+    if (on) { this.turnGoal = 0; this.gaze = false; }
     this.touchMode();
     if (!on) this.applyView();
     this.emit('rotate', this.rotateMode);
@@ -515,17 +528,22 @@ export class PetStage {
     this.tickFx(dt, t);
     this.controls.update();
     // 只有畫這一格時轉過去，畫完就擺正：量尺寸、配件垂墜、同步到螢幕的圖都還是正面
-    const face = (a) => { this.holder.rotation.y = a; this.holder.updateWorldMatrix(false, false); };
-    if (this.turn) face(this.turn);
+    const h3 = this.holder, turned = this.turn || this.lookUp;
+    if (turned) {
+      h3.quaternion.setFromAxisAngle(UP, this.turn);
+      if (this.lookUp) h3.quaternion.premultiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0).applyQuaternion(this.camera.quaternion), -this.lookUp));
+    }
     this.renderer.render(this.scene, this.camera);
-    if (this.turn) face(0);
+    if (turned) { h3.quaternion.identity(); h3.updateWorldMatrix(false, false); }
   }
 
   tickLive(dt) {
     const pet = this.pet;
-    if (!this.drag && (this.turnHold -= dt) <= 0) this.turnGoal = 0;
-    this.turn = damp(this.turn, this.turnGoal, this.drag ? 14 : 3.5, dt);
-    if (!this.drag && !this.turnGoal && Math.abs(this.turn) < 0.002) this.turn = 0;
+    if (this.gaze && (pet.act >= 0 || pet.react >= 0)) this.turnHold = GAZE; // 演完才開始倒數
+    if (!this.drag && (this.turnHold -= dt) <= 0) { this.turnGoal = 0; this.gaze = false; }
+    this.turn = damp(this.turn, this.turnGoal, this.drag ? 14 : this.gaze ? 6 : 3.5, dt);
+    this.lookUp = damp(this.lookUp, this.gaze ? 0.1 : 0, 5, dt);
+    if (!this.drag && !this.gaze && !this.turnGoal && Math.abs(this.turn) + this.lookUp < 0.004) this.turn = this.lookUp = 0;
     // 平靜時每隔十幾秒自己表演一次；正在看造型、建立基準、安撫時不打擾
     if (pet.act >= 0 || this.drag || this.turn || this.quiet || pet.state === 'comfort' || noMotion.matches) { this.actWait = Math.max(this.actWait, pet.act >= 0 ? 10 + Math.random() * 6 : 3); return; }
     if ((this.actWait -= dt) <= 0) this.perform();
