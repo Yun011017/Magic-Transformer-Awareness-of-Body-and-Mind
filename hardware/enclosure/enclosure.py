@@ -17,7 +17,7 @@ import os
 import cadquery as cq
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-VERSION = "v21"          # 目前版本（只記在這裡和 README 的版本表，檔名不帶版本號）
+VERSION = "v22"          # 目前版本（只記在這裡和 README 的版本表，檔名不帶版本號）
 
 # ---------------------------------------------------------------- 參數
 # ── 待量測（改這裡再重跑） ─────────────────────────────
@@ -221,17 +221,14 @@ SHELL_OUT_R = [0, 8.0, 12.0, 0, 0]
 # 底殼內腔：直壁 R_IN，底部轉角 R4（讓外面的大圓角有空間）
 SHELL_IN_PTS = [(0, FLOOR), (R_IN, FLOOR), (R_IN, Z_SPLIT + 1), (0, Z_SPLIT + 1)]
 SHELL_IN_R = [0, 4.0, 0, 0]
-# 上蓋外形：接合處一小段直邊 → 大圓頂
-Z_DOME = Z_SPLIT + 22.0   # 77.5 上蓋外頂高度（總高）
-LID_OUT_PTS = [(0, Z_SPLIT), (R_RIM, Z_SPLIT), (R_RIM, Z_SPLIT + 7.0), (34.0, Z_DOME), (0, Z_DOME)]
-LID_OUT_R = [0, 0, 12.0, 14.0, 0]
+# 上蓋外形（v22）：完整圓弧＋扇貝肋條，在 lid_scallop.py
 # 上蓋內腔：面板（到 z 43）需要直壁 R_IN，上面只剩螢幕和壓片，內腔跟著圓頂縮
 LID_IN_PTS = [(0, Z_SPLIT - 1), (R_IN, Z_SPLIT - 1), (R_IN, Z_SPLIT + 9.5), (32.0, Z_TOP - 2.0), (0, Z_TOP - 2.0)]
 LID_IN_R = [0, 0, 6.0, 8.0, 0]
 
-# 貝殼波浪：殼面本身高低起伏，像扇貝一樣從鉸鏈那一側（殼頂）放射出去（v11，取代 v9–v10 的凸條）
+# 貝殼波浪：殼面本身高低起伏，像扇貝一樣從鉸鏈那一側（殼頂）放射出去（v11，取代 v9–v10 的凸條；v22 起只有底殼用，上蓋改用 lid_scallop.py）
 # 做法：在旋轉外形的每一點，沿法線往外推 WAVE_A·(½+½cos) 的量，再用整張點陣內插成「一片」B-spline 曲面。
-# 只往外推，所以牆不會變薄；接合處、殼頂、鉸鏈那側和上蓋頂中心都慢慢收平。
+# 只往外推，所以牆不會變薄；接合處和鉸鏈那側都慢慢收平。
 WAVE_UMBO = (-50.0, 0.0)         # 波浪的放射中心（扇貝的殼頂）
 WAVE_A = 2.2                     # 波峰高度
 WAVE_PITCH = 15.0                # 波峰間隔（度，從殼頂看）
@@ -333,13 +330,6 @@ def shell_outer():
                          lambda x, y, z: smoothstep(4.0, 9.0, z) * (1 - smoothstep(Z_SPLIT - 9.0, Z_SPLIT - 5.0, z)))
 
 
-def lid_outer():
-    """上蓋外形（有波浪）：頂上 r ≤ 4 是平的小圓片，波浪在分模面上 1–4 長出來、頂中心 r 4–18 慢慢收平"""
-    return wavy_revolved(LID_OUT_PTS, LID_OUT_R,
-                         lambda r, z: r > 4.0 and (z > Z_SPLIT + 1e-6 or r > R_RIM - 0.01),
-                         lambda x, y, z: smoothstep(Z_SPLIT + 1.0, Z_SPLIT + 4.0, z) * smoothstep(4.0, 18.0, math.hypot(x, y)))
-
-
 # GSR 指套線收納溝：在底殼加厚的上緣挖一圈（蓋上時被上蓋邊緣蓋住）
 GSR_CH_R = (48.0, 53.0)
 GSR_CH_Z0 = Z_SPLIT - 12.0
@@ -349,14 +339,13 @@ LID_TAB_W, LID_TAB_L = 16.0, 5.0                     # 上蓋前面的開蓋把�
 
 
 # ---------------------------------------------------------------- 底殼
-def bottom_shell(outer=None):
-    """outer：換用別的外形實體（預設 shell_outer()），給 shell_scallop.py 試不同外表面用。"""
+def bottom_shell():
     # v7：外殼本體用「剖面旋轉」做，底部 R2 圓角是軸朝 +Z 的環面。
     # v6 以前用 fillet() 做圓角，產生的環面軸朝 −Z，Onshape（Parasolid）匯入會把整個底殼標成有錯
     # （連只有外殼本體、沒有任何其他特徵的測試件都是紅的；上蓋的圓角軸朝 +Z 就沒事）。
     # 2026-12-12 在 Onshape 比較 5 種做法確認：revolve 正常，fillet 是紅的。
     # v8：外形、內腔各自用剖面旋轉做，再相減
-    s = (outer or shell_outer()).cut(revolved(SHELL_IN_PTS, SHELL_IN_R))
+    s = shell_outer().cut(revolved(SHELL_IN_PTS, SHELL_IN_R))
     # PCB 銅柱（M3 熱熔螺母 Ø4.0×6）
     for xy in H_HOLES:
         s = s.union(cyl(3.5, FLOOR - 0.1, PCB_Z0, xy))
@@ -470,11 +459,10 @@ def bottom_shell(outer=None):
 
 
 # ---------------------------------------------------------------- 上蓋（外面素面，裡面裝螢幕面板）
-def top_lid(outer=None, skin=None):
-    """outer：換用別的外形實體（預設 lid_outer()）；skin：螺絲柱頂端切齊用的旋轉體，要完全埋在牆裡。
-    兩個都是給 lid_scallop.py 試不同外表面用的，不給就是原本的上蓋。"""
-    # v8：圓頂外形、內腔都用剖面旋轉做
-    s = (outer or lid_outer()).cut(revolved(LID_IN_PTS, LID_IN_R))
+def top_lid():
+    # v22：外形是圓弧扇貝（lid_scallop.py），內腔用剖面旋轉做
+    import lid_scallop
+    s = lid_scallop.lid_outer().cut(revolved(LID_IN_PTS, LID_IN_R))
     # 前面的開蓋把手（貝殼盒那種小舌頭），和底殼的拇指凹口對齊
     tab = (cq.Workplane("XZ")
            .polyline([(R_RIM - 3.0, Z_SPLIT), (R_RIM + LID_TAB_L, Z_SPLIT),
@@ -491,8 +479,8 @@ def top_lid(outer=None, skin=None):
                           FACE_Z + TOP_T, Z_TOP - 1.9)
         # v8：伸進牆裡 1.5 mm（內腔上緣是圓弧，只伸 0.5 會和圓弧幾乎相切）
         # 用比外形小一圈的旋轉體切齊（埋在牆裡），不要和有波浪的外表面剛好重合
-        inner_skin = [(0, Z_SPLIT), (R_RIM - 1.0, Z_SPLIT), (R_RIM - 1.0, Z_SPLIT + 7.0), (34.0, Z_DOME - 1.0), (0, Z_DOME - 1.0)]
-        s = s.union(post.intersect(cyl(R_IN + 1.5, 0, 80)).intersect(skin or revolved(inner_skin, LID_OUT_R)))
+        inner_skin = [(0, Z_SPLIT), (55.0, Z_SPLIT), (55.0, Z_SPLIT + 5.0), (34.0, Z_SPLIT + 19.0), (0, Z_SPLIT + 19.0)]
+        s = s.union(post.intersect(cyl(R_IN + 1.5, 0, 80)).intersect(revolved(inner_skin, [0, 0, 3.0, 6.0, 0])))
         s = s.cut(cyl(0.9, FACE_Z + TOP_T - 1, FACE_Z + TOP_T + 6, xy))
 
     # 鉸鏈：上蓋中間關節
@@ -691,7 +679,8 @@ if __name__ == "__main__":
         if name in PRINT_FLIP:
             out = shape.rotate((0, 0, 0), (1, 0, 0), 180)
         cq.exporters.export(out, os.path.join(HERE, "stl", f"{name}.stl"),
-                            tolerance=0.02, angularTolerance=0.15)
+                            **({"tolerance": 0.03, "angularTolerance": 0.12} if name == "top_lid"
+                               else {"tolerance": 0.02, "angularTolerance": 0.15}))
         asm.add(shape, name=name, color=cq.Color(colors[name]))
         bb = shape.val().BoundingBox()
         print(f"{name:13s} {bb.xlen:6.1f} x {bb.ylen:6.1f} x {bb.zlen:5.1f} mm  "
