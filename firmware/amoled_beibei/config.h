@@ -18,6 +18,7 @@
 
 // ---------- 訊號分析（和網頁 web/js/signal.js 相同）----------
 #define NO_BEAT_TIMEOUT_MS 3000   // 超過這段時間沒心跳 = 手指離開
+#define BOARD_HOLD_MS 30000       // 感測器板還有心率時，漏拍最多容許多久（和 HR_HOLD_WORN_MS 相同）
 #define BASELINE_MS 10000         // 建立基準的時間
 #define BASELINE_AUTO_MS 3000     // 手指放上幾秒後自動開始建立基準
 #define GSR_LEVEL1 0.04f          // 和基準差多少 V 算「有變化」

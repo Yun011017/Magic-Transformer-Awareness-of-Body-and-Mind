@@ -307,7 +307,10 @@ bool wsConnected = false;
 
 const char *LEVEL_TEXT[3] = {"平穩", "有變化", "變化明顯"};
 
-bool fingerOn(uint32_t now) { return sig.lastBeatAt && now - sig.lastBeatAt < NO_BEAT_TIMEOUT_MS; }
+// 感測器板還有可靠的心率（bpm > 0）時，漏幾拍也當作手指還在，數字才不會一直閃成 --
+bool fingerOn(uint32_t now) {
+  return sig.lastBeatAt && now - sig.lastBeatAt < (sig.bpm > 0 ? BOARD_HOLD_MS : NO_BEAT_TIMEOUT_MS);
+}
 float gsrDelta() { return (sig.hasBaseline && sig.gsr >= 0) ? sig.gsr - sig.baseGsr : 0; }
 int level() {
   if (!sig.hasBaseline) return 0;
