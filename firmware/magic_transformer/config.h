@@ -61,11 +61,49 @@
 
 // ---------- 心跳偵測 ----------
 #define BEAT_REFRACTORY_MS 300  // 兩次心跳最短間隔，避免重複觸發
-#define BEAT_TIMEOUT_MS 3000    // 超過 3 秒沒心跳 → 手指離開
-#define BPM_AVG_COUNT 5
+#define PULSE_STABLE_MS 20      // 脈衝要維持這麼久才算心跳（實測心跳脈衝約 150 ms 以上），濾掉雜訊
+
+// ---------- 心率顯示值（heart_rate.h） ----------
+#define HR_WINDOW_MS 12000     // 看最近多久的脈衝
+#define HR_IBI_MIN_MS 450      // 心跳週期下限（約 133 BPM）
+#define HR_IBI_MAX_MS 1400     // 心跳週期上限（約 43 BPM）
+#define HR_MATCHES 4           // 至少幾個間隔符合同一個週期
+#define HR_MATCH_RATIO 0.7f    // 而且要占全部間隔的比例
+#define HR_TOLERANCE 0.15f     // 間隔和週期的容許誤差
+#define HR_JUMP_RATIO 0.15f    // 和目前數字差超過這個比例，要連續確認才換
+#define HR_JUMP_CONFIRM 4
+#define HR_HOLD_WORN_MS 30000  // 戴著 GSR 指套、訊號不穩時，上一個可靠的數字最多保留多久
+#define HR_HOLD_MS 8000        // 沒戴指套時最多保留多久
+#define HR_FORGET_MS 60000     // 超過這麼久就當成新的量測
 
 // ---------- GSR 分級（GSR_OUT 與基準的電壓差，單位 V） ----------
 // 實際 Grove GSR 感測器緊張時只變動約 0.1 V，所以改用絕對電壓差分級
 #define GSR_BASELINE_MS 10000
 #define GSR_LEVEL1 0.04f  // |ΔV| ≥ 0.04 V → 有變化
 #define GSR_LEVEL2 0.10f  // |ΔV| ≥ 0.10 V → 變化明顯
+
+// ---------- 手指套好、放好的判斷（wear_detect.h） ----------
+// 開機後只亮彩色燈、不震動；GSR 指套套好、PPG 手指也放好，才震兩下，再開始心跳回饋
+// 數值依 2026-12-27 在實機錄的讀值調整（firmware/tests/wear_detect 有同一段讀值的測試）
+#define GSR_WEAR_TAU_S 2.0f           // 判斷用的平滑時間（秒）
+#define GSR_WORN_DROP 0.020f          // 比沒戴時低這麼多（V）就算戴好；沒戴就觸發就調大
+#define GSR_DRIFT_V_PER_S 0.0002f     // 沒戴時允許的緩慢下降（實測開機後約 0.01 V／分鐘）
+#define GSR_REMOVE_RISE 0.040f        // 戴著時快速回升這麼多（V）就算拿下來
+#define GSR_WORN_DRIFT_V_PER_S 0.001f // 戴著時允許的緩慢回升
+#define WEAR_WINDOW_MS 10000   // 看最近多久的脈衝
+#define WEAR_MATCHES 4         // 至少幾個間隔符合同一個心跳週期
+#define WEAR_MATCH_RATIO 0.7f  // 而且要占全部間隔的比例
+#define WEAR_TOLERANCE 0.15f   // 間隔和週期的容許誤差
+#define WEAR_IBI_MIN_MS 500    // 心跳週期下限（120 BPM）
+#define WEAR_IBI_MAX_MS 1300   // 心跳週期上限（約 46 BPM）
+#define WEAR_LOST_MS 20000     // 超過這段時間沒有像心跳的脈衝 → 手指離開，回到彩色燈、停震動，等下一次戴好
+
+// 手指還沒放好時的彩色燈
+#define IDLE_LEVEL 140         // 亮度 0～255（再乘上 WS2812_BRIGHT），0 = 不亮
+#define IDLE_TURN_MS 8000      // 彩虹轉一圈的時間
+
+// 戴好時的歡迎效果
+#define WELCOME_BUZZ_MS 200    // 每一下震動的時間
+#define WELCOME_GAP_MS 200     // 兩下之間的間隔
+#define WELCOME_MS 2000        // 彩色燈時間，結束後進入原本的心跳回饋
+#define LED_INTERVAL_MS 20     // 燈環更新間隔

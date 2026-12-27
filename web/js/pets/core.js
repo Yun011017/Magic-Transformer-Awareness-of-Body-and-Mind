@@ -3,7 +3,7 @@
 // 每隻角色（species/*.js）都繼承 Creature，並且：
 //   - 在 build() 裡建立身體與活動部位，放進 this.parts（有清楚的名字）
 //   - 用 this.mount(name, parent, position) 建立配件掛載點（mount_head、mount_neck…）
-//   - 實作 animate(P) 讓各部位依狀態擺動
+//   - 實作 animate(P) 讓各部位依狀態擺動；P.act（0→1）是角色專屬表演的進度，-1 代表沒在表演
 // 共用的呼吸、漂浮、眨眼、水晶心跳亮度、狀態平滑過渡都在這裡處理。
 
 import * as THREE from 'three';
@@ -12,6 +12,9 @@ export const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const Zaxis = V(0, 0, 1);
 export const damp = (cur, target, k, dt) => cur + (target - cur) * (1 - Math.exp(-k * dt));
 export const bump = (k) => (k <= 0 || k >= 1 ? 0 : Math.sin(Math.PI * k)); // 0→1→0
+// 表演的時間軸（k = P.act；沒在表演時是 -1，兩個都會是 0）
+export const ease = (k, a, b) => { const c = Math.max(0, Math.min(1, (k - a) / (b - a))); return c * c * (3 - 2 * c); }; // a→b 之間平順地 0→1
+export const span = (k, a, b, c, d) => ease(k, a, b) * (1 - ease(k, c, d)); // a→b 升起、停住、c→d 收回
 
 // ---------- 材質（共用快取） ----------
 const matCache = new Map();
@@ -224,10 +227,15 @@ export class Creature {
     this.root.name = `${def.id}_root`;
     this.motion = new THREE.Group(); // 共用的呼吸、漂浮、縮起都套在這層
     this.motion.name = 'motion';
-    this.root.add(this.motion);
+    // 表演時整隻縮小、轉身用這層；跳高才用 motion（圓形螢幕拍動畫時會把 motion 歸零）
+    this.actor = new THREE.Group();
+    this.actor.name = 'actor';
+    this.actor.add(this.motion);
+    this.root.add(this.actor);
     this.parts = {};
     this.mounts = {};
     this.crystals = [];
+    this.props = [];
     this.floating = !!def.floating; // 浮空角色：下方顯示淡青色光環
     this.hover = def.hover ?? 0;
     this.state = 'calm';
@@ -236,6 +244,9 @@ export class Creature {
     this.mood = null; // 平靜時的細部表情：'sleep' 打瞌睡（沒放手指）、'curious' 好奇（訊號有變化）
     this.react = -1; // 點擊回應進度（秒），-1 表示沒有
     this.reactDur = def.reactDur ?? 1.4;
+    this.act = -1; // 專屬表演進度 0→1，-1 表示沒有
+    this.actDur = 4.5; // 表演秒數，各角色在 build() 裡設定
+    this.actStars = null; // [起, 迄]：表演到這段時冒小星星
     this.arousal = 0.3;
     this.arousalTarget = 0.3;
     this.glow = 0;
@@ -256,6 +267,17 @@ export class Creature {
     this.parts[name] = obj;
     return obj;
   }
+
+  // 表演用的小道具（泡泡、火花、星星）：animate() 裡設 visible 才出現
+  // 沒出現時縮成一點、收在身體中心 home，量外形（縮圖、取景、同步到螢幕）才不會被撐大
+  prop(name, obj, parent, home) {
+    this.part(name, obj, parent);
+    this.props.push({ obj, home });
+    obj.visible = false;
+    this.stow();
+    return obj;
+  }
+  stow() { for (const { obj, home } of this.props) if (!obj.visible) { obj.position.copy(home); obj.scale.setScalar(0.001); } }
 
   // 配件掛載點：配件會跟著這個節點的父層一起動
   mount(name, parent, pos, rot) {
@@ -283,6 +305,7 @@ export class Creature {
   heartbeat() { this.glow = 1; }
   setMood(m) { this.mood = m; }
   poke() { this.react = 0; }
+  perform() { if (this.act < 0) this.act = 0; }
 
   // 每一幀呼叫
   update(dt, t) {
@@ -291,6 +314,8 @@ export class Creature {
     this.arousal = damp(this.arousal, this.arousalTarget, 1.5, dt);
     this.glow = Math.max(0, this.glow - dt * 2.5);
     if (this.react >= 0) { this.react += dt; if (this.react > this.reactDur) this.react = -1; }
+    // 表演到一半轉成安撫時快轉收尾，不會突然跳回原位
+    if (this.act >= 0) { this.act += (dt / this.actDur) * (this.state === 'comfort' ? 5 : 1); if (this.act > 1) this.act = -1; }
 
     const a = this.arousal;
     const speed = 0.75 + a * 0.7 + this.w.happy * 0.45 - this.w.comfort * 0.3;
@@ -298,8 +323,9 @@ export class Creature {
     const shrink = this.w.comfort * (0.45 + 0.55 * Math.exp(-this.stateT / 6));
     const P = {
       t, dt, a, speed,
-      calm: this.w.calm, happy: this.w.happy, comfort: this.w.comfort, shrink,
+      calm: this.w.calm, happy: this.w.happy * (1 - span(this.act, 0, 0.08, 0.92, 1)), comfort: this.w.comfort, shrink,
       react: this.react >= 0 ? this.react / this.reactDur : -1,
+      act: this.act,
       beat: this.glow,
     };
     P.r = P.react >= 0 ? bump(P.react) : 0; // 點擊回應的強度 0→1→0
@@ -307,15 +333,16 @@ export class Creature {
     // 共用：呼吸、漂浮、縮起
     // 安撫時改成很慢、比較深的呼吸（看得出在「吸——吐——」）
     const bRate = 1.6 * speed * (1 - this.w.comfort * 0.45);
+    const joy = P.happy; // 表演時先不彈跳，動作才不會打架
     const breath = Math.sin(t * bRate) * (0.018 + a * 0.012 + this.w.comfort * 0.022);
     const s = 1 - shrink * 0.16;
     // 開心：彈跳時有一點壓扁拉長
     const hopK = Math.abs(Math.sin(t * 4.2));
-    const squash = this.w.happy * (hopK < 0.25 ? (0.25 - hopK) * 0.25 : 0);
+    const squash = joy * (hopK < 0.25 ? (0.25 - hopK) * 0.25 : 0);
     this.motion.scale.set(s * (1 + breath + squash), s * (1 - breath * 0.6 - squash) + this.glow * 0.015, s * (1 + breath + squash));
     const bob = this.floating ? Math.sin(t * 1.1 * speed) * (0.04 + a * 0.02) * (1 - shrink * 0.6) : 0;
-    this.motion.position.y = this.hover + bob - shrink * 0.05 + this.w.happy * hopK * 0.07;
-    this.motion.rotation.z = this.w.happy * Math.sin(t * 2.1) * 0.06;
+    this.motion.position.y = this.hover + bob - shrink * 0.05 + joy * hopK * 0.07;
+    this.motion.rotation.z = joy * Math.sin(t * 2.1) * 0.06;
     this.motion.rotation.x = shrink * 0.08; // 安撫：微微低頭
 
     // 共用：眨眼、開心眼、縮起時眼睛微瞇
@@ -334,6 +361,7 @@ export class Creature {
     for (const c of this.crystals) c.material.emissiveIntensity = 0.22 + this.glow * 0.9 + this.w.happy * 0.08;
 
     this.animate(P);
+    this.stow();
   }
 
   animate() {}

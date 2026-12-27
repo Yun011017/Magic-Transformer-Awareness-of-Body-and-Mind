@@ -11,13 +11,21 @@ export class ScreenUsbLink {
     this.waiters = [];   // {test, resolve}
     this.onLine = null;
     this.onClose = null;
+    this.info = null;    // 螢幕回報的 hello（fw、settingsRev…）；確認是圓形螢幕之後才有
+    this.opening = null; // 正在選序列埠或等螢幕回應
   }
 
-  get connected() { return !!this.port?.writable; }
+  // 序列埠開著，而且已經確認對方是圓形螢幕
+  get connected() { return !!this.port?.writable && !!this.info; }
 
   // 跳出序列埠選擇視窗（必須在按鈕點擊時呼叫），打開後確認對方是圓形螢幕
-  async open() {
-    if (this.connected) return;
+  open() {
+    if (this.connected) return Promise.resolve();
+    this.opening ||= this.openPort().finally(() => { this.opening = null; });
+    return this.opening;
+  }
+
+  async openPort() {
     const port = await navigator.serial.requestPort();
     await port.open({ baudRate: 115200 });
     this.port = port;
@@ -70,7 +78,7 @@ export class ScreenUsbLink {
   }
 
   async writeNow(obj) {
-    if (!this.connected) throw new Error('closed');
+    if (!this.port?.writable) throw new Error('closed');
     const data = new TextEncoder().encode(JSON.stringify(obj) + '\n');
     const w = this.port.writable.getWriter();
     try {
@@ -107,6 +115,7 @@ export class ScreenUsbLink {
     const port = this.port;
     if (!port) return;
     this.port = null;
+    this.info = null;
     try { await this.reader?.cancel(); } catch {}
     try { await port.close(); } catch {}
     this.onClose?.();

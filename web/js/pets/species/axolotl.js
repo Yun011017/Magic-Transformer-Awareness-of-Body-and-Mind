@@ -1,7 +1,8 @@
 // 02 泡泡螈：淡薄荷色圓身體、左右各三支粉色外鰓、短小四肢、扁平尾鰭、胸前水晶
 import * as THREE from 'three';
-import { Creature, V, mat, lowBall, crystal, crystalMat, Surface, buildFace } from '../core.js';
+import { Creature, V, mat, lowBall, crystal, crystalMat, Surface, buildFace, shineMat, ease, span } from '../core.js';
 
+const bubbleMat = () => mat('#e4f8ff', { transparent: true, opacity: 0.42, roughness: 0.1, flatShading: false, depthWrite: false });
 const TAIL_Y = -0.62; // 尾鰭朝左後方伸出（正面看得到）
 
 export class BubbleAxolotl extends Creature {
@@ -49,6 +50,20 @@ export class BubbleAxolotl extends Creature {
 
     this.mount('head', this.motion, V(0, BC.y + BR.y - 0.02, 0));
     this.mount('neck', this.motion, surf.point(0, -0.12, 0.01));
+
+    // 表演用的泡泡：平常藏起來
+    this.mouth = surf.point(0, -0.06, 0.02);
+    this.bubbles = [[-0.27, 0.08, 0.17], [0.16, 0.2, 0.09], [0.36, 0.1, 0.11]].map(([x, y, size], i) => {
+      const b = this.prop(`act_bubble_${i + 1}`, new THREE.Group(), this.actor, this.surf.c);
+      b.add(new THREE.Mesh(new THREE.IcosahedronGeometry(1, 2), bubbleMat()));
+      const shine = new THREE.Mesh(new THREE.SphereGeometry(0.16, 8, 6), shineMat());
+      shine.position.set(-0.42, 0.5, 0.62);
+      b.add(shine);
+      b.userData = { x, y, size };
+      return b;
+    });
+    this.actDur = 5.2;
+    this.actStars = [0.84, 0.92];
   }
 
   animate(P) {
@@ -66,5 +81,23 @@ export class BubbleAxolotl extends Creature {
     // 開心時小跳
     this.motion.position.y += r * 0.12;
     this.motion.rotation.z += Math.sin(t * 6) * 0.05 * r;
+
+    // 表演「吹泡泡」：吸飽氣鼓起來、鰓張開 → 從嘴邊吹出一顆大泡泡和兩顆小的 → 泡泡飄走，開心搖尾巴
+    const k = P.act;
+    const puff = span(k, 0.04, 0.2, 0.26, 0.5), blow = span(k, 0.24, 0.32, 0.54, 0.62), glad = span(k, 0.66, 0.74, 0.88, 1);
+    this.actor.scale.set(1 + puff * 0.09 - blow * 0.03, 1 + puff * 0.07 - blow * 0.03, 1 + puff * 0.07);
+    this.actor.rotation.x = blow * 0.1 - puff * 0.1;
+    this.actor.rotation.z = glad * Math.sin((k - 0.66) * 50) * 0.09;
+    for (const g of this.gills) g.rotation.z += (puff * 0.35 - blow * 0.15 + glad * 0.2) * g.userData.sx;
+    tail.rotation.y += glad * Math.sin((k - 0.66) * 60) * 0.45;
+    this.bubbles.forEach((b, i) => {
+      const { x, y, size } = b.userData, at = 0.27 + i * 0.09, grow = ease(k, at, at + 0.22), up = ease(k, at + 0.2, at + 0.44), pop = ease(k, at + 0.4, at + 0.45);
+      b.visible = k > at && pop < 1;
+      const s = size * grow * (1 + pop * 0.35);
+      b.scale.set(s * (1 + Math.sin(k * 40 + i) * 0.05), s * (1 - Math.sin(k * 40 + i) * 0.05), s);
+      b.position.set(this.mouth.x + x * (0.3 + up), this.mouth.y + (y + 0.3) * up + Math.sin(k * 14 + i) * 0.02 * up, this.mouth.z + s + 0.02);
+    });
+    if (k > 0.66 && k < 0.95) this.showFace({ smile: true, rosy: 1 });
+    else if (puff > 0.5) this.showFace({ rosy: 1 });
   }
 }

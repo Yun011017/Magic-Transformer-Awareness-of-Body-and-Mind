@@ -2,6 +2,7 @@
 // 負責：渲染器、燈光、相機自動取景、背景場景、浮空光環／接觸陰影、點擊互動、
 //      配件穿脫（佔用位置重疊才互斥，換角色時整套重新適配）、縮圖、GLB 匯出，以及對外 API：
 //      setPetState(state) / setHeartRate(bpm) / triggerHeartbeat() / setArousalLevel(value)
+// opts.live（魔法變身器首頁、角色展示頁）：角色會做專屬表演，左右拖曳可以轉動看造型
 
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
@@ -17,6 +18,10 @@ import { tickDrape } from './drape.js';
 const sceneById = (id) => SCENES.find((s) => s.id === id);
 const sameSet = (a, b) => SETS.some((s) => s.items.includes(a) && s.items.includes(b));
 const VIEWS = { front: 0, three_quarter: 0.5 };
+const TURN = 1.35; // 拖曳最多轉到離鏡頭正面約 77 度
+const GAZE = 2.5; // 點擊互動演完後，再看著人幾秒才轉回側面
+const UP = new THREE.Vector3(0, 1, 0);
+const noMotion = matchMedia('(prefers-reduced-motion: reduce)');
 
 function softTexture(inner, outer) {
   const c = document.createElement('canvas');
@@ -35,7 +40,7 @@ function softTexture(inner, outer) {
 export class PetStage {
   /**
    * @param {HTMLElement} container 放 canvas 的元素
-   * @param {object} opts { transparent: 背景用 CSS 圖片時設 true, insets: {top,bottom} 上下預留比例 }
+   * @param {object} opts { transparent: 背景用 CSS 圖片時設 true, insets: {top,bottom} 上下預留比例, live: 會表演、可拖曳轉動 }
    */
   constructor(container, opts = {}) {
     this.container = container;
@@ -60,6 +65,12 @@ export class PetStage {
     this.view = 'three_quarter';
     this.rotateMode = false;
     this.zoom = 1;
+    this.turn = this.turnGoal = 0; // 拖曳轉動的角度
+    this.turnHold = 0; // 放開後停一下再轉回來
+    this.gaze = false; // 點擊互動時轉正看著人
+    this.lookUp = 0; // 看著人時微微抬頭（鏡頭比角色高一點）
+    this.actWait = 5; // 幾秒後自動表演
+    this.quiet = false; // 建立基準、呼吸情境時設 true，不自動表演
 
     const r = (this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true }));
     r.setPixelRatio(Math.min(window.devicePixelRatio, 2));
@@ -125,10 +136,30 @@ export class PetStage {
     this.holder.name = 'pet_holder';
     this.scene.add(this.holder);
 
-    // 點擊角色 → 一次性回應
+    // 點擊角色 → 轉正看著人並表演（或一次性回應）；左右拖曳 → 轉動看造型
     this.ray = new THREE.Raycaster();
     let down = null;
-    r.domElement.addEventListener('pointerdown', (e) => { down = [e.clientX, e.clientY]; });
+    this.drag = null;
+    r.domElement.addEventListener('pointerdown', (e) => {
+      down = [e.clientX, e.clientY];
+      if (opts.live && !this.rotateMode && e.isPrimary && e.button === 0) this.drag = { x: e.clientX, from: this.turnGoal, on: false };
+    });
+    r.domElement.addEventListener('pointermove', (e) => {
+      const d = this.drag;
+      if (!d || !e.isPrimary) return;
+      if (!d.on) {
+        if (Math.abs(e.clientX - d.x) <= 6) return;
+        d.on = true;
+        this.gaze = false;
+        r.domElement.style.cursor = 'grabbing';
+        this.emit('turn');
+      }
+      const mid = VIEWS[this.view] ?? 0;
+      this.turnGoal = THREE.MathUtils.clamp(d.from + (e.clientX - d.x) * 0.008, mid - TURN, mid + TURN);
+    });
+    const drop = () => { if (this.drag?.on) this.turnHold = 1.5; this.drag = null; this.touchMode(); };
+    for (const k of ['pointerup', 'pointercancel', 'lostpointercapture']) r.domElement.addEventListener(k, drop);
+    this.touchMode();
     r.domElement.addEventListener('pointerup', (e) => {
       if (!down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 6) return;
       const rect = r.domElement.getBoundingClientRect();
@@ -161,7 +192,7 @@ export class PetStage {
     this.pet.setArousal(prev?.arousalTarget ?? 0.3);
     this.holder.add(this.pet.root);
     this.ring.visible = this.ringGlow.visible = this.pet.floating;
-    this.shadow.visible = true;
+    this.shadow.visible = this.groundShadow !== false;
     if (!keepScene && !this.opts.transparent) this.setScene(def.scene);
     this.fit();
     this.emit('pet', def);
@@ -261,6 +292,10 @@ export class PetStage {
     const def = itemById(id);
     if (!this.allowed(def)) return [];
     if (this.isWorn(id)) return [];
+    const resume = this.settle(); // 用平常的姿勢判斷配件會不會擠在一起
+    try { return this.putOver(def, id, silent); } finally { resume(); }
+  }
+  putOver(def, id, silent) {
     const w = this.attach(def);
     if (!w) return [];
     const removed = this.clashWith(def, w.obj);
@@ -275,7 +310,7 @@ export class PetStage {
   remove(id) {
     this.outfit = this.outfit.filter((x) => x !== id);
     this.hidden = this.hidden.filter((d) => d.id !== id);
-    if (this.isWorn(id)) { this.detach(id); this.restack(); }
+    if (this.isWorn(id)) { const resume = this.settle(); this.detach(id); this.restack(); resume(); }
     this.changed([]);
   }
   toggle(id) { if (this.isWorn(id) || this.isHidden(id)) { this.remove(id); return []; } return this.wear(id); }
@@ -337,6 +372,7 @@ export class PetStage {
   setLight(L) {
     this.hemi.color.set(L.sky); this.hemi.groundColor.set(L.ground); this.hemi.intensity = L.hemi;
     this.key.color.set(L.key); this.key.intensity = L.keyI;
+    this.shadow.visible = this.groundShadow = L.shadow !== false; // 純黑背景不畫地上的陰影
   }
   clearScene() {
     if (this.bg) { this.scene.remove(this.bg.group); this.bg.dispose(); this.bg = null; }
@@ -361,14 +397,37 @@ export class PetStage {
   }
   triggerHeartbeat() { this.pet.heartbeat(); for (const w of this.worn.values()) w.obj.userData.beat?.(); this.emit('beat'); }
   setArousalLevel(v) { this.pet.setArousal(+v); }
-  poke() { this.pet.poke(); this.emit('poke', this.def); }
+  poke() {
+    if (this.opts.live && this.pet.state !== 'comfort') this.perform(); // 安撫時不鬧它，只輕輕回應
+    else this.pet.poke();
+    if (this.opts.live) this.lookAtViewer();
+    this.emit('poke', this.def);
+  }
+  // 平常側著身；點擊互動時轉到正對鏡頭，和人對看
+  lookAtViewer() {
+    const d = this.camera.position.clone().sub(this.controls.target);
+    this.turnGoal = Math.atan2(d.x, d.z);
+    this.turnHold = GAZE;
+    this.gaze = true;
+  }
+  // 角色專屬表演（貝貝躲貓貓、月眠兔溜月亮…），內容寫在 species/*.js 的 animate()
+  perform() { this.pet.perform(); }
+  // 量外形、拍照前先回到平常的姿勢；呼叫回傳的函式就接著演
+  settle() {
+    const pet = this.pet, act = pet.act, pose = () => { pet.update(0, this.clock.elapsedTime); pet.root.updateMatrixWorld(true); };
+    if (act < 0) return () => {};
+    pet.act = -1;
+    pose();
+    return () => { pet.act = act; pose(); };
+  }
 
   // ---------- 相機 ----------
   // 依角色在「靜止姿勢」的外框球體取景，保證耳朵、翅膀、尾巴不被裁到
   measure() {
-    const root = this.pet.root;
+    const root = this.pet.root, resume = this.settle();
     root.updateMatrixWorld(true);
     const box = new THREE.Box3().setFromObject(root, true);
+    resume();
     // 動畫會擺動，預留一點空間
     box.expandByScalar(0.08);
     // 浮空角色的光環在地面，要一起入鏡
@@ -409,13 +468,22 @@ export class PetStage {
     this.camera.updateProjectionMatrix();
     this.controls.update();
   }
-  setView(v) { if (v in VIEWS) { this.view = v; this.rotateMode && this.setRotateMode(false); this.applyView(); } }
+  setView(v) { if (v in VIEWS) { this.view = v; this.turnGoal = 0; this.gaze = false; this.rotateMode && this.setRotateMode(false); this.applyView(); } }
   setRotateMode(on) {
     this.rotateMode = !!on;
     this.controls.enableRotate = this.rotateMode;
     this.controls.enableZoom = this.rotateMode;
+    if (on) { this.turnGoal = 0; this.gaze = false; }
+    this.touchMode();
     if (!on) this.applyView();
     this.emit('rotate', this.rotateMode);
+  }
+  // 手機：左右滑是轉角色，上下滑照樣捲動頁面
+  touchMode() {
+    if (!this.opts.live) return;
+    const s = this.renderer.domElement.style;
+    s.touchAction = this.rotateMode ? 'none' : 'pan-y';
+    s.cursor = 'grab';
   }
   zoomBy(f) {
     if (this.rotateMode) {
@@ -442,6 +510,7 @@ export class PetStage {
     const dt = Math.min(this.clock.getDelta(), 0.05);
     const t = this.clock.elapsedTime;
     if (t >= this.nextBeat) { this.triggerHeartbeat(); this.nextBeat = this.bpm > 0 ? t + 60 / this.bpm : Infinity; }
+    if (this.opts.live) this.tickLive(dt);
     this.pet.update(dt, t);
     // 會輕晃的配件（觸鬚、花瓣裙、鰭紗）與垂墜動態（吊飾、珠鏈、飄帶、薄紗）：先更新世界座標，動態才知道掛點在哪
     if (this.worn.size) this.pet.root.updateMatrixWorld(true);
@@ -458,16 +527,36 @@ export class PetStage {
     this.ring.material.opacity = 0.45 + this.pet.glow * 0.3;
     this.tickFx(dt, t);
     this.controls.update();
+    // 只有畫這一格時轉過去，畫完就擺正：量尺寸、配件垂墜、同步到螢幕的圖都還是正面
+    const h3 = this.holder, turned = this.turn || this.lookUp;
+    if (turned) {
+      h3.quaternion.setFromAxisAngle(UP, this.turn);
+      if (this.lookUp) h3.quaternion.premultiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0).applyQuaternion(this.camera.quaternion), -this.lookUp));
+    }
     this.renderer.render(this.scene, this.camera);
+    if (turned) { h3.quaternion.identity(); h3.updateWorldMatrix(false, false); }
+  }
+
+  tickLive(dt) {
+    const pet = this.pet;
+    if (this.gaze && (pet.act >= 0 || pet.react >= 0)) this.turnHold = GAZE; // 演完才開始倒數
+    if (!this.drag && (this.turnHold -= dt) <= 0) { this.turnGoal = 0; this.gaze = false; }
+    this.turn = damp(this.turn, this.turnGoal, this.drag ? 14 : this.gaze ? 6 : 3.5, dt);
+    this.lookUp = damp(this.lookUp, this.gaze ? 0.1 : 0, 5, dt);
+    if (!this.drag && !this.gaze && !this.turnGoal && Math.abs(this.turn) + this.lookUp < 0.004) this.turn = this.lookUp = 0;
+    // 平靜時每隔十幾秒自己表演一次；正在看造型、建立基準、安撫時不打擾
+    if (pet.act >= 0 || this.drag || this.turn || this.quiet || pet.state === 'comfort' || noMotion.matches) { this.actWait = Math.max(this.actWait, pet.act >= 0 ? 10 + Math.random() * 6 : 3); return; }
+    if ((this.actWait -= dt) <= 0) this.perform();
   }
 
   tickFx(dt, t) {
     const w = this.pet.w;
     const top = this.topY ?? 1.2;
     const half = this.box ? (this.box.max.x - this.box.min.x) / 2 : 0.5;
-    // 開心：從身體兩側往上飄的小星星
+    // 開心、表演到高潮：從身體兩側往上飄的小星星
+    const { act, actStars } = this.pet, show = actStars && act >= actStars[0] && act <= actStars[1];
     this.sparkT -= dt;
-    if (w.happy > 0.5 && this.sparkT <= 0 && this.sparkles.length < 14) {
+    if ((w.happy > 0.5 || show) && this.sparkT <= 0 && this.sparkles.length < 14) {
       this.sparkT = 0.22;
       const colors = ['#ffe9a8', '#ffc2e2', '#bff3ea'];
       const m = new THREE.MeshBasicMaterial({ color: colors[this.sparkles.length % 3], transparent: true, opacity: 1, depthWrite: false });
@@ -501,9 +590,9 @@ export class PetStage {
   async exportGLB() {
     const [{ GLTFExporter }, { bakeInstances }] = await Promise.all([import('three/addons/exporters/GLTFExporter.js'), import('./meshio.js')]);
     const exporter = new GLTFExporter();
-    const root = this.pet.root, undo = bakeInstances(root); // 珠鏈先展開成一般網格
+    const resume = this.settle(), root = this.pet.root, undo = bakeInstances(root); // 珠鏈先展開成一般網格
     let buf;
-    try { buf = await new Promise((res, rej) => exporter.parse(root, res, rej, { binary: true, onlyVisible: true })); } finally { undo(); }
+    try { buf = await new Promise((res, rej) => exporter.parse(root, res, rej, { binary: true, onlyVisible: true })); } finally { undo(); resume(); }
     const blob = new Blob([buf], { type: 'model/gltf-binary' });
     const names = this.wornIds().map((id) => id.split('_').slice(1).join('_'));
     const file = `${this.def.id}${names.length ? '_' + names.join('+') : ''}.glb`;
@@ -526,7 +615,9 @@ export class PetStage {
     const m = await import('./meshio.js');
     const names = this.wornIds().map((id) => id.split('_').slice(1).join('_'));
     const base = `${this.def.id}${names.length ? '_' + names.join('+') : ''}`;
+    const resume = this.settle();
     const r = kind === 'fbx' ? m.fbxFromObject(this.pet.root, { name: base }) : m.objFromObject(this.pet.root);
+    resume();
     const blob = new Blob([r.text], { type: 'text/plain' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
@@ -542,7 +633,9 @@ export class PetStage {
     const { stepFromObject } = await import('./stp.js');
     const names = this.wornIds().map((id) => id.split('_').slice(1).join('_'));
     const base = `${this.def.id}${names.length ? '_' + names.join('+') : ''}`;
+    const resume = this.settle();
     const { text, faces, parts } = stepFromObject(this.pet.root, { name: base });
+    resume();
     const blob = new Blob([text], { type: 'application/step' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
