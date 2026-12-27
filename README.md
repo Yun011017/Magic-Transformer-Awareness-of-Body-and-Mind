@@ -19,8 +19,8 @@
 不用安裝，沒有硬體時會用模擬訊號：
 
 - [魔法變身器主頁](https://yun011017.github.io/Magic-Transformer-Awareness-of-Body-and-Mind/)：3D 夥伴、即時波形與四階段體驗
-- [角色與配件展示](https://yun011017.github.io/Magic-Transformer-Awareness-of-Body-and-Mind/pets.html)：九款角色，可以換裝、換背景
-- [3D 列印輸出平台](https://yun011017.github.io/Magic-Transformer-Awareness-of-Body-and-Mind/print.html)：把搭配好的角色匯出成 3MF、STL、STEP（[使用教學](https://yun011017.github.io/Magic-Transformer-Awareness-of-Body-and-Mind/print-guide.html)）
+- [角色試做頁](https://yun011017.github.io/Magic-Transformer-Awareness-of-Body-and-Mind/pets.html)：九款角色，可以換裝、換背景（[詳細說明](docs/pets.md)）
+- [3D 列印輸出平台](https://yun011017.github.io/Magic-Transformer-Awareness-of-Body-and-Mind/print.html)：把搭配好的角色匯出成 3MF、STL、STEP（[使用教學](https://yun011017.github.io/Magic-Transformer-Awareness-of-Body-and-Mind/print-guide.html)・[詳細說明](docs/print.md)）
 
 ## 實體裝置：3D 列印外殼
 
@@ -98,7 +98,9 @@ python -m http.server 8000
 | [hardware/enclosure](hardware/enclosure/README.md) | 外殼列印檔、列印設定、走線與組裝 |
 | [hardware/pcb](hardware/pcb/magic_analog_board/README.md) | 圓形類比訊號板 |
 | [firmware](firmware/README.md) | ESP32-S3 與[圓形螢幕](firmware/amoled_beibei/README.md)韌體 |
-| [docs/web.md](docs/web.md) | 網頁角色、配件與列印平台的詳細說明 |
+| [docs/web.md](docs/web.md) | 網頁怎麼放進 ESP32、主頁的 3D 夥伴 |
+| [docs/pets.md](docs/pets.md) | 角色試做頁：角色、配件、背景與 API |
+| [docs/print.md](docs/print.md) | 3D 列印輸出平台：功能與程式對照 |
 | [實驗報告](docs/report/生理訊號類比處理與回饋電路之設計、實作與驗證.md) | 完整電路設計、量測與驗證 |
 
 ## 參考資料
