@@ -62,7 +62,7 @@ python3 -m http.server 8000
 
 ## 對外 API
 
-（`window.petAPI`，之後接感測器時呼叫）：
+都在 `window.petAPI` 底下，接感測器時呼叫：
 
 | 函式 | 作用 |
 | --- | --- |
