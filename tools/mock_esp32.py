@@ -8,13 +8,14 @@
     python tools/build_web_data.py          # 先產生 data/
     python tools/mock_esp32.py              # 預設 72 BPM、GSR 0.5 V
     python tools/mock_esp32.py --bpm 120 --gsr 2
-    python tools/mock_esp32.py --fake-screen           # 再假裝有一塊圓形螢幕連著（測「同步到螢幕」）
+    python tools/mock_esp32.py --fake-screen           # 再假裝有一塊圓形螢幕連著（測「套用設定」和「同步到變身器螢幕」）
     python tools/mock_esp32.py --fake-screen-after 20  # 螢幕 20 秒後才上線（測離線 → 自動補同步）
 然後打開 http://localhost:8080
 
-設定中繼的協定和 firmware/magic_transformer/magic_transformer.ino 相同：
+設定和穿搭中繼的協定和 firmware/magic_transformer/magic_transformer.ino 相同：
     網頁 → {"cmd":"settings","rev":N,...}   板子回 {"evt":"settingsSaved","rev":N,"screenOnline":bool}
     螢幕套用後回 {"cmd":"settingsAck","rev":N}  板子廣播 {"evt":"screen","online":true,"settingsRev":N,...}
+    網頁 → {"cmd":"look","id":N,"offset":K,"data":hex}   螢幕回 {"evt":"lookAck","id":N,"next":K'}（−1 = 不接受）
 """
 import argparse
 import base64
@@ -209,6 +210,16 @@ class Handler(SimpleHTTPRequestHandler):
             self.send_text(json.dumps({"evt": "settingsSaved", "rev": BOARD["rev"], "screenOnline": online}))
             if online:
                 fake_screen_receive(BOARD["rev"])
+        elif cmd == "look":
+            if not SCREEN["online"]:
+                self.send_text(screen_status())
+                return
+            # 和 1.2 版螢幕程式一樣：沒有像素資料（例如恢復預設貝貝）就回 -1
+            n = len(o.get("data", "")) // 4
+            nxt = int(o.get("offset", 0)) + n if n else -1
+            if nxt == 3 * 160 * 160:
+                print("假螢幕：收到整套穿搭")
+            broadcast(json.dumps({"evt": "lookAck", "id": o.get("id"), "next": nxt}))
         elif cmd == "getScreen":
             self.send_text(screen_status())
         elif cmd == "baseline":

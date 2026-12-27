@@ -1,6 +1,6 @@
 // 05 芽芽靈：淡綠色種子狀身體、頭頂兩片大嫩葉、葉片領口、小根腳、金黃色胸前水晶
 import * as THREE from 'three';
-import { Creature, V, mat, lowBall, crystal, crystalMat, Surface, buildFace } from '../core.js';
+import { Creature, V, mat, lowBall, crystal, crystalMat, Surface, buildFace, ease, span, bump } from '../core.js';
 
 export class SproutSpirit extends Creature {
   build() {
@@ -52,6 +52,8 @@ export class SproutSpirit extends Creature {
     this.mount('head', stem, V(0.1, 0.04, 0.06));    // 莖旁邊（不取代葉片）
     this.mount('neck', this.motion, surf.point(0, -0.05, 0.03));
     this.mount('side', this.motion, BC.clone());
+    this.actDur = 5.2;
+    this.actStars = [0.78, 0.92];
   }
 
   animate(P) {
@@ -65,5 +67,17 @@ export class SproutSpirit extends Creature {
     }
     this.parts.stem.rotation.z = Math.sin(t * 1.1 * speed) * 0.06;
     this.motion.position.y += r * 0.16;
+
+    // 表演「葉子竹蜻蜓」：縮成一顆種子、葉子垂下 → 莖抽高、葉子像竹蜻蜓轉起來，把自己帶離地面 → 落地攤開葉子曬太陽
+    const k = P.act, stem = this.parts.stem;
+    const seed = span(k, 0.03, 0.14, 0.18, 0.28), grow = span(k, 0.2, 0.34, 0.74, 0.92), lift = span(k, 0.34, 0.46, 0.62, 0.76), sun = span(k, 0.76, 0.84, 0.92, 1), land = bump((k - 0.74) / 0.1);
+    this.actor.scale.set(1 + (seed + land * 0.6) * 0.06, 1 - (seed + land * 0.6) * 0.14 + lift * 0.04, 1 + (seed + land * 0.6) * 0.06);
+    stem.scale.y = 1 + grow * 0.35 - seed * 0.3;
+    stem.rotation.y = ease(k, 0.28, 0.76) * Math.PI * 6;
+    this.motion.position.y += lift * 0.24;
+    this.motion.rotation.z += lift * Math.sin(k * 30) * 0.06;
+    for (const l of this.leaves) l.rotation.z += l.userData.sx * (-seed * 0.7 - lift * 0.18 + sun * 0.22);
+    for (const [n, sx] of [['root_L', -1], ['root_R', 1]]) this.parts[n].rotation.x = Math.PI + lift * Math.sin(k * 60) * 0.45 * sx;
+    if (k > 0.76 && k < 0.97) this.showFace({ smile: true, rosy: 1 });
   }
 }

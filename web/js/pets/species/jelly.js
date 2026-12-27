@@ -1,8 +1,12 @@
 // 04 星鈴水母：粉藍色傘狀身體、波浪傘緣、五條短觸手、下方懸掛淡紫色水晶
 import * as THREE from 'three';
-import { Creature, V, mat, crystal, crystalMat, Surface, buildFace } from '../core.js';
+import { Creature, V, mat, crystal, crystalMat, Surface, buildFace, starGeometry, ease, span, bump } from '../core.js';
 
 const BELL_Y = 0.86; // 傘體高度（觸手末端剛好離地）
+// 表演後半段「飛起轉圈」：進度 k 時飛多高（0→1）、轉到幾度（共兩圈）
+const flyAt = (k) => span(k, 0.46, 0.6, 0.8, 0.98);
+const spinAt = (k) => ease(k, 0.48, 0.92) * Math.PI * 4;
+const LIFT = 0.24, ORBIT = 0.13;
 
 export class StarJelly extends Creature {
   build() {
@@ -67,6 +71,23 @@ export class StarJelly extends Creature {
     this.mount('head_side', bell, surf.point(0.3, 0.3, 0.0));
     this.mount('neck', bell, V(0, -0.03, 0)); // 傘緣
     this.bell = bell;
+    // 表演用的鈴聲波紋：平常藏起來
+    const home = V(0, this.hover + BELL_Y + 0.2, 0);
+    this.rings = [0, 1, 2].map((i) => {
+      const g = this.prop(`act_ring_${i + 1}`, new THREE.Mesh(new THREE.TorusGeometry(1, 0.022, 5, 40), mat('#fff0b8', { transparent: true, opacity: 0.8, emissive: '#ffe08a', emissiveIntensity: 0.7, depthWrite: false, name: `ring${i}` })), this.actor, home);
+      g.material = g.material.clone(); // 每圈各自淡出
+      g.rotation.x = Math.PI / 2;
+      return g;
+    });
+    // 飛起轉圈時灑下的光點：沿著飛過的路徑一顆一顆出現，慢慢飄落
+    const starGeo = starGeometry(0.078, 0.016);
+    this.trail = Array.from({ length: 16 }, (_, i) => {
+      const c = ['#ffe9a8', '#ffc2e2', '#bff3ea'][i % 3];
+      const st = this.prop(`act_trail_${i + 1}`, new THREE.Mesh(starGeo, mat(c, { emissive: c, emissiveIntensity: 0.4 })), this.root, home);
+      return st;
+    });
+    this.actDur = 7;
+    this.actStars = [0.56, 0.86];
   }
 
   animate(P) {
@@ -85,5 +106,40 @@ export class StarJelly extends Creature {
     const h = this.parts.crystal_hanger;
     h.rotation.z = Math.sin(t * 1.3 * speed + 1) * 0.15;
     h.rotation.x = Math.sin(t * 1.1 * speed) * 0.1;
+
+    // 表演「搖鈴小仙子」：身體當鈴鐺左右搖，水晶是鈴舌，敲一下就盪出一圈聲波
+    // → 觸手收攏往上一衝 → 觸手像裙襬張開，轉兩圈繞著飛、灑下光點 → 慢慢飄下來
+    const k = P.act;
+    const ringing = span(k, 0.03, 0.08, 0.33, 0.41), swing = Math.sin(ease(k, 0.03, 0.41) * Math.PI * 4) * ringing;
+    const squeeze = bump((k - 0.38) / 0.12), dart = span(k, 0.46, 0.54, 0.56, 0.64), open = span(k, 0.53, 0.63, 0.84, 0.99);
+    const fly = flyAt(k), spin = spinAt(k);
+    this.bell.rotation.z = swing * 0.26;
+    this.bell.scale.x *= 1 + squeeze * 0.1 - dart * 0.08 + open * 0.05; this.bell.scale.z *= 1 + squeeze * 0.1 - dart * 0.08 + open * 0.05;
+    this.bell.scale.y *= 1 - squeeze * 0.16 + dart * 0.1;
+    this.motion.position.y += fly * LIFT;
+    this.actor.position.set(Math.sin(spin) * ORBIT * fly, 0, (Math.cos(spin) - 1) * ORBIT * fly);
+    this.actor.rotation.set(0, spin, open * 0.13);
+    h.rotation.z -= swing * 0.95;
+    h.rotation.x -= open * 0.5; // 轉起來時水晶往外甩
+    for (const tn of this.tents) {
+      const { i } = tn.userData, side = i - 2;
+      tn.rotation.z += -swing * 0.4 + side * (open * 0.24 - dart * 0.06);
+      tn.rotation.x += open * (i % 2 ? 0.5 : -0.4);
+    }
+    this.trail.forEach((st, i) => {
+      const at = 0.5 + i * 0.024, life = (k - at) / 0.17, a = spinAt(at) + Math.PI * 0.9;
+      st.visible = life > 0 && life < 1;
+      st.scale.setScalar(Math.min(1, life * 6) * (1 - life * life));
+      st.position.set(Math.sin(spinAt(at)) * ORBIT + Math.sin(a) * 0.64, this.hover + BELL_Y - 0.12 + flyAt(at) * LIFT - life * 0.3 + (i % 4) * 0.05, Math.cos(a) * 0.64);
+      st.rotation.set(0, 0.3, life * 3 + i);
+    });
+    this.rings.forEach((g, i) => {
+      const u = ease(k, 0.09 + i * 0.09, 0.26 + i * 0.09);
+      g.visible = u > 0 && u < 1;
+      g.position.y = BELL_Y - 0.02 + this.motion.position.y;
+      g.scale.setScalar(0.5 + u * 0.32);
+      g.material.opacity = 0.85 * (1 - u);
+    });
+    if (k > 0.5 && k < 0.97) this.showFace({ smile: true, rosy: 1 });
   }
 }

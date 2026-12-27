@@ -1,7 +1,7 @@
 // 07 浮光魟：有厚度的淡紫藍色身體，雙翼和身體連成一片、邊緣圓潤，漸細的捲曲尾巴，額頭及尾端薄荷色水晶
 // 朝向：背面（臉）朝向鏡頭，頭朝上，像在水裡往上游
 import * as THREE from 'three';
-import { Creature, V, mat, crystal, crystalMat, Surface, buildFace } from '../core.js';
+import { Creature, V, mat, crystal, crystalMat, Surface, buildFace, ease, span } from '../core.js';
 import { TOP, BELLY, FORM, TAIL, rayGeometry, rayFit, finForm } from './ray_shape.js';
 import { refit, settle, shift, boundsOf, motionsOf } from '../refit.js';
 
@@ -70,6 +70,8 @@ export class GlowRay extends Creature {
     this.mount('tail', this.tailSegs[3], V(0, -0.03, 0));
     this.flap(null);
     this.wag(0, 1, 0);
+    this.actDur = 5.4;
+    this.actStars = [0.45, 0.8];
   }
 
   // 五官：從正前方投影到新的臉上，正面看是圓的，側面看順著斜面
@@ -252,13 +254,21 @@ export class GlowRay extends Creature {
     const { t, speed, happy, shrink, r } = P;
     // 雙翼上下波動，波從身體往翼尖傳；開心時大幅拍動；緊張時往下收攏
     const rate = (1.6 + happy * 2 + r * 4) * speed, amp = 0.32 + happy * 0.2 + r * 0.25;
-    this.flap((k) => smooth(k * 1.6) * (Math.sin(t * rate - k * 1.1) * amp * (1 - shrink * 0.6) - shrink * 0.75));
-    this.wag(t * 2 * speed, 1 + shrink * 0.5, 0.12);
+    // 表演「翻身滑翔」：先往兩邊各滑一段、大大拍翼 → 雙翼收攏轉一整圈露出肚子 → 張開翅膀停住
+    const a = P.act, sweep = span(a, 0.03, 0.12, 0.38, 0.48), tuck = span(a, 0.42, 0.52, 0.7, 0.8), show = span(a, 0.74, 0.82, 0.9, 1);
+    this.flap((k) => smooth(k * 1.6) * (Math.sin(t * rate - k * 1.1) * amp * (1 - shrink * 0.6) * (1 - Math.max(sweep, tuck, show)) - shrink * 0.75
+      + sweep * Math.sin(a * 48 - k * 1.1) * 0.6 - tuck * 0.55 + show * 0.4));
+    this.wag(t * 2 * speed, 1 + shrink * 0.5 - tuck * 0.35, 0.12 + sweep * 0.12);
     // 開心：滑翔（左右滑動＋側傾）
     const glide = happy * Math.sin(t * 1.5) + r * Math.sin(P.react * Math.PI * 2);
     this.lean.position.x = glide * 0.25;
     this.lean.rotation.z = -glide * 0.25;
     this.lean.rotation.x = shrink * 0.2;
+    const side = sweep * Math.sin(ease(a, 0.03, 0.48) * Math.PI * 2);
+    this.lean.position.x += side * 0.16;
+    this.lean.rotation.z -= side * 0.36;
+    this.lean.rotation.y = ease(a, 0.46, 0.78) * Math.PI * 2;
+    if (a > 0.76 && a < 0.97) this.showFace({ smile: true, rosy: 1 });
   }
 
   // 半垂的眼睛自帶眼球（見 setFace），原本的眼球先收起來

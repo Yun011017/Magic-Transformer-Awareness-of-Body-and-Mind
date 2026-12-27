@@ -5,7 +5,10 @@ import { SCREEN_GLYPHS } from './screen_glyphs.js';
 export const SETTINGS_VERSION = 1;
 const STORE_KEY = 'screenSettings';
 const SYNC_KEY = 'screenLastSync';
+export const ECO_BRIGHT = 30;   // 省電模式的亮度上限（%）
 
+// 角色、背景（下面的 BACKGROUNDS）：只影響螢幕內建的貝貝。設定頁不再提供選項（改在主畫面搭配），
+// 但欄位照舊送出目前存著的值，套用設定時才不會把螢幕原本的樣子改掉
 // 角色：之後加新角色時在這裡加一項（韌體 CHARACTER_KEYS 也要加）
 export const CHARACTERS = { beibei: '貝貝' };
 
@@ -47,6 +50,7 @@ export const DEFAULTS = {
   bright: 78,
   flip: true,
   dim: true,
+  eco: false,   // 省電模式：1.2 版以前的螢幕程式會忽略這一欄
   nick: '',
 };
 

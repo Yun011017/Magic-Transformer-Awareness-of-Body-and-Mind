@@ -3,14 +3,16 @@ import { SignalState, CONFIG, LEVEL_TEXT } from './signal.js';
 import { drawPpg, drawGsr, drawHistory } from './charts.js';
 import { Pet3D } from './pet3d.js';
 import { PETS, petById } from './pets/data.js';
-import { BACKGROUNDS } from './backgrounds.js';
+import { BACKGROUNDS, bgCss } from './backgrounds.js';
 import {
-  CHARACTERS as SCREEN_CHARACTERS, PALETTES, BACKGROUNDS as SCREEN_BACKGROUNDS, BREATHS, DEFAULTS, normalize, validate, toMessage,
+  PALETTES, BREATHS, DEFAULTS, ECO_BRIGHT, normalize, validate, toMessage,
   loadSettings, saveSettings, loadLastSync, saveLastSync,
 } from './screen_settings.js';
 import { ScreenPreview } from './screen_preview.js';
 import { ScreenUsbLink, usbSupported } from './screen_usb.js';
 import { appearancePixels, sendAppearance } from './screen_appearance.js';
+import { lookFrames } from './look_frames.js';
+import { LookState, LOOK_TEXT, lookSig } from './look_state.js';
 import { mountOutfitPanel } from './pets/outfit_ui.js';
 import { mountFavorites } from './pets/favorites.js';
 
@@ -36,8 +38,9 @@ const scenarioResults = {}; // key -> {bpm, gsrDelta}
 // ---------- 訊號來源 ----------
 function setStatus(kind, text) {
   const el = $('connStatus');
-  el.className = 'status ' + kind;
-  el.textContent = text;
+  const sim = kind === 'on' && source instanceof SimSource;   // 沒有接感測器，數字是模擬的
+  el.className = 'status ' + (sim ? 'sim' : kind);
+  el.textContent = sim ? '模擬訊號' : text;
 }
 
 function onFrame(f) { state.push(f); }
@@ -84,6 +87,7 @@ function choosePet(id, { keepBg = false } = {}) {
   setThumb($('petCur'), id);
   lineHold = 0;
 }
+let onBgChange = null;
 function chooseBg(id) {
   const bg = BACKGROUNDS.find((b) => b.id === id) || BACKGROUNDS[0];
   pet.setBackground(bg.id);
@@ -91,8 +95,9 @@ function chooseBg(id) {
   document.querySelectorAll('[data-bg]').forEach((b) => b.classList.toggle('active', b.dataset.bg === bg.id));
   $('bgCurName').textContent = bg.name;
   $('bgCur').style.backgroundImage = bgImage(bg);
+  onBgChange?.();
 }
-const bgImage = (bg) => (bg.image ? `url(${bg.image})` : 'radial-gradient(circle at 30% 20%, #3a2a6e, #141a33)');
+const bgImage = (bg) => bgCss(bg) || 'radial-gradient(circle at 30% 20%, #3a2a6e, #141a33)';
 function petButton(id, name, desc) {
   const b = document.createElement('button');
   b.className = 'pet-chip';
@@ -158,8 +163,11 @@ async function connect() {
   } else {
     source = new SerialSource(onFrame, setStatus);
   }
+  wsScreen = null;
+  wsWaiting = kind === 'ws';
+  if (wsWaiting) { look.newDevice(); renderLook(); }   // 可能換了一塊板子
   source.start();
-  if (kind !== 'ws') setScreenOnline(null);
+  renderLink();
 }
 
 $('connectBtn').addEventListener('click', connect);
@@ -317,6 +325,7 @@ function tick() {
 
   pet.setState({ intensity: state.intensity(), bpm: state.bpm, active: state.fingerOn(), level: state.level(), scenario: scenarioRun?.key });
 
+  pet.stage.quiet = state.collecting || scenarioRun?.key === 'breath'; // 這時要放鬆，角色不自動表演
   drawPpg($('ppgChart'), state.ppg, state.ppg.length ? state.ppg[state.ppg.length - 1].t : now);
   drawGsr($('gsrChart'), state.gsr, state.gsr.length ? state.gsr[state.gsr.length - 1].t : now,
     state.baseline?.gsr, CONFIG.gsrLevels);
@@ -338,11 +347,8 @@ function tick() {
   requestAnimationFrame(tick);
 }
 
-// ---------- 螢幕設定（網頁設定 → 感測器板 → 圓形螢幕）----------
+// ---------- 圓形螢幕：頁面切換與目前搭配預覽 ----------
 let screenSettings = loadSettings();
-let pendingSync = null;   // { rev, timer, offline }
-let previewLevel = 0;
-const preview = new ScreenPreview($('screenPreview'));
 const form = $('screenForm');
 
 function setPage(screen) {
@@ -350,15 +356,253 @@ function setPage(screen) {
   document.querySelectorAll('[data-main]').forEach((el) => el.classList.toggle('hidden', screen));
   $('screenPageBtn').classList.toggle('on', screen);
   $('screenPageBtn').textContent = screen ? '← 回到主畫面' : '⌚ 螢幕設定';
+  scrollTo(0, 0);
 }
 $('screenPageBtn').addEventListener('click', () => setPage($('screenPage').classList.contains('hidden')));
+$('goMain').addEventListener('click', () => setPage(false));
 
-// 選項按鈕（角色、配色、背景、呼吸節奏）
+// 頂部固定的高度（換行時會變高），舞台和預覽黏在它下面
+const setTopHeight = () => {
+  const el = getComputedStyle($('top')).display === 'contents' ? $('deviceBar') : $('top');
+  document.documentElement.style.setProperty('--top-h', `${el.offsetHeight}px`);
+};
+new ResizeObserver(setTopHeight).observe($('deviceBar'));
+addEventListener('resize', setTopHeight);
+setTopHeight();
+
+// 兩頁的圓形預覽都畫這一份
+const view = { settings: screenSettings, level: 0, message: '', frames: null, bg: null, breathFrom: 0, breathUntil: 0 };
+new ScreenPreview($('screenPreview'), view);
+new ScreenPreview($('lookPreview'), view);
+
+document.querySelectorAll('[data-levels]').forEach((box) => LEVEL_TEXT.forEach((text, i) => {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.className = 'chip';
+  b.dataset.level = i;
+  b.textContent = text;
+  b.addEventListener('click', () => setPreviewLevel(i));
+  box.append(b);
+}));
+function setPreviewLevel(i) {
+  view.level = i;
+  document.querySelectorAll('[data-level]').forEach((b) => b.classList.toggle('active', Number(b.dataset.level) === i));
+  view.message = previewMessage(screenSettings);
+}
+function previewMessage(s) {
+  const nick = s.nick ? `${s.nick}，` : '';
+  if (view.level === 2 && s.careBreath) return `${nick}你好像有點緊繃，點我一起深呼吸好嗎？`;
+  if (!s.careIdle) return '';
+  return [`${nick}今天辛苦了，記得喝口水喔`, '我感覺到你的訊號在變化！', '哇！訊號變化好明顯，貝殼都打開了！'][view.level];
+}
+
+// ---------- 螢幕連線（和同步結果分開顯示，連線變化不會蓋掉同步失敗的原因） ----------
+const usb = new ScreenUsbLink();
+let wsScreen = null;     // 感測器板回報螢幕在不在線；null = 沒連上感測器板
+let wsWaiting = false;   // 正在連感測器板（第一次連；斷線重試時算未連線）
+const wsConnected = () => source instanceof WsSource && source.connected;
+const viaWifi = () => wsConnected() && wsScreen === true;
+
+function renderLink() {
+  const [kind, text, detail] = usb.connected ? ['on', 'USB 已連線', 'USB 直接連著螢幕']
+    : viaWifi() ? ['on', 'Wi-Fi 已連線', '經感測器板的 Wi-Fi']
+    : usb.opening || wsWaiting ? ['wait', '連線中', usb.opening ? '等待 USB 序列埠' : '正在連感測器板的 Wi-Fi']
+    : wsScreen === false ? ['off', '未連線', '感測器板在線，螢幕沒有連上']
+    : ['off', '未連線', '未連線'];
+  $('screenLink').className = `status ${kind}`;
+  $('screenLink').textContent = text;
+  $('screenLink').title = detail;
+  $('linkDetail').textContent = detail;
+  $('fwVer').textContent = usb.info?.fw || (viaWifi() ? 'Wi-Fi 連線時讀不到' : '--');
+  $('usbBtn').textContent = usb.connected ? '中斷 USB 連線' : '用 USB 連接螢幕';
+  $('usbBtn').disabled = !usbSupported() || !!usb.opening;
+  const hint = linkHint();
+  document.querySelectorAll('[data-link-hint]').forEach((el) => { el.textContent = hint; });
+  renderEco();
+}
+
+function linkHint() {
+  if (usb.connected || viaWifi()) return '';
+  if (wsScreen === false) return '感測器板在線，但螢幕還沒連上：確認螢幕有開機，或用 USB 線把螢幕接到這台電腦。';
+  // https 網頁不能連感測器板的 ws://，只能改開板子上的網頁
+  const wifi = `連 Wi-Fi「MagicTransformer」，${location.protocol === 'https:' ? '打開 http://192.168.4.1' : '上方訊號來源選「ESP32 Wi-Fi」再按連線'}`;
+  if (usbSupported()) return `還沒連上螢幕：用 USB 線接到這台電腦，按下按鈕後選「USB JTAG/serial」；或${wifi}。`;
+  return `這個瀏覽器不能用 USB：請改用電腦版 Chrome 或 Edge；或${wifi}。`;
+}
+
+// 省電模式要螢幕和感測器板的新程式才會生效；新程式會在 hello／screen 回報 eco 欄位
+let screenEco;   // undefined = 還不知道或舊程式
+function renderEco() {
+  const on = screenSettings.eco, linked = usb.connected || viaWifi();
+  $('ecoTag').classList.toggle('hidden', !on);
+  $('ecoNote').textContent = screenEco !== undefined ? ''
+    : linked ? '這塊螢幕的程式還不支援省電模式：設定會先存著，更新螢幕和感測器板的程式後才會生效。'
+    : '需要新版的螢幕和感測器板程式才會生效；舊程式會忽略這一項。';
+  $('ecoNote').classList.toggle('hidden', screenEco !== undefined);
+}
+
+// 確保 USB 已連上圓形螢幕；失敗時用 say(kind, text) 說明原因並回傳 false
+async function ensureUsb(say) {
+  if (usb.connected) return true;
+  say('wait', '請在跳出的視窗選螢幕的序列埠（通常叫 USB JTAG/serial 或 usbmodem）…');
+  const opening = usb.open();
+  renderLink();
+  try {
+    await opening;
+  } catch (e) {
+    if (e.name === 'NotFoundError') say('err', '沒有選擇序列埠。清單裡沒看到螢幕的話，確認 USB 線有接好、是可以傳資料的線。');
+    else if (e.message === 'not-screen') say('err', '這個 USB 裝置沒有回應：確認選的是圓形螢幕，而且螢幕程式是支援 USB 同步的版本。');
+    else say('err', '序列埠打不開：可能被 Arduino 的 Serial Monitor 或上方訊號來源「ESP32 USB」占用，關掉後再試一次。');
+    return false;
+  } finally {
+    renderLink();
+  }
+  screenEco = usb.info.eco;
+  look.newDevice();       // 可能換了一塊螢幕
+  renderLook();
+  onScreenRev(usb.info.settingsRev);
+  renderLink();
+  return true;
+}
+$('usbBtn').addEventListener('click', async () => {
+  if (usb.connected) { await usb.close(); return; }
+  const say = (kind, text) => { $('usbMsg').className = `sync-msg ${kind}`; $('usbMsg').textContent = text; };
+  if (await ensureUsb(say)) say('', '');
+});
+
+let lookListener = null, lookLink = '';   // 傳穿搭時接收螢幕回覆；只聽正在用的那條線（usb／wifi）
+usb.onLine = (o) => { if (lookLink === 'usb') lookListener?.(o); };
+usb.onClose = () => {
+  if (!viaWifi()) screenEco = undefined;
+  renderLink();
+  if (lookLink === 'usb') lookListener?.({ evt: 'closed' });
+};
+
+// 感測器板傳來的狀態
+function onBoardEvent(e) {
+  if (lookLink === 'wifi') lookListener?.(e);
+  if (e.evt === 'closed') { setWifi(null); return; }
+  if (e.evt === 'screen') {
+    if (!usb.connected) screenEco = e.online ? e.eco : undefined;
+    setWifi(!!e.online);
+    if (e.online) onScreenRev(e.settingsRev);
+  } else if (e.evt === 'settingsSaved') onBoardSaved(e);
+}
+function setWifi(online) {
+  wsWaiting = false;
+  wsScreen = online;
+  renderLink();
+}
+
+// ---------- 同步穿搭與背景（主畫面的「同步到變身器螢幕」） ----------
+const look = new LookState();
+let lookBusy = false;
+const currentBg = () => BACKGROUNDS.find((b) => b.id === pet.container.dataset.bg) || BACKGROUNDS[0];
+const currentSig = () => lookSig(pet.stage.def.id, pet.stage.wornIds(), currentBg().id);
+const timeText = (at) => new Date(at).toLocaleString('zh-TW', { hour12: false });
+
+function renderLook() {
+  const [kind, text] = LOOK_TEXT[look.of(currentSig())];
+  for (const id of ['lookState', 'lookState2']) { $(id).className = `status ${kind}`; $(id).textContent = text; }
+  $('lookTime').textContent = look.last ? timeText(look.last.at) : '從未同步';
+}
+function setLookMsg(kind, text, percent = null) {
+  $('lookMsg').className = `sync-msg ${kind}`;
+  $('lookMsg').textContent = text;
+  $('lookProgress').classList.toggle('hidden', percent === null);
+  $('lookProgress').firstElementChild.style.width = `${percent || 0}%`;
+}
+
+// 角色、配件或背景一變就更新狀態；預覽圖等停手再重拍
+let framesTimer = 0;
+function lookChanged() {
+  view.bg = currentBg();
+  if (!lookBusy && $('lookMsg').classList.contains('ok')) setLookMsg('', '');   // 換裝後「已收到」就不成立了；失敗原因留著
+  renderLook();
+  clearTimeout(framesTimer);
+  framesTimer = setTimeout(() => { view.frames = lookFrames(pet.stage); }, 200);
+}
+pet.stage.on('accessories', lookChanged);
+onBgChange = lookChanged;
+
+// 傳穿搭相關的指令共用：選好連線、擋重複按、把失敗原因留在畫面上；回傳有沒有成功
+async function lookJob(run) {
+  if (lookBusy) return false;
+  lookBusy = true;
+  $('lookSync').disabled = $('lookReset').disabled = true;
+  try {
+    const wifi = !usb.connected && viaWifi();
+    if (!wifi && !usb.connected && !usbSupported()) throw new Error(linkHint());
+    if (!wifi && !(await ensureUsb(setLookMsg))) return false;
+    lookLink = wifi ? 'wifi' : 'usb';
+    await run(wifi ? async (m) => { if (!source.send?.(m)) throw new Error('closed'); } : (m) => usb.write(m));
+    return true;
+  } catch (err) {
+    setLookMsg('err', err.message);
+    return false;
+  } finally {
+    lookListener = null;
+    lookLink = '';
+    lookBusy = false;
+    $('lookSync').disabled = $('lookReset').disabled = false;
+    renderLook();
+  }
+}
+
+$('lookSync').addEventListener('click', async () => {
+  if (lookBusy) return;
+  $('lookSync').textContent = '同步中…';
+  $('lookSync').textContent = (await lookJob(sendLook)) ? '同步到變身器螢幕' : '重新嘗試';
+});
+async function sendLook(send) {
+  setLookMsg('wait', '準備素材…', 0);
+  // 從這裡開始固定成現在這一套；傳送途中再換裝，算下一次的變更
+  const sig = currentSig(), bg = currentBg();
+  const resume = pet.stage.settle(); // 正在表演的話先回到平常的姿勢再拍
+  const shot = appearancePixels(pet.stage, bg.solid ? { ...bg, image: solidImage(bg.solid) } : bg);
+  resume();
+  const art = await shot;
+  try {
+    await sendAppearance(send, art, (fn) => { lookListener = fn; }, (n) => setLookMsg('wait', `同步中 ${n}%`, n));
+  } catch (err) {
+    throw new Error(`同步失敗：${err.message}。沒傳完時螢幕會維持原本的樣子，這套搭配也還在。`);
+  }
+  look.done(sig);
+  setLookMsg('ok', sig === currentSig() ? '✓ 螢幕已收到這套搭配' : '✓ 剛才那套已經傳到螢幕；之後換的還沒同步');
+}
+
+// 舊的匯出程式遇到沒有圖片的背景會畫漸層，單色背景先做成一小張圖給它
+function solidImage(color) {
+  const c = document.createElement('canvas');
+  c.width = c.height = 8;
+  const g = c.getContext('2d');
+  g.fillStyle = color;
+  g.fillRect(0, 0, 8, 8);
+  return c.toDataURL('image/png');
+}
+
+// 恢復螢幕內建、會動的貝貝。帶空的 offset／data，舊版螢幕程式才會回 -1（不支援），原本的穿搭不受影響
+$('lookReset').addEventListener('click', () => lookJob(async (send) => {
+  setLookMsg('wait', '正在恢復預設貝貝…');
+  const id = crypto.getRandomValues(new Uint32Array(1))[0] || 1;
+  const next = await new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('螢幕沒有回應，請確認連線後再試一次。')), 4500);
+    lookListener = (e) => {
+      if (e.evt === 'closed' || (e.evt === 'screen' && !e.online)) { clearTimeout(timer); reject(new Error('連線中斷，請重新連線後再試一次。')); }
+      else if (e.evt === 'lookAck' && e.id === id) { clearTimeout(timer); resolve(e.next); }
+    };
+    send({ cmd: 'look', id, reset: true, offset: 0, data: '' }).catch(() => { clearTimeout(timer); reject(new Error('傳送失敗，請確認連線後再試一次。')); });
+  });
+  if (next !== 0) throw new Error('這塊螢幕的程式還不支援恢復預設貝貝，更新螢幕程式後才能用。螢幕畫面沒有變動。');
+  look.doneBuiltin();
+  setLookMsg('ok', '✓ 螢幕已換回預設貝貝；網頁的搭配和收藏都還在');
+}));
+
+// ---------- 螢幕設定（「套用設定」只送設定，不送圖片） ----------
+// 選項按鈕（光環與文字顏色、呼吸節奏）
 const swatch = (colors) => `<b class="swatch">${colors.map((c) => `<i style="background:${c}"></i>`).join('')}</b>`;
 const OPTION_SETS = {
-  character: Object.entries(SCREEN_CHARACTERS).map(([k, name]) => [k, name]),
   palette: Object.entries(PALETTES).map(([k, p]) => [k, swatch(p.colors) + p.name]),
-  bg: Object.entries(SCREEN_BACKGROUNDS).map(([k, b]) => [k, swatch(b.colors) + b.name]),
   breath: Object.entries(BREATHS).map(([k, b]) => [k, b.name]),
 };
 for (const [name, opts] of Object.entries(OPTION_SETS)) {
@@ -368,8 +612,7 @@ for (const [name, opts] of Object.entries(OPTION_SETS)) {
 
 function fillForm(s) {
   for (const [k, v] of Object.entries(s)) {
-    const els = form.querySelectorAll(`[name=${k}]`);
-    els.forEach((el) => {
+    form.querySelectorAll(`[name=${k}]`).forEach((el) => {
       if (el.type === 'radio') el.checked = el.value === String(v);
       else if (el.type === 'checkbox') el.checked = !!v;
       else el.value = v;
@@ -379,7 +622,7 @@ function fillForm(s) {
 }
 
 function readForm() {
-  const o = {};
+  const o = { ...screenSettings };   // 表單沒有的欄位（舊的角色、背景）保留原值，才不會被改回預設
   for (const k of Object.keys(DEFAULTS)) {
     const els = [...form.querySelectorAll(`[name=${k}]`)];
     if (!els.length) continue;
@@ -391,198 +634,139 @@ function readForm() {
   return normalize(o);
 }
 
-function previewMessage(s) {
-  const nick = s.nick ? `${s.nick}，` : '';
-  if (previewLevel === 2 && s.careBreath) return `${nick}你好像有點緊繃，點我一起深呼吸好嗎？`;
-  if (!s.careIdle) return '';
-  return [`${nick}今天辛苦了，記得喝口水喔`, '我感覺到你的訊號在變化！', '哇！訊號變化好明顯，貝殼都打開了！'][previewLevel];
-}
-
 function refreshForm() {
   const s = readForm();
   const errs = validate(s);
   $('nickErr').textContent = errs.join('；');
-  $('brightOut').textContent = `${s.bright}%`;
+  $('brightOut').textContent = s.eco && s.bright > ECO_BRIGHT ? `${s.bright}%（省電中最多 ${ECO_BRIGHT}%）` : `${s.bright}%`;
   form.querySelector('[name=bpmHigh]').disabled = !s.careBpm;
   form.querySelector('[name=stretchMin]').disabled = !s.careStretch;
   form.querySelector('[name=rounds]').disabled = !s.careBreath;
-  preview.set(s, previewLevel, previewMessage(s));
+  view.settings = s;
+  view.message = previewMessage(s);
+  if (!errs.length) { screenSettings = s; saveSettings(s); }
+  renderEco();
+  renderSet();
   return { s, errs };
 }
 
-form.addEventListener('input', () => {
-  const { s, errs } = refreshForm();
-  if (!errs.length) { screenSettings = s; saveSettings(s); }
-});
-$('resetBtn').addEventListener('click', () => { fillForm({ ...DEFAULTS }); screenSettings = readForm(); saveSettings(screenSettings); });
-document.querySelectorAll('[data-level]').forEach((b) => b.addEventListener('click', () => {
-  previewLevel = Number(b.dataset.level);
-  document.querySelectorAll('[data-level]').forEach((x) => x.classList.toggle('active', x === b));
+const clearSetOk = () => { if ($('syncMsg').classList.contains('ok')) setSyncMsg('', ''); };   // 又改了設定，「已套用」就不成立了
+form.addEventListener('input', (e) => {
   refreshForm();
-}));
+  clearSetOk();
+  if (e.target.name === 'breath') {   // 換節奏時在預覽示範一輪
+    view.breathFrom = performance.now();
+    view.breathUntil = view.breathFrom + BREATHS[screenSettings.breath].ms.reduce((a, b) => a + b, 0);
+  }
+});
+form.addEventListener('submit', (e) => e.preventDefault());
+$('resetBtn').addEventListener('click', () => {
+  const { character, bg } = screenSettings;
+  fillForm({ ...DEFAULTS, character, bg });
+  clearSetOk();
+});
 
 function setSyncMsg(kind, text) {
-  $('syncMsg').className = 'sync-msg ' + kind;
+  $('syncMsg').className = `sync-msg ${kind}`;
   $('syncMsg').textContent = text;
 }
 
-// 圓形螢幕的狀態：Wi-Fi（經感測器板）回報的在線與否，或 USB 直接連著
-const usb = new ScreenUsbLink();
-let wsScreen = null; // null = 沒連上感測器板，true／false = 感測器板回報螢幕在線／未連線
-function setScreenOnline(online) {
-  if (online !== undefined) wsScreen = online;
-  if (wsScreen !== null && $('syncMsg').classList.contains('hint')) setSyncMsg('', '');
-  const el = $('screenOnline');
-  if (usb.connected) {
-    el.className = 'status on';
-    el.textContent = 'USB 已連線';
-    return;
-  }
-  el.className = 'status ' + (wsScreen === null ? 'off' : wsScreen ? 'on' : 'err');
-  el.textContent = wsScreen === null ? '未連線' : wsScreen ? '在線（Wi-Fi）' : '感測器板在，螢幕未連線';
-}
-usb.onClose = () => {
-  setScreenOnline();
-  if (!wsConnected()) setSyncMsg('hint', 'USB 已拔除。重新插上後再按「同步到螢幕」。');
-};
+// 設定的套用狀態。applied：{ at, rev, set }，螢幕確認過的最後一份；waiting：已經送出、還沒確認的
+let applied = loadLastSync();
+let waiting = applied?.pending || null;   // { rev, set, timer, saved }；saved = 感測器板已存好，螢幕還沒上線
+let setConfirmed = false;  // 目前接著的螢幕回報的版本就是 applied
+const settingsKey = (s) => JSON.stringify(normalize(s));
 
-const wsConnected = () => source instanceof WsSource && source.connected;
-const NO_LINK_HINT = usbSupported()
-  ? '目前沒有連上感測器板。用 USB 線把圓形螢幕接到這台電腦，按「同步到螢幕」選它的序列埠就能直接傳；或連 Wi-Fi「MagicTransformer」，打開 http://192.168.4.1。'
-  : '目前沒有連上感測器板。請連 Wi-Fi「MagicTransformer」，打開 http://192.168.4.1 再同步；或改用電腦版 Chrome／Edge 開這頁，用 USB 線直接接螢幕。';
-
-function showLastSync() {
-  const last = loadLastSync();
-  $('lastSync').textContent = last ? new Date(last.at).toLocaleString('zh-TW', { hour12: false }) : '從未同步';
+function renderSet() {
+  const same = applied?.set === settingsKey(screenSettings);
+  const [kind, text] = waiting?.saved ? ['warn', '已儲存，等待螢幕套用']
+    : waiting ? ['wait', '套用中…']
+    : !applied?.at ? ['off', '尚未套用']
+    : applied.set && !same ? ['warn', '有變更，尚未套用']
+    : same && setConfirmed ? ['on', '已套用']
+    : ['off', '尚未確認'];
+  $('setState').className = `status ${kind}`;
+  $('setState').textContent = text;
+  $('lastSync').textContent = applied?.at ? timeText(applied.at) : '從未套用';
 }
 
-function syncDone(rev) {
-  clearTimeout(pendingSync?.timer);
-  pendingSync = null;
-  saveLastSync({ at: Date.now(), rev });
-  showLastSync();
-  setSyncMsg('ok', '✓ 同步成功');
+// 螢幕回報它套用到哪一版設定（USB 的 hello、感測器板的 screen）
+function onScreenRev(rev) {
+  if (waiting && rev === waiting.rev) { settingsDone(); return; }
+  setConfirmed = !!applied?.rev && rev === applied.rev;
+  renderSet();
+}
+function settingsDone() {
+  clearTimeout(waiting.timer);
+  const ecoOf = (rec) => !!rec?.set && JSON.parse(rec.set).eco;
+  const eco = ecoOf(waiting), ecoTouched = eco || ecoOf(applied);
+  applied = { at: Date.now(), rev: waiting.rev, set: waiting.set };
+  waiting = null;
+  setConfirmed = true;
+  saveLastSync(applied);
   $('syncBtn').disabled = false;
+  if (eco && screenEco === undefined) setSyncMsg('ok', '✓ 設定已套用；省電模式要更新螢幕程式後才會生效');
+  // 省電還要感測器板一起調暗燈環、關掉震動；只接 USB 時碰不到感測器板
+  else if (ecoTouched && !wsConnected()) setSyncMsg('wait', '螢幕已套用，等待感測器板同步');
+  else setSyncMsg('ok', '✓ 設定已套用');
+  renderSet();
 }
-
-// ---------- 同步穿搭與背景（主頁的「同步到變身器螢幕」） ----------
-// 把目前預覽的生物、服裝、配件、背景畫成三張姿勢圖送給螢幕；Wi-Fi 或 USB 都可以
-let lookListener = null;
-usb.onLine = (o) => lookListener?.(o);
-const prevOnClose = usb.onClose;
-usb.onClose = () => { prevOnClose(); lookListener?.({ evt: 'closed' }); };
-$('lookSync').onclick = async () => {
-  const status = $('lookStatus');
-  const say = (kind, text) => { status.textContent = text; };
-  const viaWifi = wsConnected() && wsScreen === true;
-  if (!viaWifi && !usbSupported() && !usb.connected) {
-    say('err', '請連感測器板 Wi-Fi 並確認螢幕在線；或改用電腦版 Chrome／Edge，以 USB 線直接接螢幕');
-    return;
-  }
-  $('lookSync').disabled = true;
-  try {
-    if (!viaWifi && !(await ensureUsb(say))) return;
-    say('wait', '準備素材…');
-    const bg = BACKGROUNDS.find((b) => b.id === pet.container.dataset.bg);
-    const pixels = await appearancePixels(pet.stage, bg);
-    const send = viaWifi ? (m) => source.send(m) : (m) => usb.write(m);
-    await sendAppearance(send, pixels, (fn) => { lookListener = fn; }, (n) => say('wait', `同步中 ${n}%`));
-    say('ok', viaWifi ? '螢幕已套用' : '螢幕已套用（USB）');
-  } catch (err) {
-    say('err', err.message);
-  } finally {
-    lookListener = null;
-    $('lookSync').disabled = false;
-  }
-};
-
-// 感測器板傳來的狀態
-function onBoardEvent(e) {
-  lookListener?.(e);
-  if (e.evt === 'closed' || e.evt === 'screen') {
-    const on = e.evt === 'screen' && e.online;
-    if (!$('lookSync').disabled && !usb.connected) $('lookStatus').textContent = on ? '螢幕在線（Wi-Fi）' : '螢幕未連線：可用 USB 線直接接，或連感測器板 Wi-Fi';
-  }
-  if (e.evt === 'closed') { setScreenOnline(null); return; }
-  if (e.evt === 'screen') {
-    setScreenOnline(!!e.online);
-    if (pendingSync && e.online && e.settingsRev === pendingSync.rev) syncDone(pendingSync.rev);
-  } else if (e.evt === 'settingsSaved' && pendingSync && e.rev === pendingSync.rev) {
-    if (!e.screenOnline) {
-      // 感測器板已經存好；螢幕連上時會自動補送
-      clearTimeout(pendingSync.timer);
-      pendingSync.offline = true;
-      setSyncMsg('wait', '螢幕未連線，連上後會自動同步');
-      $('syncBtn').disabled = false;
-    }
-  }
+function settingsFailed(text) {
+  clearTimeout(waiting?.timer);
+  waiting = null;
+  $('syncBtn').disabled = false;
+  setSyncMsg('err', text);
+  renderSet();
 }
 
 $('syncBtn').addEventListener('click', async () => {
   const { s, errs } = refreshForm();
   if (errs.length) { setSyncMsg('err', '請先修正：' + errs.join('；')); return; }
-  screenSettings = s;
-  saveSettings(s);
-  const rev = Math.floor(Date.now() / 1000);
-  if (wsConnected()) syncOverWifi(s, rev);
-  else if (usbSupported()) await syncOverUsb(s, rev);
-  else setSyncMsg('err', NO_LINK_HINT);
+  if (!wsConnected() && !usb.connected && !usbSupported()) { setSyncMsg('err', linkHint()); return; }
+  $('syncBtn').disabled = true;
+  if (!wsConnected() && !(await ensureUsb(setSyncMsg))) { $('syncBtn').disabled = false; return; }
+  clearTimeout(waiting?.timer);
+  waiting = { rev: Math.floor(Date.now() / 1000), set: settingsKey(s) };
+  const msg = toMessage(s, waiting.rev);
+  setSyncMsg('wait', '套用中…');
+  renderSet();
+  if (wsConnected()) applyOverWifi(msg);
+  if (usb.connected && !viaWifi()) await applyOverUsb(msg);
 });
 
-// Wi-Fi：網頁 → 感測器板 → 螢幕
-function syncOverWifi(s, rev) {
-  clearTimeout(pendingSync?.timer);
-  pendingSync = { rev, offline: false };
-  pendingSync.timer = setTimeout(() => {
-    if (!pendingSync || pendingSync.offline) return;
-    setSyncMsg('err', '同步逾時：螢幕沒有回應，請確認螢幕已開機、連上感測器板後再按一次');
-    $('syncBtn').disabled = false;
-    pendingSync = null;
+// Wi-Fi：網頁 → 感測器板（存起來）→ 螢幕；結果由 onBoardSaved()、onScreenRev() 收
+function applyOverWifi(msg) {
+  waiting.timer = setTimeout(() => {
+    if (waiting?.rev === msg.rev && !waiting.saved) settingsFailed('沒有收到螢幕的回覆：確認螢幕已開機、連上感測器板後再按一次。');
   }, 5000);
-  $('syncBtn').disabled = true;
-  setSyncMsg('wait', '同步中…');
-  source.send(toMessage(s, rev));
+  source.send(msg);
 }
-
-// 確保 USB 已連上圓形螢幕；失敗時用 say(kind, text) 說明原因並回傳 false
-async function ensureUsb(say) {
-  if (usb.connected) return true;
-  say('wait', '請在跳出的視窗選圓形螢幕的序列埠（通常叫 USB JTAG/serial 或 usbmodem）…');
-  try {
-    await usb.open();
-  } catch (e) {
-    if (e.name === 'NotFoundError') say('err', '沒有選擇序列埠。沒看到螢幕的話，確認 USB 線有接好、是可以傳資料的線。');
-    else if (e.message === 'not-screen') say('err', '這個 USB 裝置沒有回應：確認選的是圓形螢幕，而且螢幕程式已更新到支援 USB 同步的版本。');
-    else say('err', '序列埠打不開：可能被 Arduino 的 Serial Monitor 或上方訊號來源「ESP32 USB」占用，關掉後再試一次。');
-    return false;
-  }
-  setScreenOnline();
-  return true;
+function onBoardSaved(e) {
+  if (waiting?.rev !== e.rev || e.screenOnline || usb.connected) return;
+  // 感測器板已經存好；螢幕連上時會自動補送
+  clearTimeout(waiting.timer);
+  waiting = { rev: waiting.rev, set: waiting.set, saved: true };
+  saveLastSync({ ...applied, pending: waiting });   // 重新整理網頁後還記得在等
+  $('syncBtn').disabled = false;
+  setSyncMsg('wait', '設定已儲存，等待螢幕套用（螢幕連上後會自動補送）');
+  renderSet();
 }
 
 // USB：網頁 → 螢幕（不經過感測器板）
-async function syncOverUsb(s, rev) {
-  $('syncBtn').disabled = true;
+async function applyOverUsb(msg) {
   try {
-    if (!(await ensureUsb(setSyncMsg))) return;
-    setSyncMsg('wait', '同步中（USB）…');
-    try {
-      await usb.sendSettings(toMessage(s, rev));
-      syncDone(rev);
-      setSyncMsg('ok', '✓ 同步成功（USB）');
-    } catch {
-      setSyncMsg('err', '同步逾時：螢幕沒有回應，拔掉 USB 線再插上後重按一次。');
-    }
-  } finally {
-    $('syncBtn').disabled = false;
+    await usb.sendSettings(msg);
+  } catch {
+    if (waiting?.rev === msg.rev) settingsFailed('沒有收到螢幕的回覆：拔掉 USB 線再插上後重按一次。');
+    return;
   }
+  if (waiting?.rev === msg.rev) settingsDone();
 }
 
+setPreviewLevel(0);
 fillForm(screenSettings);
-showLastSync();
-setScreenOnline(null);
-$('lookStatus').textContent = '尚未連線：可用 USB 線直接接螢幕，或連感測器板 Wi-Fi';
-if (!servedByEsp) setSyncMsg('hint', NO_LINK_HINT);
+lookChanged();
+renderLink();
 
 // 打開網頁就自動連線：從 ESP32 開啟時接 Wi-Fi，否則先用模擬訊號
 connect();

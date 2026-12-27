@@ -1,6 +1,6 @@
 // 08 晶殼蝸：奶油白至淡紫色身體、兩根短觸角、粉紫色幾何螺旋殼，殼上嵌薄荷色水晶
 import * as THREE from 'three';
-import { Creature, V, mat, lowBall, tube, crystal, crystalMat, Surface, buildFace, paintVertices } from '../core.js';
+import { Creature, V, mat, lowBall, tube, crystal, crystalMat, Surface, buildFace, paintVertices, ease, span, bump } from '../core.js';
 
 export class CrystalSnail extends Creature {
   build() {
@@ -55,6 +55,9 @@ export class CrystalSnail extends Creature {
     this.mount('shell', shell, V(0.4, -0.14, 0.12));
     this.mount('side', this.motion, V(0, 0.2, 0.05));
     this.neck = neck;
+    this.shellKids = shell.children.length; // 殼自己的零件數，多出來的就是配件
+    this.actDur = 6;
+    this.actStars = [0.78, 0.92];
   }
 
   animate(P) {
@@ -73,5 +76,28 @@ export class CrystalSnail extends Creature {
       a.rotation.x = shrink * 0.6;
     }
     this.parts.shell.rotation.z = Math.sin(t * 0.9 * speed) * 0.02;
+
+    // 表演「縮殼轉圈圈」：頭和觸角縮進殼裡 → 轉到側邊露出螺旋，殼像輪子滾一圈 → 轉回來先伸出一根觸角、再伸另一根探路 → 整顆頭冒出來
+    const k = P.act, shell = this.parts.shell, foot = this.parts.foot;
+    const hide = span(k, 0.04, 0.18, 0.7, 0.8), look = [span(k, 0.56, 0.61, 0.72, 0.78), span(k, 0.63, 0.68, 0.72, 0.78)], tada = bump((k - 0.74) / 0.18);
+    this.neck.scale.setScalar(1 - hide * 0.42);
+    this.neck.position.y += -hide * 0.02 + tada * 0.1;
+    this.neck.position.z -= hide * (0.36 - look[0] * 0.05 - look[1] * 0.06);
+    this.neck.rotation.x += hide * 0.2 - tada * 0.12;
+    foot.scale.z *= 1 - hide * 0.3;
+    foot.position.z = -0.05 - hide * 0.12;
+    this.antennae.forEach((a, i) => {
+      const inside = hide * (1 - look[i]);
+      a.scale.setScalar(Math.max(0.05, 1 - inside * 0.95 + look[i] * hide * 0.9));
+      a.rotation.x += look[i] * hide * 1.15; // 從殼口往前伸，不從殼頂穿出來
+      a.rotation.z += look[i] * hide * Math.sin(k * 60 + i) * 0.25;
+    });
+    // 殼上有遮棚、披肩這類配件時改成前後搖，配件才不會轉到地板下
+    const loaded = shell.children.length > this.shellKids;
+    shell.rotation.x = loaded ? span(k, 0.18, 0.24, 0.42, 0.5) * Math.sin((k - 0.18) * 48) * 0.28 : ease(k, 0.22, 0.48) * Math.PI * 2;
+    this.actor.rotation.y = -0.95 * span(k, 0.14, 0.24, 0.47, 0.57);
+    shell.position.y = 0.6 + bump((k - 0.2) / 0.13) * 0.05 + bump((k - 0.33) / 0.13) * 0.05;
+    this.actor.rotation.z = span(k, 0.18, 0.24, 0.42, 0.5) * Math.sin((k - 0.18) * 50) * 0.07;
+    if (k > 0.75 && k < 0.97) this.showFace({ smile: true, rosy: 1 });
   }
 }

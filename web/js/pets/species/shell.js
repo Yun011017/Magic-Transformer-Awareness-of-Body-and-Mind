@@ -1,7 +1,7 @@
 // 00 貝貝：坐在粉紅扇貝裡的白色小精靈（最早的夥伴角色，改成和其他魔法生物一致的低多邊形風格）
 // 圓滾滾的身體、兩個小圓錐耳朵、額頭薄荷色寶石；貝殼上蓋會跟著狀態開合，裡面有一顆珍珠
 import * as THREE from 'three';
-import { Creature, V, mat, lowBall, crystal, crystalMat, Surface, buildFace } from '../core.js';
+import { Creature, V, mat, lowBall, crystal, crystalMat, Surface, buildFace, ease, span, bump } from '../core.js';
 
 // 扇貝外形：u 為角度、v 為半徑，加上放射狀稜線與向上彎曲（低多邊形）
 function shellGeometry(R, flip) {
@@ -61,6 +61,8 @@ export class ShellSpirit extends Creature {
     this.faceParts = buildFace(this.motion, surf, { skin: C.body, eyeX: 0.13, eyeY: 0.04, eyeR: 0.055, blushX: 0.22, blushY: -0.06, blushR: 0.045 });
     this.mount('head', this.motion, V(0, BC.y + BR.y - 0.02, 0));
     this.mount('neck', this.motion, surf.point(0, -0.18, 0.02));
+    this.actDur = 5;
+    this.actStars = [0.7, 0.86];
   }
 
   animate(P) {
@@ -77,5 +79,22 @@ export class ShellSpirit extends Creature {
     this.motion.position.y += r * 0.12;
     this.motion.rotation.y = Math.sin(t * 0.6 * speed) * 0.12 * (1 - shrink);
     this.parts.pearl.rotation.y = t * 0.3;
+
+    // 表演「躲貓貓」：縮進貝殼闔上 → 開一條縫左右偷看 → 再闔上 → 整個彈開跳出來，珍珠跟著跳
+    // 身體比上蓋先縮、比上蓋晚長大，頭才不會穿過貝殼；闔上時上蓋抬高，兩片的邊緣剛好對齊
+    const k = P.act;
+    const lid = span(k, 0.07, 0.2, 0.68, 0.73), gap = span(k, 0.34, 0.4, 0.57, 0.63), pop = span(k, 0.68, 0.74, 0.86, 1);
+    const hide = span(k, 0.03, 0.17, 0.69, 0.76), peek = span(k, 0.36, 0.43, 0.54, 0.6);
+    const shiver = Math.sin(k * 160) * 0.025 * lid * (1 - gap);
+    this.parts.shell_lid.rotation.x = -(open * (1 - lid) + lid * (0.03 + gap * 0.57) + pop * 0.2) + shiver;
+    this.parts.shell_lid.position.y = 0.05 + lid * (0.34 - gap * 0.16);
+    const size = 1 - hide * 0.78 + peek * 0.3, land = bump((k - 0.84) / 0.1);
+    this.actor.scale.set(size * (1 + land * 0.05), size * (1 + pop * 0.05 - land * 0.1), size * (1 + land * 0.05));
+    this.actor.position.set(0, hide * 0.05, hide * 0.08 + peek * 0.14);
+    this.actor.rotation.y = peek * Math.sin(ease(k, 0.4, 0.56) * Math.PI * 2) * 0.6;
+    this.motion.position.y += bump((k - 0.7) / 0.16) * 0.14;
+    this.parts.pearl.position.y = 0.1 + bump((k - 0.7) / 0.2) * 0.3;
+    this.parts.pearl.rotation.x = ease(k, 0.7, 0.9) * Math.PI * 2;
+    if (k > 0.7 && k < 0.95) this.showFace({ smile: true, rosy: 1 });
   }
 }
