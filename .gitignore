@@ -9,3 +9,4 @@ fp-info-cache
 *-backups/
 # VS Code Local History
 .history/
+tools/screen_sim/miniz/

@@ -8,10 +8,10 @@ import {
   PALETTES, BREATHS, DEFAULTS, ECO_BRIGHT, normalize, validate, toMessage,
   loadSettings, saveSettings, loadLastSync, saveLastSync,
 } from './screen_settings.js';
-import { ScreenPreview } from './screen_preview.js';
+import { ScreenPreview, POSES } from './screen_preview.js';
+import { ScreenLive } from './screen_live.js';
 import { ScreenUsbLink, usbSupported } from './screen_usb.js';
-import { appearancePixels, sendAppearance } from './screen_appearance.js';
-import { lookFrames } from './look_frames.js';
+import { appearancePixels, lookPoses, sendAppearance } from './screen_appearance.js';
 import { LookState, LOOK_TEXT, lookSig } from './look_state.js';
 import { mountOutfitPanel } from './pets/outfit_ui.js';
 import { mountFavorites } from './pets/favorites.js';
@@ -43,7 +43,8 @@ function setStatus(kind, text) {
   el.textContent = sim ? '模擬訊號' : text;
 }
 
-function onFrame(f) { state.push(f); }
+let lastFrameAt = -Infinity;
+function onFrame(f) { state.push(f); lastFrameAt = performance.now(); }
 
 state.on('beat', () => pet.beat());
 
@@ -371,7 +372,7 @@ addEventListener('resize', setTopHeight);
 setTopHeight();
 
 // 兩頁的圓形預覽都畫這一份
-const view = { settings: screenSettings, level: 0, message: '', frames: null, bg: null, breathFrom: 0, breathUntil: 0 };
+const view = { settings: screenSettings, level: 0, message: '', look: null, bg: null, breathFrom: 0, breathUntil: 0, live: new ScreenLive() };
 new ScreenPreview($('screenPreview'), view);
 new ScreenPreview($('lookPreview'), view);
 
@@ -385,7 +386,7 @@ document.querySelectorAll('[data-levels]').forEach((box) => LEVEL_TEXT.forEach((
   box.append(b);
 }));
 function setPreviewLevel(i) {
-  view.level = i;
+  view.level = view.live.level = i;
   document.querySelectorAll('[data-level]').forEach((b) => b.classList.toggle('active', Number(b.dataset.level) === i));
   view.message = previewMessage(screenSettings);
 }
@@ -393,8 +394,38 @@ function previewMessage(s) {
   const nick = s.nick ? `${s.nick}，` : '';
   if (view.level === 2 && s.careBreath) return `${nick}你好像有點緊繃，點我一起深呼吸好嗎？`;
   if (!s.careIdle) return '';
-  return [`${nick}今天辛苦了，記得喝口水喔`, '我感覺到你的訊號在變化！', '哇！訊號變化好明顯，貝殼都打開了！'][view.level];
+  const { calm, alert, comfort } = pet.character.lines;   // 螢幕上也是說這隻角色自己的台詞
+  return [calm, alert, comfort][view.level][0];
 }
+
+// ---------- 動態預覽：跑螢幕那份程式 ----------
+if (servedByEsp) document.querySelectorAll('[data-live]').forEach((b) => b.classList.add('hidden'));   // 板子放不下那份程式
+const LIVE_TEXT = ['▶ 看會動的樣子', '準備動畫中…', '■ 停止'];
+const LIVE_NOTE = '這是螢幕那份程式在跑，可以直接點、摸、拖。';
+function showLive(i, note = '') {
+  document.querySelectorAll('[data-live]').forEach((b) => { b.textContent = LIVE_TEXT[i]; b.disabled = i === 1; b.setAttribute('aria-pressed', i === 2); });
+  document.querySelectorAll('[data-live-note]').forEach((p) => { p.textContent = note; });
+  document.querySelectorAll('.screen-preview').forEach((c) => c.classList.toggle('live', i === 2));
+}
+function stopLive() { view.live.stop(); showLive(0); }
+let beatCount = 0;
+state.on('beat', () => beatCount++);
+// 接著真的感測器就跟著量測走；沒有的話用示意訊號，由「平穩／有變化／變化明顯」切換
+const sensorOn = () => !!source && !(source instanceof SimSource) && performance.now() - lastFrameAt < 2000;
+view.live.feed = () => sensorOn() ? { gsr: state.gsrNow, bpm: state.fingerOn() ? state.bpm || 0 : 0, beats: beatCount } : null;
+document.querySelectorAll('[data-live]').forEach((b) => b.addEventListener('click', async () => {
+  if (view.live.on) { stopLive(); return; }
+  if (lookBusy) return;
+  showLive(1);
+  await new Promise((r) => setTimeout(r, 50));     // 拍動畫會卡住畫面幾秒，先讓「準備動畫中」顯示出來
+  try {
+    const sig = currentSig(), art = await lookArt();
+    if (sig !== currentSig()) { showLive(0); return; }   // 準備的時候又換裝了
+    setPreviewLevel(0);
+    await view.live.start(art.pack, screenSettings);
+    showLive(2, LIVE_NOTE + (sensorOn() ? '數字跟著現在的感測器。' : '數字是示意，用上面的按鈕切換狀態。'));
+  } catch (err) { view.live.stop(); showLive(0, err.message); }
+}));
 
 // ---------- 螢幕連線（和同步結果分開顯示，連線變化不會蓋掉同步失敗的原因） ----------
 const usb = new ScreenUsbLink();
@@ -519,8 +550,14 @@ function lookChanged() {
   view.bg = currentBg();
   if (!lookBusy && $('lookMsg').classList.contains('ok')) setLookMsg('', '');   // 換裝後「已收到」就不成立了；失敗原因留著
   renderLook();
+  view.message = previewMessage(screenSettings);
+  if (view.live.on) stopLive();                    // 搭配變了，動畫要重新拍
   clearTimeout(framesTimer);
-  framesTimer = setTimeout(() => { view.frames = lookFrames(pet.stage); }, 200);
+  framesTimer = setTimeout(() => {
+    if (lookBusy) return;
+    const resume = pet.stage.settle();
+    try { view.look = lookPoses(pet.stage, POSES); } finally { resume(); }
+  }, 200);
 }
 pet.stage.on('accessories', lookChanged);
 onBgChange = lookChanged;
@@ -556,12 +593,9 @@ $('lookSync').addEventListener('click', async () => {
 });
 async function sendLook(send) {
   setLookMsg('wait', '準備素材…', 0);
+  await new Promise((r) => setTimeout(r, 50));     // 先讓「準備素材」顯示出來
   // 從這裡開始固定成現在這一套；傳送途中再換裝，算下一次的變更
-  const sig = currentSig(), bg = currentBg();
-  const resume = pet.stage.settle(); // 正在表演的話先回到平常的姿勢再拍
-  const shot = appearancePixels(pet.stage, bg.solid ? { ...bg, image: solidImage(bg.solid) } : bg);
-  resume();
-  const art = await shot;
+  const sig = currentSig(), art = await lookArt();
   try {
     await sendAppearance(send, art, (fn) => { lookListener = fn; }, (n) => setLookMsg('wait', `同步中 ${n}%`, n));
   } catch (err) {
@@ -571,14 +605,17 @@ async function sendLook(send) {
   setLookMsg('ok', sig === currentSig() ? '✓ 螢幕已收到這套搭配' : '✓ 剛才那套已經傳到螢幕；之後換的還沒同步');
 }
 
-// 舊的匯出程式遇到沒有圖片的背景會畫漸層，單色背景先做成一小張圖給它
-function solidImage(color) {
-  const c = document.createElement('canvas');
-  c.width = c.height = 8;
-  const g = c.getContext('2d');
-  g.fillStyle = color;
-  g.fillRect(0, 0, 8, 8);
-  return c.toDataURL('image/png');
+// 目前這套搭配的螢幕素材。動態預覽和同步用同一份，所以預覽看到的就是螢幕會收到的
+let artSig = '', art = null;
+function lookArt() {
+  const sig = currentSig();
+  if (artSig !== sig || !art) {
+    const resume = pet.stage.settle(); // 正在表演的話先回到平常的姿勢再拍
+    try { art = appearancePixels(pet.stage, currentBg()); } finally { resume(); }
+    artSig = sig;
+    art.catch(() => { artSig = ''; });
+  }
+  return art;
 }
 
 // 恢復螢幕內建、會動的貝貝。帶空的 offset／data，舊版螢幕程式才會回 -1（不支援），原本的穿搭不受影響
@@ -644,6 +681,7 @@ function refreshForm() {
   form.querySelector('[name=rounds]').disabled = !s.careBreath;
   view.settings = s;
   view.message = previewMessage(s);
+  if (view.live.on && !errs.length) view.live.apply(s);
   if (!errs.length) { screenSettings = s; saveSettings(s); }
   renderEco();
   renderSet();

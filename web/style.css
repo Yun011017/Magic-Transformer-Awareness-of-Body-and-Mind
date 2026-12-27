@@ -323,7 +323,13 @@ input[type=text] { width: 9.5rem; }
   border-radius: 50%; background: #000;
   box-shadow: 0 0 0 10px #1a1a22, 0 0 0 12px #333344, 0 18px 40px rgba(0, 0, 0, .5);
 }
+.screen-preview.live { cursor: grab; touch-action: none; }
+.screen-preview.live:active { cursor: grabbing; }
 .preview-level { justify-content: center; }
+.live-btn { display: block; margin: .6rem auto 0; }
+.live-btn:disabled { opacity: .6; cursor: wait; }
+.live-note { text-align: center; }
+.live-note:empty { display: none; }
 .chip.active { color: #1b1230; background: var(--teal); border-color: var(--teal); }
 .center { text-align: center; }
 .sync-box { border-top: 1px solid var(--line); margin-top: .6rem; padding-top: .8rem; }

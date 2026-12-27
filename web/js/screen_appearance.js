@@ -67,11 +67,11 @@ function lookAhead(m) {
 }
 
 // 依序擺好每一格，擺好就呼叫 shot(clipIndex, i)
-// still：只拍這幾個動作的第一格（給網頁預覽用）
-function play(stage, shot, still) {
+// keys：只演這幾個動作；still：每個動作只要第一格（給網頁預覽用）
+function play(stage, shot, keys, still) {
   const m = stage.pet, eyes = (m.faceParts?.eyes || []).map((e) => [e, e.quaternion.clone(), e.position.clone()]);
   for (const c of CLIPS) {
-    if (c.of || (still && !still.includes(c.key))) continue;
+    if (c.of || (keys && !keys.includes(c.key))) continue;
     if (isMove(c)) { playMove(stage, c, eyes, shot); continue; }
     const faces = CLIPS.filter((x) => x === c || x.of === c.key);
     let t = 0;
@@ -134,7 +134,7 @@ function playMove(stage, c, eyes, shot) {
   eyes.forEach(([e, q, p]) => { e.quaternion.copy(q); e.position.copy(p); });
 }
 
-function capture(stage, still) {
+function capture(stage, keys) {
   const m = stage.pet, R = stage.renderer;
   const keep = Object.fromEntries(['state', 'stateT', 'react', 'glow', 'arousal', 'arousalTarget', 'mood', 'blinkAt', 'act'].map((k) => [k, m[k]]));
   const keepW = { ...m.w }, size = R.getSize(new Vector2()), ratio = R.getPixelRatio();
@@ -164,7 +164,7 @@ function capture(stage, still) {
       for (let y = 0, k = 3; y < S; y++) for (let x = 0; x < S; x++, k += 4) if (a[k] > 60) for (const q of list) {
         if (x < q.x0) q.x0 = x; if (x > q.x1) q.x1 = x; if (y < q.y0) q.y0 = y; if (y > q.y1) q.y1 = y;
       }
-    }, still);
+    }, keys && CLIPS.filter((c) => !isMove(c)).map((c) => c.key));   // 只拍幾張時，大小也要照全部動作來算，才和螢幕上一樣大
     for (const q of [b, all]) { q.x0 = Math.max(0, q.x0 - 1.5); q.y0 = Math.max(0, q.y0 - 1.5); q.x1 = Math.min(S, q.x1 + 2.5); q.y1 = Math.min(S, q.y1 + 2.5); }
 
     // 第二輪：正式拍，用兩倍大小再縮小，邊緣才平滑
@@ -202,7 +202,7 @@ function capture(stage, still) {
       const gems = m.crystals.slice(0, 2).flatMap((x) => half(new Box3().setFromObject(x).getCenter(v)));
       while (gems.length < 4) gems.push(NONE);
       shots[c][i] = { rgba: g.getImageData(0, 0, cw, ch).data, gems, ms: more?.ms || 0, cut: more?.cut, track: more?.track || [0, 0, 0, 0] };
-    }, still);
+    }, keys, !!keys);
     Object.assign(out, { w, h, cw, ch, ox, oy, fx, shots, axis, reach });
   } finally {
     Object.assign(m, keep); m.w = keepW;
@@ -364,7 +364,7 @@ async function pack(stage, bg, petId, floating, { w, h, cw, ch, ox, oy, fx, shot
 }
 
 // 網頁的圓形預覽用：和螢幕同樣取景的去背姿勢圖。
-// 在 466×466 的畫面上水平置中，圖的下緣放在 y = foot（沒有顯示數值時再往下 14）
+// below：站好時腳底離圖的下緣幾個像素（垂下來的緞帶、水滴不算，算法和韌體的 openPack() 相同）
 export function lookPoses(stage, keys = ['calm', 'happy', 'comfort']) {
   const { w, h, cw, ch, ox, oy, shots } = capture(stage, keys);
   const poses = {};
@@ -373,7 +373,14 @@ export function lookPoses(stage, keys = ['calm', 'happy', 'comfort']) {
     g.putImageData(new ImageData(shots[CLIPS.findIndex((c) => c.key === key)][0].rgba, cw, ch), -ox, h + oy - ch);
     poses[key] = g.canvas;
   }
-  return { w, h, foot: stage.pet.floating ? 342 : 358, poses };
+  const a = poses[keys[0]].getContext('2d').getImageData(0, 0, w, h).data;
+  let below = 0;
+  for (; below < h / 2; below++) {
+    let n = 0;
+    for (let x = 0, i = (h - 1 - below) * w * 4 + 3; x < w; x++, i += 4) n += a[i] > 127;
+    if (n > w / 12) break;
+  }
+  return { w, h, below, floating: stage.pet.floating, poses };
 }
 
 // 舊韌體用的三張合成圖
