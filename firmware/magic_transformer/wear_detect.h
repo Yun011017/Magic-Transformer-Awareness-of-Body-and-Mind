@@ -65,6 +65,13 @@ class WearDetector {
     if (ppgOn_ && (int32_t)(now - lastGood_) > WEAR_LOST_MS) { ppgOn_ = false; nBeats_ = 0; }
   }
 
+  // 看門狗重開後接續使用，不然會把「已經戴著」的電壓當成沒戴
+  void restore(bool gsrOn, bool ppgOn, float slow, float ref, uint32_t now) {
+    gsrOn_ = gsrOn; ppgOn_ = ppgOn; slow_ = slow; ref_ = ref;
+    lastGood_ = now;
+    warmup_ = 2 * GSR_WEAR_TAU_S;
+  }
+
   bool gsrOn() const { return gsrOn_; }
   bool ppgOn() const { return ppgOn_; }
   bool worn() const { return gsrOn_ && ppgOn_; }

@@ -36,6 +36,10 @@
 #define MOTOR_PWM_MAX 153  // 60%，約 3 V，不可再調高
 #define MOTOR_BUZZ_MS 150  // 每次心跳震動時間
 
+// ---------- 卡住時的處理（crash_guard.h） ----------
+#define WDT_TIMEOUT_MS 2000    // 看門狗時間（預設 5 秒）；真的卡死時約 4 秒重開，原本約 14 秒
+#define CPU_MHZ 160            // 預設 240；降低尖峰耗電，減少供電不穩的機會
+
 // ---------- Wi-Fi ----------
 // WIFI_MODE_AP：ESP32 自己開熱點，手機／電腦連上後開 http://192.168.4.1（不需要網路，Demo 最穩）
 // WIFI_MODE_STA：連到現有 Wi-Fi（例如手機熱點），IP 會印在 Serial Monitor，也可用 http://magic.local
@@ -65,11 +69,13 @@
 
 // ---------- 心率顯示值（heart_rate.h） ----------
 #define HR_WINDOW_MS 12000     // 看最近多久的脈衝
-#define HR_IBI_MIN_MS 450      // 心跳週期下限（約 133 BPM）
+#define HR_IBI_MIN_MS 500      // 心跳週期下限（120 BPM）
 #define HR_IBI_MAX_MS 1400     // 心跳週期上限（約 43 BPM）
 #define HR_MATCHES 4           // 至少幾個間隔符合同一個週期
 #define HR_MATCH_RATIO 0.7f    // 而且要占全部間隔的比例
 #define HR_TOLERANCE 0.15f     // 間隔和週期的容許誤差
+#define HR_SHORT_RATIO 0.3f    // 比週期下限還短的間隔超過這個比例 = 手在動或雜訊，不採用
+#define HR_FIRST_CONFIRM 3     // 第一個數字要連續幾次都差不多才顯示
 #define HR_JUMP_RATIO 0.15f    // 和目前數字差超過這個比例，要連續確認才換
 #define HR_JUMP_CONFIRM 4
 #define HR_HOLD_WORN_MS 30000  // 戴著 GSR 指套、訊號不穩時，上一個可靠的數字最多保留多久

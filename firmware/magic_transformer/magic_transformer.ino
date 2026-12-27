@@ -29,6 +29,7 @@
 #include <AsyncTCP.h>
 #include <ESPAsyncWebServer.h>
 #include "config.h"
+#include "crash_guard.h"
 #include "heart_rate.h"
 #include "wear_detect.h"
 
@@ -52,6 +53,7 @@ void pulseTask(void*) {
   TickType_t wake = xTaskGetTickCount();
   for (;;) {
     vTaskDelayUntil(&wake, 1);   // Arduino-ESP32 的 tick 是 1 ms
+    saved.pulseMs = millis();
     if (!filter.sample(digitalRead(PIN_PULSE))) continue;
     uint32_t now = millis();
     if (now - beatAt < BEAT_REFRACTORY_MS) continue;
@@ -187,6 +189,7 @@ void feedbackUpdate() {
   static uint32_t lastLed = 0;
   if (now - lastLed < LED_INTERVAL_MS) return;
   lastLed = now;
+  markStep(STEP_LED);
   if (fbState == FB_IDLE) {
     // 等手指放好：彩虹慢慢轉，比較暗
     showRainbow(now % IDLE_TURN_MS, IDLE_TURN_MS, IDLE_LEVEL);
@@ -359,6 +362,16 @@ void setup() {
   Serial.begin(115200);
   delay(300);
   Serial.println("# Magic Transformer boot");
+  setCpuFrequencyMhz(CPU_MHZ);
+  if (crashGuardBegin() && saved.gsrSlow > 0) {
+    // 當機重開：接著用原本的狀態，手指不用拿下來重戴，也不會再震一次歡迎
+    uint32_t now = millis();
+    wear.restore(saved.gsrOn, saved.ppgOn, saved.gsrSlow, saved.gsrRef, now);
+    if (saved.bpm > 0) heartRate.restore(saved.bpm, now);
+    gsrBaseline = saved.baseline;
+    if (saved.active && wear.worn()) fbState = FB_ACTIVE;
+    Serial.printf("# state restored: GSR %s, PPG %s, bpm %.0f\n", saved.gsrOn ? "on" : "off", saved.ppgOn ? "on" : "off", saved.bpm);
+  }
 
   analogReadResolution(12);
   analogSetPinAttenuation(PIN_PPG_ADC, ADC_11db);
@@ -387,11 +400,13 @@ void loop() {
   // --- 50 Hz 取樣 ---
   if (now - lastSample >= SAMPLE_INTERVAL_MS) {
     lastSample = now;
+    markStep(STEP_ADC);
     ppgMv = analogReadMilliVolts(PIN_PPG_ADC);
     float gsrAdcMv = analogReadMilliVolts(PIN_GSR_ADC);
     gsrV = gsrAdcMv / 1000.0f * GSR_DIVIDER;               // 還原 GSR_OUT 電壓
     gsrSmooth = gsrSmooth < 0 ? gsrV : gsrSmooth * 0.9f + gsrV * 0.1f;
     pulseLevel = digitalRead(PIN_PULSE);
+    markStep(STEP_DETECT);
     wear.onGsr(gsrV);
     wear.update(now);
 
@@ -419,7 +434,18 @@ void loop() {
       }
     }
 
+    // 存起來，當機重開後接著用
+    saved.uptimeMs = now;
+    saved.gsrOn = wear.gsrOn();
+    saved.ppgOn = wear.ppgOn();
+    saved.active = fbState == FB_ACTIVE;
+    saved.gsrSlow = wear.gsrSlow();
+    saved.gsrRef = wear.gsrRef();
+    saved.bpm = bpm;
+    saved.baseline = gsrBaseline;
+
 #if SERIAL_PLOTTER
+    markStep(STEP_SERIAL);
     // 與 STEP 10 測試程式相同的格式，可直接用 Serial Plotter 看
     Serial.printf("PPG:%.1f\tGSR:%.1f\tPULSE:%d\tBPM:%.1f\n", ppgMv, gsrAdcMv, pulseLevel * 1000, bpm);
 #endif
@@ -428,6 +454,7 @@ void loop() {
   // --- 25 Hz 傳給網頁 ---
   if (now - lastSend >= WS_INTERVAL_MS) {
     lastSend = now;
+    markStep(STEP_WS);
     if (ws.count() > 0 && ws.availableForWriteAll()) {
       char buf[160];
       snprintf(buf, sizeof(buf),
@@ -439,10 +466,13 @@ void loop() {
 
   if (now - lastClean >= 1000) {
     lastClean = now;
+    markStep(STEP_CLEAN);
     ws.cleanupClients();
   }
 
   pollSerialTest();
 
+  markStep(STEP_MOTOR);
   feedbackUpdate();
+  markStep(STEP_IDLE);
 }
