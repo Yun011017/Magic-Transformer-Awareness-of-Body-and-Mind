@@ -31,6 +31,7 @@
 #include "config.h"
 #include "crash_guard.h"
 #include "heart_rate.h"
+#include "tick_guard.h"
 #include "wear_detect.h"
 
 #if ENABLE_WS2812
@@ -153,7 +154,10 @@ void showRainbow(uint32_t el, uint32_t turnMs, uint8_t level) {
 }
 #endif
 
-// Serial Monitor 送出單獨一行 t：試播一次歡迎效果（網頁用 USB 送來的 JSON 不會誤觸）
+bool testMotorOff = false, testRingOff = false;   // 測試用：心跳回饋時關掉馬達／燈環
+
+// Serial Monitor 送出單獨一行 t：試播一次歡迎效果；j、k：故意讓系統計時往後、往前跳一小時；
+// m、l：心跳回饋時關掉／打開馬達、燈環，用來比較它們會不會干擾 PPG（網頁用 USB 送來的 JSON 不會誤觸）
 void pollSerialTest() {
   static char first = 0;
   static uint8_t len = 0;
@@ -162,6 +166,12 @@ void pollSerialTest() {
     if (c == '\r') continue;
     if (c == '\n') {
       if (len == 1 && first == 't' && fbState == FB_IDLE) setFeedbackState(FB_WELCOME);
+      if (len == 1 && first == 'j') tickGuardTest(3600000);
+      if (len == 1 && first == 'k') tickGuardTest(-3600000);
+      if (len == 1 && first == 'm') testMotorOff = !testMotorOff;
+      if (len == 1 && first == 'l') testRingOff = !testRingOff;
+      if (len == 1 && (first == 'm' || first == 'l'))
+        Serial.printf("# test: motor %s, ring %s\n", testMotorOff ? "off" : "on", testRingOff ? "off" : "on");
       len = 0;
     } else {
       if (len == 0) first = c;
@@ -202,7 +212,7 @@ void feedbackUpdate() {
     static const uint8_t colors[3][3] = {{40, 220, 200}, {255, 110, 190}, {170, 110, 255}};
     uint32_t since = now - beatAt;
     float glow = since < 400 ? 1.0f - since / 400.0f : 0.0f;
-    float k = 0.15f + 0.85f * glow;
+    float k = testRingOff ? 0 : 0.15f + 0.85f * glow;
     const uint8_t* c = colors[gsrLevel()];
     for (int i = 0; i < WS2812_COUNT; i++) pixels.setPixelColor(i, pixels.Color(c[0] * k, c[1] * k, c[2] * k));
   }
@@ -366,12 +376,14 @@ void setup() {
   if (crashGuardBegin() && saved.gsrSlow > 0) {
     // 當機重開：接著用原本的狀態，手指不用拿下來重戴，也不會再震一次歡迎
     uint32_t now = millis();
-    wear.restore(saved.gsrOn, saved.ppgOn, saved.gsrSlow, saved.gsrRef, now);
+    wear.restore(saved.gsrOn, saved.ppgOn, saved.gsrSlow, saved.gsrRef, saved.gsrBase, now);
     if (saved.bpm > 0) heartRate.restore(saved.bpm, now);
     gsrBaseline = saved.baseline;
     if (saved.active && wear.worn()) fbState = FB_ACTIVE;
     Serial.printf("# state restored: GSR %s, PPG %s, bpm %.0f\n", saved.gsrOn ? "on" : "off", saved.ppgOn ? "on" : "off", saved.bpm);
   }
+
+  tickGuardBegin();
 
   analogReadResolution(12);
   analogSetPinAttenuation(PIN_PPG_ADC, ADC_11db);
@@ -441,6 +453,7 @@ void loop() {
     saved.active = fbState == FB_ACTIVE;
     saved.gsrSlow = wear.gsrSlow();
     saved.gsrRef = wear.gsrRef();
+    saved.gsrBase = wear.gsrBase();
     saved.bpm = bpm;
     saved.baseline = gsrBaseline;
 
@@ -471,6 +484,7 @@ void loop() {
   }
 
   pollSerialTest();
+  tickGuardReport();
 
   markStep(STEP_MOTOR);
   feedbackUpdate();

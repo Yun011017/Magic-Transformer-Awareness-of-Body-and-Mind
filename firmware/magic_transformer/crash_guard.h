@@ -16,11 +16,11 @@ struct SavedState {
   uint32_t magic;
   uint32_t step, uptimeMs, pulseMs;   // 停住前的步驟、主迴圈和讀脈衝工作最後活著的時間
   uint32_t gsrOn, ppgOn, active;
-  float gsrSlow, gsrRef, bpm, baseline;
+  float gsrSlow, gsrRef, gsrBase, bpm, baseline;
   uint32_t restarts;                  // 通電後自己重開的次數
   uint32_t crashReason, crashStep, crashUptimeMs, crashPulseMs;   // 最近一次停住的紀錄，每次開機都會印
 };
-#define SAVED_MAGIC 0x4D475433
+#define SAVED_MAGIC 0x4D475434
 
 RTC_NOINIT_ATTR SavedState saved;
 
@@ -31,7 +31,7 @@ inline bool crashGuardBegin() {
   esp_reset_reason_t why = esp_reset_reason();
   bool crashed = why == ESP_RST_PANIC || why == ESP_RST_INT_WDT || why == ESP_RST_TASK_WDT ||
                  why == ESP_RST_WDT || why == ESP_RST_BROWNOUT;
-  bool valid = saved.magic == SAVED_MAGIC && isfinite(saved.gsrSlow) && isfinite(saved.gsrRef) &&
+  bool valid = saved.magic == SAVED_MAGIC && isfinite(saved.gsrSlow) && isfinite(saved.gsrRef) && isfinite(saved.gsrBase) &&
                isfinite(saved.bpm) && isfinite(saved.baseline);
   if (!valid || why == ESP_RST_POWERON) {
     memset(&saved, 0, sizeof(saved));
@@ -45,8 +45,9 @@ inline bool crashGuardBegin() {
     saved.crashUptimeMs = saved.uptimeMs;
     saved.crashPulseMs = saved.pulseMs;
   }
-  // 當機重開後幾秒內，電腦重新接上序列埠可能會再重開一次板子，這種也要接續
-  bool resume = valid && (crashed || (why == ESP_RST_USB && saved.restarts && saved.uptimeMs < 5000));
+  // 當機重開後，電腦重新接上序列埠可能馬上又重開一次板子，這時原因是 USB，也要接續
+  bool resume = valid && (crashed || why == ESP_RST_USB);
+  Serial.printf("# before reset: step %u, loop %u ms, pulse %u ms\n", saved.step, saved.uptimeMs, saved.pulseMs);
   Serial.printf("# reset reason %d, restarts %u; last crash: reason %u, step %u, loop %u ms, pulse %u ms\n",
                 (int)why, saved.restarts, saved.crashReason, saved.crashStep, saved.crashUptimeMs, saved.crashPulseMs);
   saved.step = STEP_BOOT;

@@ -65,7 +65,7 @@
 
 // ---------- 心跳偵測 ----------
 #define BEAT_REFRACTORY_MS 300  // 兩次心跳最短間隔，避免重複觸發
-#define PULSE_STABLE_MS 20      // 脈衝要維持這麼久才算心跳（實測心跳脈衝約 150 ms 以上），濾掉雜訊
+#define PULSE_STABLE_MS 60      // 脈衝要維持這麼久才算心跳（實測心跳約 80 ms 以上，沒放手指的雜訊多在 20～60 ms）
 
 // ---------- 心率顯示值（heart_rate.h） ----------
 #define HR_WINDOW_MS 12000     // 看最近多久的脈衝
@@ -94,6 +94,7 @@
 #define GSR_WEAR_TAU_S 2.0f           // 判斷用的平滑時間（秒）
 #define GSR_WORN_DROP 0.020f          // 比沒戴時低這麼多（V）就算戴好；沒戴就觸發就調大
 #define GSR_DRIFT_V_PER_S 0.0002f     // 沒戴時允許的緩慢下降（實測開機後約 0.01 V／分鐘）
+#define GSR_BACK_MARGIN 0.010f        // 回到離「戴上前的電壓」這麼近（V）就算拿下來
 #define GSR_REMOVE_RISE 0.040f        // 戴著時快速回升這麼多（V）就算拿下來
 #define GSR_WORN_DRIFT_V_PER_S 0.001f // 戴著時允許的緩慢回升
 #define WEAR_WINDOW_MS 10000   // 看最近多久的脈衝
@@ -102,6 +103,7 @@
 #define WEAR_TOLERANCE 0.15f   // 間隔和週期的容許誤差
 #define WEAR_IBI_MIN_MS 500    // 心跳週期下限（120 BPM）
 #define WEAR_IBI_MAX_MS 1300   // 心跳週期上限（約 46 BPM）
+#define WEAR_LOST_CUFF_MS 180000   // 指套還在時放寬到這麼久：實測手指沒動，脈衝也會變弱、變亂
 #define WEAR_LOST_MS 20000     // 超過這段時間沒有像心跳的脈衝 → 手指離開，回到彩色燈、停震動，等下一次戴好
 
 // 手指還沒放好時的彩色燈

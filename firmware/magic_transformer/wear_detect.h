@@ -40,12 +40,13 @@ class WearDetector {
       // 沒戴：ref_ 跟著最高值，並允許緩慢往下飄
       ref_ -= GSR_DRIFT_V_PER_S * dt;
       if (slow_ > ref_) ref_ = slow_;
-      if (ref_ - slow_ >= GSR_WORN_DROP) { gsrOn_ = true; ref_ = slow_; }
+      if (ref_ - slow_ >= GSR_WORN_DROP) { gsrOn_ = true; base_ = ref_; ref_ = slow_; }
     } else {
       // 戴著：ref_ 跟著最低值，並允許緩慢往上飄；快速回升代表指套拿下來了
       ref_ += GSR_WORN_DRIFT_V_PER_S * dt;
       if (slow_ < ref_) ref_ = slow_;
-      if (slow_ - ref_ >= GSR_REMOVE_RISE) { gsrOn_ = false; ref_ = slow_; }
+      // 拿下來有時回升很慢，所以回到戴上前的電壓附近也算
+      if (slow_ - ref_ >= GSR_REMOVE_RISE || slow_ >= base_ - GSR_BACK_MARGIN) { gsrOn_ = false; ref_ = slow_; }
     }
   }
 
@@ -62,12 +63,13 @@ class WearDetector {
 
   // 太久沒有像心跳的脈衝 → 手指離開
   void update(uint32_t now) {
-    if (ppgOn_ && (int32_t)(now - lastGood_) > WEAR_LOST_MS) { ppgOn_ = false; nBeats_ = 0; }
+    const int32_t limit = gsrOn_ ? WEAR_LOST_CUFF_MS : WEAR_LOST_MS;
+    if (ppgOn_ && (int32_t)(now - lastGood_) > limit) { ppgOn_ = false; nBeats_ = 0; }
   }
 
   // 看門狗重開後接續使用，不然會把「已經戴著」的電壓當成沒戴
-  void restore(bool gsrOn, bool ppgOn, float slow, float ref, uint32_t now) {
-    gsrOn_ = gsrOn; ppgOn_ = ppgOn; slow_ = slow; ref_ = ref;
+  void restore(bool gsrOn, bool ppgOn, float slow, float ref, float base, uint32_t now) {
+    gsrOn_ = gsrOn; ppgOn_ = ppgOn; slow_ = slow; ref_ = ref; base_ = base;
     lastGood_ = now;
     warmup_ = 2 * GSR_WEAR_TAU_S;
   }
@@ -77,6 +79,7 @@ class WearDetector {
   bool worn() const { return gsrOn_ && ppgOn_; }
   float gsrSlow() const { return slow_; }
   float gsrRef() const { return ref_; }
+  float gsrBase() const { return base_; }
 
  private:
   static const uint8_t MAX_BEATS = 40;   // WEAR_WINDOW_MS 內最多的脈衝數（間隔至少 300 ms）
@@ -112,6 +115,7 @@ class WearDetector {
   }
 
   float slow_ = -1, ref_ = -1, warmup_ = 0;
+  float base_ = 100;   // 戴上前的電壓
   bool gsrOn_ = false, ppgOn_ = false;
   uint32_t lastGood_ = 0;
   uint32_t beats_[MAX_BEATS] = {0};

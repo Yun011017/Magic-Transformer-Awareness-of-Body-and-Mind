@@ -101,6 +101,11 @@ int main() {
     printf("INFO 第二份實機讀值：顯示的心率 %.0f～%.0f\n", s.loBpm, s.hiBpm);
     check(s.starts, "第二份實機讀值：會觸發");
     check(s.hiBpm > 0 && s.loBpm > 58 && s.hiBpm < 95, "第二份實機讀值：剛戴上時不會顯示 132"); }
+  { Sim s; replayTrace(s, TRACE3_EDGES, TRACE3_GSR);
+    printf("INFO 第三份實機讀值：觸發 %d 次，第一次 %.1f 秒，心率 %.0f～%.0f\n", s.starts, s.firstAt / 1000.0f, s.loBpm, s.hiBpm);
+    check(s.starts == 1 && s.firstAt < 95000, "第三份實機讀值：只觸發一次，之後的雜訊不會再觸發"); }
+  { Sim s; replayTrace(s, TRACE4_EDGES, TRACE4_GSR);
+    check(!s.w.gsrOn(), "碰到感測器後放開：GSR 會回到沒戴"); }
   // 心率：f 產生間隔，跑 60 秒，回傳前 20 秒之後的最大誤差與顯示比例
   auto rate = [](float truth, std::function<uint32_t()> gap, float& worst, float& shown) {
     HeartRate h; worst = 0; int n = 0, on = 0;
@@ -125,7 +130,7 @@ int main() {
   { auto moving = [] { return 300u + rand() % 220; };   // 剛戴上、手在動：間隔多在 300～520 ms
     float s = 0; for (int i = 0; i < 100; i++) { rate(0, moving, worst, shown); s += shown; }
     printf("INFO 手在動 ×100：平均 %.1f%% 的時間會有數字\n", s / 100); check(s / 100 < 1, "手在動：不會誤顯示 132"); }
-  { WearDetector w; w.restore(true, true, 2.97f, 2.95f, 0); for (uint32_t t = 0; t < 10000; t += 20) { w.onGsr(2.97f); if (t % 800 == 0) w.onBeat(t); w.update(t); }
+  { WearDetector w; w.restore(true, true, 2.97f, 2.95f, 3.21f, 0); for (uint32_t t = 0; t < 10000; t += 20) { w.onGsr(2.97f); if (t % 800 == 0) w.onBeat(t); w.update(t); }
     check(w.worn(), "戴著時當機重開：狀態接續"); }
   { float s = 0; for (int i = 0; i < 100; i++) { rate(0, noise, worst, shown); s += shown; } printf("INFO 完全是雜訊 ×100：平均 %.0f%% 的時間會有數字\n", s / 100); }
   { PulseFilter f; int n = 0; for (int i = 0; i < 100000; i++) n += f.sample(rand() % 2);
