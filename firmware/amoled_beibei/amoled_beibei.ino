@@ -7,21 +7,26 @@
 //   - GSR 相對基準的變化（0～1）：貝殼打開程度、顏色、星光數量、眼睛大小、背景
 //   - 依照訊號狀態說出關心的話，變化明顯時邀請一起深呼吸
 //
+// 在網頁搭配好的角色同步過來後（appearance.h），會改播那隻角色的動畫和台詞（pet_player.h、pet_lines.h），
+// 表情、動作依同樣的訊號狀態變化。網頁按「恢復預設貝貝」就換回內建的貝貝。
+//
 // 訊號來源：用 Wi-Fi 連到感測器板（firmware/magic_transformer）開的熱點，
-//           接收和網頁相同的 WebSocket 資料；連不上時自動改用假資料示範
+//           接收和網頁相同的 WebSocket 資料；連不上時角色照樣待機、可以摸，但不顯示數值
 // 螢幕設定：在網頁「螢幕設定」調整（角色、配色、背景、關心訊息、呼吸節奏、亮度、方向、暱稱），
 //           按「同步到螢幕」後經感測器板轉給這塊板子，存在 NVS，重開機也會保留
 //
 // 操作：
 //   - 點貝貝：互動反應；貝貝邀請深呼吸時，點貝貝開始
 //   - 長按貝貝 1.5 秒：重新建立基準
-//   - 點旁邊：貝貝看向你點的位置
-//   - BOOT 鍵：連線時重新建立基準；示範模式時切換假資料分級（自動 → 0 → 1 → 2）
+//   - 點旁邊：貝貝看向你點的位置；同步的角色會往那一側歪頭聽你說
+//   - 同步的角色還可以撫摸（來回摸）、拖著走、快滑後放開（會碰到圓框彈回來）
+//   - BOOT 鍵：連線時重新建立基準；沒連線時開關模擬數值（自動 → 平穩 → 有變化 → 變化明顯 → 關）
 //
 // 需要的函式庫：GFX Library for Arduino（Moon On Our Nation）、WebSockets（Markus Sattler）
 // 開發板設定：ESP32S3 Dev Module、Flash 8MB、PSRAM OPI PSRAM、USB CDC On Boot Enabled、
 //             Partition Scheme「Huge APP (3MB No OTA/1MB SPIFFS)」
 // 改了台詞之後要重新產生字型：python3 tools/make_amoled_font.py
+// （同步角色的台詞來自網頁：先執行 python3 tools/make_pet_lines.py）
 // ============================
 #include <Arduino_GFX_Library.h>
 #include <Wire.h>
@@ -31,6 +36,9 @@
 #include <algorithm>
 #include "config.h"
 #include "beibei_font.h"
+#include "pet_lines.h"
+
+#define FW_VERSION "1.4"
 
 #define SCR 466
 #define CX  (SCR / 2)
@@ -41,6 +49,18 @@ Arduino_Canvas *gfx = new Arduino_Canvas(SCR, SCR, panel, 0, 0, 0);
 uint16_t *fb = nullptr;
 WebSocketsClient ws;
 #include "appearance.h"
+
+// 這一刻的狀態（readScene() 判斷），放前面是因為 Arduino 會把函式宣告自動提到最上面
+struct Scene {
+  bool live;        // 有訊號而且手指放著
+  bool numbers;     // 顯示 BPM／GSR
+  bool breathing;   // 深呼吸引導中
+  bool waiting;     // 感測器在線，等手指放上
+  bool linked;      // 剛偵測到手指（共鳴連結成功）
+  bool happy;       // 基準完成、恢復平穩、深呼吸完成、伸展
+  bool comfort;     // 變化明顯、心率偏快、邀請深呼吸
+  bool changing;    // 有變化
+};
 
 // ============================
 // 顏色
@@ -110,6 +130,7 @@ struct Settings {
   uint8_t bright = BRIGHTNESS * 100 / 255;   // %
   bool flip = FLIP_180;
   bool dim = true;
+  bool eco = false;                          // 省電模式：暫時覆蓋背景、亮度、待機時間
   char nick[40] = "";
 };
 Settings S;
@@ -150,9 +171,11 @@ int keyIndex(const char *v, const char *const *keys, int n, int def) {
   return def;
 }
 
+uint8_t bgNow = BG_STARS;   // 實際顯示的背景（省電模式一律純黑）
 void applyLook() {
   C_CALM = PALETTES[S.palette][0]; C_MID = PALETTES[S.palette][1]; C_HIGH = PALETTES[S.palette][2];
-  BG_CALM = BACKGROUNDS[S.bg][0]; BG_HIGH = BACKGROUNDS[S.bg][1]; FLOOR = BACKGROUNDS[S.bg][2];
+  bgNow = S.eco ? BG_BLACK : S.bg;
+  BG_CALM = BACKGROUNDS[bgNow][0]; BG_HIGH = BACKGROUNDS[bgNow][1]; FLOOR = BACKGROUNDS[bgNow][2];
 }
 
 bool nickSupported(const char *n);
@@ -178,6 +201,7 @@ Settings parseSettings(const char *j) {
   x.bright = constrain((int)jsonNum(j, "\"bright\":", x.bright), 5, 100);
   x.flip = jsonBool(j, "\"flip\":", x.flip);
   x.dim = jsonBool(j, "\"dim\":", x.dim);
+  x.eco = jsonBool(j, "\"eco\":", x.eco);
   if (jsonStr(j, "\"nick\":\"", x.nick, sizeof(x.nick)) && !nickSupported(x.nick)) {
     Serial.printf("# nick \"%s\" has glyphs not in font, using default\n", x.nick);
     x.nick[0] = 0;
@@ -302,7 +326,7 @@ Signal sig;
 
 enum Mode { CONNECTING, LIVE, DEMO };
 Mode mode = CONNECTING;
-uint32_t lastLiveAt = 0, lastFrameAt = 0;
+uint32_t lastFrameAt = 0;
 bool wsConnected = false;
 
 const char *LEVEL_TEXT[3] = {"平穩", "有變化", "變化明顯"};
@@ -328,6 +352,7 @@ float intensity() {
 float smoothI = 0, beatGlow = 0, openK = 0.3f, t = 0;
 float lookX = 0, lookY = 0, lookTX = 0, lookTY = 0;
 uint32_t nextLookAt = 0, blinkAt = 2500, happyStart = 0, happyUntil = 0, lastTouchAt = 0;
+bool happyByTap = false;
 int16_t touchX = CX, touchY = CX;
 
 struct Ring { bool on; uint32_t t0; RGB c; };
@@ -405,7 +430,31 @@ void onFrame(float ppg, float gsr, int pulse, float bpm, long beats, uint32_t no
 
 // 資料格式：{"t":..,"ppg":..,"gsr":..,"pulse":..,"bpm":..,"beats":..,"level":..}
 
-uint32_t settingsNoticeAt = 0;
+uint32_t settingsNoticeAt = 0, lookNoticeAt = 0;
+
+// 跳一下；byTap：因為被摸（同步角色有專用的動作）
+void cheer(uint32_t now, bool byTap) {
+  happyStart = now;
+  happyUntil = now + 1300;
+  happyByTap = byTap;
+}
+
+void wake(uint32_t now);
+void resetPet(uint32_t now);
+
+void onLookChanged() {
+  uint32_t now = millis();
+  lookNoticeAt = now;
+  tapMsg = nullptr;
+  resetPet(now);
+  wake(now);
+  cheer(now, false);
+}
+
+void makeHello(char *out, size_t n) {
+  snprintf(out, n, "{\"cmd\":\"hello\",\"device\":\"amoled\",\"fw\":\"" FW_VERSION "\",\"settingsRev\":%u,\"eco\":%d}", S.rev, S.eco);
+}
+
 void onSettingsMessage(const char *json, uint32_t now) {
   // 不完整的訊息（沒有 rev 或沒有結尾）就不理，保留原本的設定
   if (!strstr(json, "\"rev\":") || !strchr(json, '}')) { Serial.println("# bad settings ignored"); return; }
@@ -418,15 +467,15 @@ void onSettingsMessage(const char *json, uint32_t now) {
   ws.sendTXT(ack);       // 經感測器板轉告網頁（沒連上就不會送出）
   Serial.println(ack);   // 用 USB 直接同步時，網頁從序列埠讀這一行
   settingsNoticeAt = now;
-  happyStart = now;
-  happyUntil = now + 1300;
+  wake(now);
+  cheer(now, false);
   Serial.printf("# settings rev %u applied (palette %d, bg %d, breath %d, nick \"%s\")\n",
                 S.rev, S.palette, S.bg, S.breath, S.nick);
 }
 
 // 用 USB 線直接同步：網頁（Chrome／Edge 的 Web Serial）送一行 {"cmd":"settings",...}\n
 void pollSerialSettings(uint32_t now) {
-  static char line[2048];
+  static char line[2048];   // 一塊素材約 1450 字
   static size_t n = 0;
   static bool overflow = false;
   while (Serial.available()) {
@@ -437,8 +486,8 @@ void pollSerialSettings(uint32_t now) {
       if (!overflow && strstr(line, "\"cmd\":\"settings\"")) onSettingsMessage(line, now);
       else if (!overflow && strstr(line, "\"cmd\":\"look\"")) receiveLook(line);
       else if (!overflow && strstr(line, "\"cmd\":\"getScreen\"")) {
-        char hello[96];
-        snprintf(hello, sizeof(hello), "{\"cmd\":\"hello\",\"device\":\"amoled\",\"fw\":\"1.2\",\"settingsRev\":%u}", S.rev);
+        char hello[128];
+        makeHello(hello, sizeof(hello));
         Serial.println(hello);
       }
       n = 0;
@@ -451,16 +500,25 @@ void pollSerialSettings(uint32_t now) {
   }
 }
 
+// 換了訊號來源（或斷線）：舊讀值、舊提示都不留
+void clearSignal() {
+  sig = Signal();
+  level2Since = bpmHighSince = baselineDoneAt = recoveredUntil = 0;
+  wasTense = breathing = offerBreath = false;
+  for (auto &r : rings) r.on = false;
+}
+
 void onWsEvent(WStype_t type, uint8_t *payload, size_t len) {
   uint32_t now = millis();
   if (type == WStype_CONNECTED) {
     wsConnected = true;
-    char hello[96];
-    snprintf(hello, sizeof(hello), "{\"cmd\":\"hello\",\"device\":\"amoled\",\"fw\":\"1.2\",\"settingsRev\":%u}", S.rev);
+    char hello[128];
+    makeHello(hello, sizeof(hello));
     ws.sendTXT(hello);
     Serial.println("# sensor connected");
   } else if (type == WStype_DISCONNECTED) {
     wsConnected = false;
+    if (mode == LIVE) { mode = CONNECTING; clearSignal(); }
     Serial.println("# sensor disconnected");
   } else if (type == WStype_TEXT) {
     static char buf[2048];
@@ -471,17 +529,16 @@ void onWsEvent(WStype_t type, uint8_t *payload, size_t len) {
     if (strstr(buf, "\"cmd\":\"look\"")) { receiveLook(buf); return; }
     if (!strstr(buf, "\"beats\":")) return;
     if (mode != LIVE) {                       // 從示範或連線中切到真實資料：重新開始
-      sig = Signal();
+      clearSignal();
       mode = LIVE;
     }
-    lastLiveAt = now;
     onFrame(jsonNum(buf, "\"ppg\":", 0), jsonNum(buf, "\"gsr\":", 0), (int)jsonNum(buf, "\"pulse\":", 0),
             jsonNum(buf, "\"bpm\":", 0), (long)jsonNum(buf, "\"beats\":", 0), now);
   }
 }
 
 // ============================
-// 假資料（示範模式）
+// 模擬數值（沒接感測器時按 BOOT 鍵才會開始，畫面標示「模擬」）
 // ============================
 struct FakeStep { int level; uint32_t ms; };
 const FakeStep FAKE_SCRIPT[] = { {0, 20000}, {1, 12000}, {2, 25000}, {1, 8000}, {0, 20000} };
@@ -553,17 +610,28 @@ bool readTouch(int16_t &x, int16_t &y) {
 #define HINGE_Y 305     // 貝殼鉸鏈
 #define BOWL_Y  332     // 下殼
 
+bool inPet(int16_t x, int16_t y);
 bool inBeibei(int16_t x, int16_t y) {
+  if (look.active) return inPet(x, y);
   int dx = x - CX, dy = y - BODY_Y;
   return dx * dx + dy * dy < (BODY_R + 30) * (BODY_R + 30);
 }
 
 const char *TAP_LINES[] = {"嘿嘿，好癢～", "謝謝你摸摸我！", "我一直都在這裡陪你喔"};
 
+// 同步角色的台詞；內建貝貝回傳 nullptr，用這個檔案裡的 LINES_*
+const PetLines *petLines() { return look.active && look.pet < PET_COUNT ? &PET_LINES[look.pet] : nullptr; }
+
+int petTop();
+void tapBeside(int16_t x, uint32_t now);
+void countPokes(uint32_t now);
 void onTap(int16_t x, int16_t y, uint32_t now) {
   lastTouchAt = now;
   touchX = x; touchY = y;
-  if (!inBeibei(x, y)) return;
+  if (!inBeibei(x, y)) {
+    if (look.active) tapBeside(x, now);     // 點旁邊：往那一側歪頭聽你說
+    return;
+  }
   if (offerBreath && !breathing) {
     breathing = true;
     breathStart = now;
@@ -571,12 +639,14 @@ void onTap(int16_t x, int16_t y, uint32_t now) {
     Serial.println("# breathing guide start");
     return;
   }
-  happyStart = now;
-  happyUntil = now + 1300;
-  tapMsg = TAP_LINES[random(0, 3)];
+  if (look.active) countPokes(now);
+  cheer(now, true);
+  const PetLines *L = petLines();
+  tapMsg = L ? L->poke[random(0, 3)] : TAP_LINES[random(0, 3)];
   tapMsgUntil = now + 3000;
+  float top = L ? petTop() + 16 : BODY_Y - BODY_R - 10;
   for (int i = 0; i < 3; i++)
-    hearts[i] = { true, (float)(CX - 55 + i * 55), (float)(BODY_Y - BODY_R - 10), random(-6, 7) / 10.0f, now + i * 120 };
+    hearts[i] = { true, (float)(CX - 55 + i * 55), top, random(-6, 7) / 10.0f, now + i * 120 };
 }
 
 // ============================
@@ -603,7 +673,7 @@ void updateCare(uint32_t now) {
   else level2Since = 0;
   if (on && sig.bpm > S.bpmHigh) { if (!bpmHighSince) bpmHighSince = now; }
   else bpmHighSince = 0;
-  if (wasTense && lv == 0 && sig.hasBaseline && on) { wasTense = false; recoveredUntil = now + 6000; }
+  if (wasTense && lv == 0 && sig.hasBaseline && on) { wasTense = false; recoveredUntil = now + 8000; }
   if (now >= nextStretchAt) {
     nextStretchAt = now + S.stretchMin * 60000UL;
     if (S.careStretch) stretchUntil = now + 8000;
@@ -631,17 +701,19 @@ void updateCare(uint32_t now) {
     nextStretchAt = now + S.stretchMin * 60000UL;
     stretchUntil = 0;
   }
+  const PetLines *L = petLines();
+  if (lookNoticeAt && now - lookNoticeAt < 3000) return say(L ? L->happy[0] : "我回來囉！", now);
   if (now - settingsNoticeAt < 3000 && settingsNoticeAt) return say("收到新的設定囉！", now);
   if (now < tapMsgUntil && tapMsg) return say(tapMsg, now);
   if (now < breathDoneUntil) return say("做得很好！我也覺得好平靜", now);
-  if (mode == CONNECTING) return say("正在連線感測器…", now);
-  if (!on) return say("把手指輕輕放上感測區，讓我感受你～", now, true);
+  if (mode == CONNECTING) return say("", now);   // 沒接感測器：不說和訊號有關的話，只顯示小圖示
+  if (!on) return say(L ? L->sleep[0] : "把手指輕輕放上感測區，讓我感受你～", now, true);
   if (sig.collecting) return say("正在認識你…保持放鬆", now);
-  if (!sig.hasBaseline) return say("準備好了就放輕鬆，我們來認識彼此", now);
+  if (!sig.hasBaseline) return say("共鳴連結成功！", now);
   if (now - baselineDoneAt < 4000) return say("記住你的平靜狀態了！", now);
   if (offerBreath) return say("你好像有點緊繃，點我一起深呼吸好嗎？", now, true);
   if (S.careBpm && bpmHighSince && now - bpmHighSince >= CARE_BPM_HIGH_MS) return say("心跳有點快喔，先坐下來休息一下好嗎？", now);
-  if (now < recoveredUntil) return say("你慢慢放鬆下來了，做得很好！", now, true);
+  if (now < recoveredUntil) return L && recoveredUntil - now < 3500 ? say(L->happy[rotateIdx % 3], now) : say("你慢慢放鬆下來了，做得很好！", now, true);
   if (now < stretchUntil) {
     snprintf(stretchMsg, sizeof(stretchMsg), "已經陪你 %d 分鐘了，起來伸展一下吧", S.stretchMin);
     return say(stretchMsg, now);
@@ -649,6 +721,7 @@ void updateCare(uint32_t now) {
   if (!S.careIdle) return say("", now);   // 關掉平常台詞：不顯示對話框
 
   if (now >= rotateAt) { rotateIdx++; rotateAt = now + CARE_ROTATE_MS; }
+  if (L) return say((lv == 0 ? L->calm : lv == 1 ? L->alert : L->comfort)[rotateIdx % 3], now);
   if (lv == 0) say(LINES_0[rotateIdx % 3], now, rotateIdx % 3 == 1);
   else if (lv == 1) say(LINES_1[rotateIdx % 2], now);
   else say(LINES_2[rotateIdx % 2], now);
@@ -663,6 +736,25 @@ float breathPhase(uint32_t now) {
   if (c < b[0] + b[1]) return 1;
   if (c < b[0] + b[1] + b[2]) return 0.5f + 0.5f * cosf(PI * (c - b[0] - b[1]) / b[2]);
   return 0;
+}
+
+// ============================
+// 場景：這一刻的狀態，角色的表情動作和數值顯示都看這裡
+// ============================
+Scene scene;
+
+Scene readScene(uint32_t now) {
+  Scene s = {};
+  int lv = level();
+  s.live = mode != CONNECTING && fingerOn(now);
+  s.numbers = s.live;
+  s.breathing = breathing;
+  s.waiting = mode != CONNECTING && !s.live;
+  s.linked = s.live && !sig.collecting && (!sig.hasBaseline || now - sig.fingerSince < 1500);
+  s.happy = now < breathDoneUntil || (s.live && ((baselineDoneAt && now - baselineDoneAt < 4000) || now < recoveredUntil)) || (s.live && now < stretchUntil);
+  s.comfort = s.live && (lv == 2 || (S.careBpm && bpmHighSince && now - bpmHighSince >= CARE_BPM_HIGH_MS));
+  s.changing = s.live && lv == 1;
+  return s;
 }
 
 // ============================
@@ -784,6 +876,10 @@ void drawBeibei(uint32_t now, RGB col) {
   gfx->fillTriangle(gx, gy + gh * 0.85f, mx, gy, gx + gw, gy, c565(gem));
 }
 
+#include "pet_player.h"
+
+const RGB TEXT_DIM = {0xc4, 0xc6, 0xdc};
+
 void drawBubble(uint32_t now) {
   if (!*msg) return;
   const char *st[3], *en[3];
@@ -791,47 +887,59 @@ void drawBubble(uint32_t now) {
   int lh = BB_FONT_S.h + 2;
   int w = 0;
   for (int i = 0; i < lines; i++) w = max(w, textWidth(BB_FONT_S, st[i], en[i]));
-  int bw = w + 32, bh = lines * lh + 16;
-  int bx = CX - bw / 2, by = lines >= 3 ? 46 : 58;
-  float pop = min(1.0f, (now - msgSince) / 150.0f);     // 換句話時彈出
-  RGB fill = mix(mix(BG_CALM, BUBBLE, 0.5f), BUBBLE, pop);
-  gfx->fillRoundRect(bx, by, bw, bh, min(22, bh / 2), c565(fill));
-  gfx->fillTriangle(CX - 10, by + bh - 1, CX + 10, by + bh - 1, CX, by + bh + 10, c565(fill));
+  int bw = w + 32, bh = lines * lh + 14;
+  int bx = CX - bw / 2, by = lines >= 3 ? 46 : lines == 2 ? 52 : 66;
+  float pop = min(1.0f, (now - msgSince) / 150.0f);     // 換句話時淡入
+  shadeRoundRect(bx, by, bw, bh, 20, PANEL, 22 * pop);
+  RGB ink = mix(PANEL, WHITE_, 0.3f + 0.7f * pop);
   for (int i = 0; i < lines; i++) {
     int lw = textWidth(BB_FONT_S, st[i], en[i]);
-    drawText(BB_FONT_S, CX - lw / 2, by + 8 + i * lh, st[i], INK, en[i]);
+    drawText(BB_FONT_S, CX - lw / 2, by + 7 + i * lh, st[i], ink, en[i]);
   }
 }
 
-void drawHud(uint32_t now, RGB col) {
-  char b[16];
-  int y = 362;
-  // 心率
-  if (sig.bpm > 0 && fingerOn(now)) snprintf(b, sizeof(b), "%d", (int)(sig.bpm + 0.5f)); else strcpy(b, "--");
-  int w = textWidth(BB_FONT_L, b);
-  int x = 158 - (w + 46) / 2;
-  heart(x - 14, y + BB_FONT_L.h / 2 - 4, 8, c565(mix(HEART, WHITE_, beatGlow * 0.5f)));
-  x = drawText(BB_FONT_L, x, y, b, WHITE_);
-  drawText(BB_FONT_S, x + 4, y + BB_FONT_L.h - BB_FONT_S.h - 4, "BPM", GREY);
-  // GSR
-  if (sig.gsr >= 0 && mode != CONNECTING) snprintf(b, sizeof(b), "%.2f", sig.gsr); else strcpy(b, "--");
-  w = textWidth(BB_FONT_L, b);
-  x = 308 - (w + 70) / 2;
-  x = drawText(BB_FONT_S, x, y + BB_FONT_L.h - BB_FONT_S.h - 4, "GSR", GREY) + 4;
-  x = drawText(BB_FONT_L, x, y, b, WHITE_);
-  drawText(BB_FONT_S, x + 4, y + BB_FONT_L.h - BB_FONT_S.h - 4, "V", GREY);
+// 沒接感測器：訊號圖示加一條斜線
+void drawOfflineIcon(uint32_t now) {
+  int x = CX, y = 424;
+  shadeRoundRect(x - 21, y - 22, 42, 38, 19, PANEL, 18);
+  uint16_t c = c565(TEXT_DIM);
+  gfx->fillCircle(x, y + 6, 3, c);
+  gfx->fillArc(x, y + 6, 11, 9, 225, 315, c);
+  gfx->fillArc(x, y + 6, 18, 16, 225, 315, c);
+  for (int i = 0; i < 3; i++) gfx->drawLine(x - 12 + i, y - 12, x + 11 + i, y + 9, c565(HEART));
+}
+
+void drawHud(uint32_t now, const Scene &s, RGB col) {
+  if (mode == CONNECTING) return drawOfflineIcon(now);
+  int y = 364;
+  // 數值：手指放著才顯示，沒有數字時不留空位
+  if (s.numbers) {
+    char bpm[16] = "", gsr[16] = "";
+    if (sig.bpm > 0) snprintf(bpm, sizeof(bpm), "%d", (int)(sig.bpm + 0.5f));
+    if (sig.gsr >= 0) snprintf(gsr, sizeof(gsr), "%.2f", sig.gsr);
+    int small = y + BB_FONT_L.h - BB_FONT_S.h - 4;
+    int w1 = *bpm ? 30 + textWidth(BB_FONT_L, bpm) + 4 + textWidth(BB_FONT_S, "BPM") : 0;
+    int w2 = *gsr ? textWidth(BB_FONT_S, "GSR") + 5 + textWidth(BB_FONT_L, gsr) + 4 + textWidth(BB_FONT_S, "V") : 0;
+    int gap = w1 && w2 ? 24 : 0, x = CX - (w1 + gap + w2) / 2;
+    if (w1 + w2) shadeRoundRect(x - 16, y - 1, w1 + gap + w2 + 32, BB_FONT_L.h + 2, 22, PANEL, 18);
+    if (w1) {
+      heart(x + 11, y + BB_FONT_L.h / 2 - 4, 8, c565(mix(HEART, WHITE_, beatGlow * 0.5f)));
+      x = drawText(BB_FONT_L, x + 30, y, bpm, WHITE_);
+      x = drawText(BB_FONT_S, x + 4, small, "BPM", TEXT_DIM) + gap;
+    }
+    if (w2) {
+      x = drawText(BB_FONT_S, x, small, "GSR", TEXT_DIM) + 5;
+      x = drawText(BB_FONT_L, x, y, gsr, WHITE_);
+      drawText(BB_FONT_S, x + 4, small, "V", TEXT_DIM);
+    }
+  }
   // 狀態
-  const char *st;
-  if (mode == CONNECTING) st = "連線中";
-  else if (!fingerOn(now)) st = "等待手指";
-  else if (sig.collecting) st = "建立基準中";
-  else if (!sig.hasBaseline) st = "尚未建立基準";
-  else st = LEVEL_TEXT[level()];
-  int sw = textWidth(BB_FONT_S, st);
-  int sx = CX - sw / 2;
-  if (mode == DEMO) sx -= 30;
-  drawText(BB_FONT_S, sx, 414, st, sig.hasBaseline && fingerOn(now) ? col : GREY);
-  if (mode == DEMO) drawText(BB_FONT_S, sx + sw + 10, 414, "示範", GREY);
+  const char *st = !s.live ? "等待手指" : sig.collecting ? "建立基準中" : !sig.hasBaseline ? "已連結" : LEVEL_TEXT[level()];
+  int sw = textWidth(BB_FONT_S, st), dw = mode == DEMO ? textWidth(BB_FONT_S, "模擬") + 12 : 0;
+  int sx = CX - (sw + dw) / 2;
+  shadeRoundRect(sx - 14, 411, sw + dw + 28, BB_FONT_S.h + 4, 16, PANEL, 18);
+  drawText(BB_FONT_S, sx, 413, st, s.live && sig.hasBaseline ? mix(col, WHITE_, 0.25f) : TEXT_DIM);
+  if (dw) drawText(BB_FONT_S, sx + sw + 12, 413, "模擬", STAR);
   // 建立基準進度
   if (sig.collecting) {
     float p = min(1.0f, (now - sig.collectStart) / (float)BASELINE_MS);
@@ -841,7 +949,7 @@ void drawHud(uint32_t now, RGB col) {
 
 // 背景：星空、海底、漸層、純黑省電
 void drawBackground(RGB bg, RGB col) {
-  if (S.bg == BG_GRADIENT) {
+  if (bgNow == BG_GRADIENT) {
     RGB top = mix(bg, col, 0.28f), bottom = mix(bg, BLACK_, 0.5f);
     const int BANDS = 30;
     for (int i = 0; i < BANDS; i++) {
@@ -851,8 +959,8 @@ void drawBackground(RGB bg, RGB col) {
   } else {
     gfx->fillScreen(c565(bg));
   }
-  if (S.bg == BG_BLACK) return;   // 純黑：不畫地面和星光，最省電
-  if (S.bg == BG_OCEAN) {
+  if (bgNow == BG_BLACK) return;   // 純黑：不畫地面和星光，最省電
+  if (bgNow == BG_OCEAN) {
     // 從水面灑下的光
     for (int i = 0; i < 3; i++) {
       int x = 120 + i * 120 + (int)(sinf(t * 0.3f + i) * 25);
@@ -863,12 +971,12 @@ void drawBackground(RGB bg, RGB col) {
 
   // 星光（海底是泡泡）：數量與速度隨變化程度增加
   int nStars = 12 + (int)(smoothI * 48);
-  RGB sc = mix(col, S.bg == BG_OCEAN ? WHITE_ : STAR, 0.5f);
+  RGB sc = mix(col, bgNow == BG_OCEAN ? WHITE_ : STAR, 0.5f);
   for (int i = 0; i < nStars; i++) {
     Star &st = stars[i];
     float tw = 0.5f + 0.5f * sinf(t * 3 + st.ph);
     int sz = 2 + (i % 3);
-    if (S.bg == BG_OCEAN) gfx->drawCircle(st.x, st.y, sz + 1, c565(mix(bg, sc, 0.3f + smoothI * 0.4f)));
+    if (bgNow == BG_OCEAN) gfx->drawCircle(st.x, st.y, sz + 1, c565(mix(bg, sc, 0.3f + smoothI * 0.4f)));
     else gfx->fillRect(st.x, st.y, sz, sz, c565(mix(bg, sc, (0.25f + smoothI * 0.6f) * tw)));
   }
 }
@@ -882,57 +990,139 @@ void drawCharacter(uint32_t now, RGB col) {
   }
 }
 
-void drawFrame(uint32_t now) {
-  RGB col = levelColor(smoothI);
-  RGB bg = mix(BG_CALM, BG_HIGH, smoothI);
-  if (activeLook) {
-    // 網頁同步過來的穿搭 + 背景：三張姿勢圖（平穩、開心、安撫），依即時量測挑一張
-    bool valid = mode == LIVE && fingerOn(now);
-    int pose = valid && sig.hasBaseline && level() == 2 ? 2
-             : valid && ((baselineDoneAt && now - baselineDoneAt < 4000) || now < recoveredUntil) ? 1 : 0;
-    const uint16_t *src = activeLook + pose * LOOK_FRAME;
-    for (int y = 0; y < SCR; y++) {
-      const uint16_t *row = src + (y * LOOK_SIDE / SCR) * LOOK_SIDE;
-      for (int x = 0; x < SCR; x++) fb[y * SCR + x] = row[x * LOOK_SIDE / SCR];
-    }
-  } else drawBackground(bg, col);
+// 網頁同步過來的角色：背景 → 影子和光圈 → 角色 → 特效
+float petCostMs = 0;   // 畫角色花的時間，印在序列埠
+void drawSyncedPet(uint32_t now, RGB col) {
+  bool plain = look.solidBg || S.eco;
+  if (plain) gfx->fillScreen(S.eco ? 0 : look.solid);
+  else memcpy(fb, look.bg, SCR * SCR * 2);
 
-  // 深呼吸引導圈
+  // 深呼吸引導圈：吸氣變大、吐氣變小
   float bp = breathPhase(now);
   if (bp >= 0) {
-    int r = 112 + bp * 70;
-    ring(CX, BODY_Y, r, 4, c565(mix(bg, col, 0.7f)));
-    ring(CX, BODY_Y, r + 10, 2, c565(mix(bg, col, 0.3f)));
+    float r = 172 + bp * 46;
+    ringLine(CX, CX, r, r, 5, mix(col, WHITE_, 0.3f), 22);
+    ringLine(CX, CX, r + 9, r + 9, 2, col, 11);
   }
-
-  if (!activeLook) drawShellLid(col, bg);
-
-  // 心跳光環（腳下的水平光圈）
+  // 影子留在地上，角色跳起來時變淡
+  int ground = pa.ground;
+  if (!plain) softEllipse(pa.cx, ground - 4, look.w * 0.42f * pa.sx, 15 * pa.sx, BLACK_, look.floating ? 9 : 17 - (int)min(8.0f, max(0.0f, ground + look.below - pa.foot) * 0.5f));
+  // 心跳光環
   for (auto &r : rings) {
     if (!r.on) continue;
     float k = (now - r.t0) / 1200.0f;
     if (k >= 1) { r.on = false; continue; }
-    int rx = 90 * (1 + k * 1.5f);
-    uint16_t c = c565(mix(bg, r.c, 0.85f * (1 - k)));
-    gfx->drawEllipse(CX, BOWL_Y - 4, rx, rx * 0.28f, c);
-    gfx->drawEllipse(CX, BOWL_Y - 4, rx + 1, rx * 0.28f + 1, c);
+    float rx = 84 * (1 + k * 1.3f);
+    ringLine(pa.cx, ground - 6, rx, rx * 0.24f, 3, mix(r.c, WHITE_, 0.25f), 28 * (1 - k));
   }
+  // 畫角色的時間太久就不混合前後格（實機較慢時的保險）
+  static float cost = 0;
+  uint32_t t0 = micros();
+  blitPet();
+  cost += ((micros() - t0) / 1000.0f - cost) * 0.1f;
+  if (cost > 38) { smoothPet = false; petCostMs = cost; cost = 0; }
+  else if (smoothPet) petCostMs = cost;
+  drawPetFx(now, scene, col);
+}
 
-  if (!activeLook) drawCharacter(now, col);
-  if (!activeLook && S.character == CH_BEIBEI) drawShellBowl(col);
+void drawFrame(uint32_t now) {
+  RGB col = levelColor(smoothI);
+  RGB bg = mix(BG_CALM, BG_HIGH, smoothI);
+  if (look.active) drawSyncedPet(now, col);
+  else {
+    drawBackground(bg, col);
+    // 深呼吸引導圈
+    float bp = breathPhase(now);
+    if (bp >= 0) {
+      int r = 112 + bp * 70;
+      ring(CX, BODY_Y, r, 4, c565(mix(bg, col, 0.7f)));
+      ring(CX, BODY_Y, r + 10, 2, c565(mix(bg, col, 0.3f)));
+    }
+    drawShellLid(col, bg);
+    // 心跳光環（腳下的水平光圈）
+    for (auto &r : rings) {
+      if (!r.on) continue;
+      float k = (now - r.t0) / 1200.0f;
+      if (k >= 1) { r.on = false; continue; }
+      int rx = 90 * (1 + k * 1.5f);
+      uint16_t c = c565(mix(bg, r.c, 0.85f * (1 - k)));
+      gfx->drawEllipse(CX, BOWL_Y - 4, rx, rx * 0.28f, c);
+      gfx->drawEllipse(CX, BOWL_Y - 4, rx + 1, rx * 0.28f + 1, c);
+    }
+    drawCharacter(now, col);
+    if (S.character == CH_BEIBEI) drawShellBowl(col);
+  }
 
   for (auto &h : hearts) {
     if (!h.on || now < h.t0) continue;
     float p = (now - h.t0) / 1200.0f;
     if (p >= 1) { h.on = false; continue; }
-    heart(h.x + h.vx * p * 60, h.y - p * 80, 10 + p * 4, c565(mix(HEART, bg, p * p)));
+    heart(h.x + h.vx * p * 60, h.y - p * 80, look.active ? 11 * (1 - p * p) + 2 : 10 + p * 4, c565(look.active ? HEART : mix(HEART, bg, p * p)));
   }
 
   drawBubble(now);
-  drawHud(now, col);
+  drawHud(now, scene, col);
 
   if (S.flip) std::reverse(fb, fb + SCR * SCR);   // 整張畫面轉 180 度
   gfx->flush();
+}
+
+// ============================
+// 省電模式
+// 省電時只暫時蓋過設定：背景純黑、亮度上限 30%、約 12 FPS、降低 CPU 時脈、
+// 閒置 30 秒變暗、120 秒關螢幕，找不到感測器板時每 30 秒才開一次 Wi-Fi
+// ============================
+uint32_t awakeAt = 0;        // 最後一次互動（觸碰、同步、手指放著都算）
+bool screenOff = false, wifiOn = false;
+uint32_t wifiAt = 0;
+
+void wake(uint32_t now) { awakeAt = now; }
+
+void wifiStart() {
+  WiFi.mode(WIFI_STA);
+  WiFi.setAutoReconnect(!S.eco);
+  WiFi.begin(SENSOR_SSID, SENSOR_PASS);
+  wifiOn = true;
+  wifiAt = millis();
+}
+
+void setEco(bool on) {
+  setCpuFrequencyMhz(on ? 160 : 240);
+  WiFi.setAutoReconnect(!on);
+  ws.setReconnectInterval(3000);
+}
+
+void ecoWifi(uint32_t now) {
+  static bool was = false;
+  if (S.eco != was) {
+    was = S.eco;
+    setEco(S.eco);
+    if (!S.eco && !wifiOn) wifiStart();
+    wifiAt = now;
+  }
+  if (!S.eco || wsConnected) { wifiAt = now; return; }
+  if (wifiOn && now - wifiAt > 8000) {            // 找了 8 秒還沒連上：關掉無線電休息
+    WiFi.disconnect(true);
+    wifiOn = false;
+    wifiAt = now;
+  } else if (!wifiOn && now - wifiAt > 22000) wifiStart();
+}
+
+void updateScreenPower(uint32_t now) {
+  static int lastBright = -1;
+  if (fingerOn(now) || breathing || (packAt && now - packAt < 5000)) wake(now);
+  uint32_t idle = now - awakeAt;
+  int bright = S.eco ? min<int>(S.bright, 30) : S.bright;
+  bool off = S.eco && idle > ECO_OFF_MS;
+  if (S.eco ? idle > ECO_DIM_MS : S.dim && idle > 60000) bright = max(1, bright / 4);
+  if (off != screenOff) {
+    screenOff = off;
+    if (off) resetPet(now);
+    if (off) panel->displayOff(); else panel->displayOn();
+    lastBright = -1;
+    Serial.println(off ? "# screen off" : "# screen on");
+  }
+  if (!off && bright != lastBright) { panel->setBrightness(bright * 255 / 100); lastBright = bright; }
 }
 
 // ============================
@@ -951,6 +1141,7 @@ void setup() {
     while (true) delay(1000);
   }
   fb = gfx->getFramebuffer();
+  petInit();
   loadLook();
   prefs.begin("beibei", false);
   String saved = prefs.getString("json", "");
@@ -960,7 +1151,6 @@ void setup() {
   }
   applyLook();
   nextStretchAt = S.stretchMin * 60000UL;
-  panel->setBrightness(S.bright * 255 / 100);
   touchInit();
 
   for (auto &s : stars) {
@@ -968,12 +1158,10 @@ void setup() {
     s = { CX + cosf(a) * r, (float)random(20, 340), random(20, 100) / 100.0f, random(0, 628) / 100.0f };
   }
 
-  WiFi.mode(WIFI_STA);
-  WiFi.setAutoReconnect(true);
-  WiFi.begin(SENSOR_SSID, SENSOR_PASS);
+  setEco(S.eco);
+  wifiStart();
   ws.begin(SENSOR_HOST, SENSOR_PORT, SENSOR_PATH);
   ws.onEvent(onWsEvent);
-  ws.setReconnectInterval(3000);
   Serial.printf("# connecting to Wi-Fi \"%s\" -> ws://%s%s\n", SENSOR_SSID, SENSOR_HOST, SENSOR_PATH);
 }
 
@@ -985,34 +1173,35 @@ void loop() {
   last = now;
   t += dt;
 
-  ws.loop();
+  ecoWifi(now);
+  if (wifiOn && (wsConnected || WiFi.status() == WL_CONNECTED)) ws.loop();
   pollSerialSettings(now);
 
   // 訊號來源狀態
-  if (mode == LIVE && now - lastFrameAt > 2000) { mode = CONNECTING; sig = Signal(); lastLiveAt = now; Serial.println("# sensor lost"); }
-  if (activeLook && mode == DEMO) { mode = CONNECTING; sig = Signal(); }   // 有穿搭時不要用假資料
-  if (!activeLook && mode == CONNECTING && now - lastLiveAt > DEMO_AFTER_MS) {
-    mode = DEMO;
-    sig = Signal();
-    fakeStepAt = now;
-    Serial.println("# demo mode (fake data)");
-  }
+  if (mode == LIVE && now - lastFrameAt > 2000) { mode = CONNECTING; clearSignal(); Serial.println("# sensor lost"); }
   if (mode == DEMO) fakeTick(now);
 
   // 觸控：短按 = 點一下，長按 1.5 秒 = 重新建立基準
   int16_t tx, ty;
   bool touching = readTouch(tx, ty);
   if (touching) {
-    if (!wasTouching) { pressAt = now; longDone = false; }
+    if (!wasTouching) {
+      pressAt = now;
+      longDone = screenOff;                                       // 關著的時候，第一下只喚醒
+      if (look.active && !longDone && !breathing && !offerBreath && inBeibei(tx, ty)) gestureDown(tx, ty, now);
+    } else gestureMove(tx, ty, now);
+    wake(now);
     touchX = tx; touchY = ty; lastTouchAt = now;
-    if (!longDone && now - pressAt > 1500 && inBeibei(tx, ty) && mode != CONNECTING) {
+    if (!longDone && !gestureClaims() && now - pressAt > 1500 && inBeibei(tx, ty) && mode != CONNECTING && fingerOn(now)) {
       longDone = true;
       startBaseline(now);
       tapMsg = "重新認識你…保持放鬆";
       tapMsgUntil = now + 2500;
     }
-  } else if (wasTouching && !longDone && now - pressAt < 600) {
-    onTap(touchX, touchY, now);
+  } else if (wasTouching) {
+    bool claimed = gestureClaims();                               // 撫摸、拖曳過就不算點擊
+    gestureUp(now);
+    if (!claimed && !longDone && now - pressAt < 600) onTap(touchX, touchY, now);
   }
   wasTouching = touching;
 
@@ -1020,9 +1209,17 @@ void loop() {
   bool btn = digitalRead(BOOT_BTN);
   if (btn == LOW && lastBtn == HIGH && now - btnAt > 250) {
     btnAt = now;
-    if (mode == DEMO) {
-      fakeForce = fakeForce >= 2 ? -1 : fakeForce + 1;
-      Serial.printf("# demo level = %d\n", fakeForce);
+    wake(now);
+    if (mode == CONNECTING) {              // 沒連線：使用者主動開始模擬
+      mode = DEMO;
+      clearSignal();
+      fakeForce = -1;
+      fakeIdx = 0;
+      fakeStepAt = now;
+      Serial.println("# simulation on");
+    } else if (mode == DEMO) {
+      if (fakeForce >= 2) { mode = CONNECTING; clearSignal(); Serial.println("# simulation off"); }
+      else Serial.printf("# simulation level = %d\n", ++fakeForce);
     } else if (mode == LIVE) {
       startBaseline(now);
     }
@@ -1056,18 +1253,20 @@ void loop() {
   lookY += (lookTY - lookY) * min(1.0f, dt * 8);
   if (now > blinkAt + 130) blinkAt = now + random(2500, 5000);
 
-  // 亮度：設定的百分比；開啟「閒置自動變暗」時，1 分鐘沒碰、也沒手指就降到 1/4
-  static int lastBright = -1;
-  int bright = S.bright * 255 / 100;
-  if (S.dim && !fingerOn(now) && now - lastTouchAt > 60000 && now - settingsNoticeAt > 60000) bright /= 4;
-  if (bright != lastBright) { panel->setBrightness(bright); lastBright = bright; }
-
+  updateScreenPower(now);
+  if (screenOff) { delay(40); return; }                  // 螢幕關著：不畫圖，只等觸碰、手指或同步
+  static uint32_t drawnAt = 0;
+  if (S.eco && now - drawnAt < 80) { delay(5); return; } // 約 12 FPS
+  float drawDt = min(0.1f, (now - drawnAt) / 1000.0f);
+  drawnAt = now;
+  scene = readScene(now);
+  if (look.active) updatePet(now, drawDt, scene);
   drawFrame(now);
 
   frames++;
   if (now - fpsAt >= 10000) {
-    Serial.printf("# fps %.1f, mode %d, bpm %.1f, gsr %.3f, level %d\n",
-                  frames * 1000.0f / (now - fpsAt), mode, sig.bpm, sig.gsr, level());
+    Serial.printf("# fps %.1f, pet %.1f ms%s, mode %d, bpm %.1f, gsr %.3f, level %d\n",
+                  frames * 1000.0f / (now - fpsAt), petCostMs, smoothPet ? "" : " (no blend)", mode, sig.bpm, sig.gsr, level());
     frames = 0; fpsAt = now;
   }
 }

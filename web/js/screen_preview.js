@@ -1,14 +1,16 @@
 // 圓形螢幕的「目前搭配預覽」：主畫面和螢幕設定頁共用同一份資料（view），所以兩邊一定一樣。
-// 畫的是網頁現在的搭配和設定，不是螢幕實際的畫面。版面位置照 firmware/amoled_beibei 的 drawFrame()（466×466）。
+// 平常畫一張靜態的示意圖，版面位置照 firmware/amoled_beibei（466×466）；按「看會動的樣子」就改放 view.live，跑螢幕那份程式。
 import { PALETTES, BREATHS, ECO_BRIGHT } from './screen_settings.js';
 
-const SCR = 466, CX = 233, BODY_Y = 250, BOWL_Y = 332;
+const SCR = 466, CX = 233;
+const FOOT = 358, FLOAT = 16;                          // 和韌體的 PET_FOOT、PET_FLOAT 相同
+export const POSES = ['calm', 'curious', 'comfort'];   // 平穩、有變化、變化明顯各用哪個姿勢
 const FONT = '"Noto Sans TC", "PingFang TC", "Microsoft JhengHei", system-ui, sans-serif';
 
 const hex = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
 const mix = (a, b, t) => a.map((v, i) => Math.round(v + (b[i] - v) * Math.min(1, Math.max(0, t))));
 const css = (c, a = 1) => `rgba(${c[0]},${c[1]},${c[2]},${a})`;
-const WHITE = [255, 255, 255], GREY = '#a8a2c8', HEART = '#ff6f9f', INK = '#2a1d4a', BUBBLE = '#eeeef4';
+const WHITE = [255, 255, 255], PANEL = [16, 12, 32], GREY = '#c4c6dc', HEART = '#ff6fa8';
 
 // 示意用的量測數字（平穩、有變化、變化明顯）
 const SAMPLE = [
@@ -25,12 +27,21 @@ function imageOf(url) {
 }
 
 export class ScreenPreview {
-  // view：{ settings, level（0～2）, message, frames（三張姿勢圖）, bg（backgrounds.js 的一項）, breathUntil }
+  // view：{ settings, level（0～2）, message, look（lookPoses() 的結果）, bg（backgrounds.js 的一項）, breathUntil, live（ScreenLive） }
   constructor(canvas, view) {
     this.c = canvas;
     this.g = canvas.getContext('2d');
     this.view = view;
     this.loop = this.loop.bind(this);
+    // 動態預覽開著時可以直接點、摸、拖角色
+    const send = (e, down) => {
+      const r = canvas.getBoundingClientRect();
+      view.live.touch(((e.clientX - r.left) / r.width) * (SCR - 1), ((e.clientY - r.top) / r.height) * (SCR - 1), down);
+    };
+    let held = false;
+    canvas.addEventListener('pointerdown', (e) => { if (!view.live.on) return; held = true; canvas.setPointerCapture(e.pointerId); send(e, true); });
+    canvas.addEventListener('pointermove', (e) => { if (held) send(e, true); });
+    for (const k of ['pointerup', 'pointercancel']) canvas.addEventListener(k, (e) => { if (held) send(e, false); held = false; });
     requestAnimationFrame(this.loop);
   }
 
@@ -42,26 +53,40 @@ export class ScreenPreview {
   draw(now) {
     const g = this.g, v = this.view, s = v.settings;
     const size = Math.round(this.c.clientWidth * (window.devicePixelRatio || 1));
-    if (this.c.width !== size) this.c.width = this.c.height = size;
+    if (this.c.width !== size || this.c.height !== size) this.c.width = this.c.height = size;
     g.setTransform(size / SCR, 0, 0, size / SCR, 0, 0);
-    const col = hex(PALETTES[s.palette].colors[v.level]);
 
     g.save();
     g.beginPath(); g.arc(CX, CX, CX, 0, Math.PI * 2); g.clip();
-    this.drawBackground(g, s.eco ? null : v.bg);
-    // 角色圖是 calm、happy、comfort；變化明顯時螢幕會換成 comfort
-    const frame = v.frames?.[v.level === 2 ? 2 : 0];
-    if (frame) g.drawImage(frame, 0, 0, SCR, SCR);
-    this.drawBreath(g, now, s, col);
-    this.drawBeat(g, now, col);
-    this.drawBubble(g, v.message);
-    this.drawHud(g, col);
-
+    if (v.live?.on) {
+      v.live.tick(now);
+      g.drawImage(v.live.canvas, 0, 0);
+    } else {
+      const col = hex(PALETTES[s.palette].colors[v.level]);
+      this.drawBackground(g, s.eco ? null : v.bg);
+      const pet = this.place();
+      if (now < v.breathUntil) this.drawBreath(g, now, s, col);
+      if (pet) {
+        if (!s.eco && !v.bg?.solid) this.drawShadow(g, pet);
+        this.drawBeat(g, now, col, pet.ground);
+        g.drawImage(pet.pose, CX - pet.w / 2, pet.foot - pet.h, pet.w, pet.h);
+      }
+      this.drawBubble(g, v.message);
+      this.drawHud(g, col);
+    }
     // 亮度只畫個大概：設定越暗，預覽也越暗
     const bright = s.eco ? Math.min(s.bright, ECO_BRIGHT) : s.bright;
     g.fillStyle = `rgba(0,0,0,${((100 - bright) / 100) * 0.55})`;
     g.fillRect(0, 0, SCR, SCR);
     g.restore();
+  }
+
+  // 角色站的位置和大小，照 pet_player.h 的 updatePet()：有變化時湊近一點，變化明顯時退後縮小
+  place() {
+    const { look, level } = this.view;
+    if (!look) return null;
+    const size = [1, 1.035, 0.84][level], ground = FOOT - (level === 2 ? 14 : 0);
+    return { pose: look.poses[POSES[level]], w: look.w * size, h: look.h * size, ground, foot: ground - (look.floating ? FLOAT : 0) + look.below * size };
   }
 
   // bg 是 null：省電模式的黑底
@@ -81,44 +106,54 @@ export class ScreenPreview {
     }
   }
 
+  drawShadow(g, { w, ground }) {
+    g.save();
+    g.translate(CX, ground - 4); g.scale(w * 0.42, 15);
+    const grd = g.createRadialGradient(0, 0, 0, 0, 0, 1);
+    grd.addColorStop(0, `rgba(0,0,0,${this.view.look.floating ? 0.28 : 0.53})`); grd.addColorStop(1, 'rgba(0,0,0,0)');
+    g.fillStyle = grd; g.beginPath(); g.arc(0, 0, 1, 0, Math.PI * 2); g.fill();
+    g.restore();
+  }
+
   // 改了呼吸節奏時，示範一輪引導圈
   drawBreath(g, now, s, col) {
-    if (!(now < this.view.breathUntil)) return;
     const b = BREATHS[s.breath].ms, c = (now - this.view.breathFrom) % (b[0] + b[1] + b[2] + b[3]);
     const p = c < b[0] ? 0.5 - 0.5 * Math.cos((Math.PI * c) / b[0]) : c < b[0] + b[1] ? 1
       : c < b[0] + b[1] + b[2] ? 0.5 + 0.5 * Math.cos((Math.PI * (c - b[0] - b[1])) / b[2]) : 0;
-    const r = 112 + p * 70;
-    g.strokeStyle = css(col, 0.7); g.lineWidth = 4;
-    g.beginPath(); g.arc(CX, BODY_Y, r, 0, Math.PI * 2); g.stroke();
-    g.strokeStyle = css(col, 0.3); g.lineWidth = 2;
-    g.beginPath(); g.arc(CX, BODY_Y, r + 10, 0, Math.PI * 2); g.stroke();
-  }
-
-  // 心跳光環：每一下心跳從腳下往外擴
-  drawBeat(g, now, col) {
-    const beat = 60000 / SAMPLE[this.view.level].bpm;
-    for (let at = now % beat; at < 1200; at += beat) {
-      const k = at / 1200, rx = 90 * (1 + k * 1.5);
-      g.strokeStyle = css(col, 0.85 * (1 - k)); g.lineWidth = 2.5;
-      g.beginPath(); g.ellipse(CX, BOWL_Y - 4, rx, rx * 0.28, 0, 0, Math.PI * 2); g.stroke();
+    const r = 172 + p * 46;
+    for (const [add, width, c2, a] of [[2.5, 5, mix(col, WHITE, 0.3), 0.7], [10, 2, col, 0.35]]) {
+      g.strokeStyle = css(c2, a); g.lineWidth = width;
+      g.beginPath(); g.arc(CX, CX, r + add, 0, Math.PI * 2); g.stroke();
     }
   }
 
+  // 心跳光環：每一下心跳從腳下往外擴
+  drawBeat(g, now, col, ground) {
+    const beat = 60000 / SAMPLE[this.view.level].bpm;
+    for (let at = now % beat; at < 1200; at += beat) {
+      const k = at / 1200, rx = 84 * (1 + k * 1.3);
+      g.strokeStyle = css(mix(col, WHITE, 0.25), 0.88 * (1 - k)); g.lineWidth = 3;
+      g.beginPath(); g.ellipse(CX, ground - 6, rx, rx * 0.24, 0, 0, Math.PI * 2); g.stroke();
+    }
+  }
+
+  // 文字底下的半透明深色
+  panel(g, x, y, w, h, r, a) { g.fillStyle = css(PANEL, a); g.beginPath(); g.roundRect(x, y, w, h, r); g.fill(); }
+
   drawHud(g, col) {
-    const d = SAMPLE[this.view.level], base = 400;
-    const big = `700 38px ${FONT}`, small = `22px ${FONT}`;
-    const parts = (cx, list) => {   // 一行裡大小字混排，整組置中
-      const w = list.map(([t, f]) => { g.font = f; return g.measureText(t).width; });
-      let x = cx - w.reduce((a, b) => a + b, 0) / 2;
-      const left = x;
-      list.forEach(([t, f, c], i) => { g.font = f; g.fillStyle = c; g.fillText(t, x, base); x += w[i]; });
-      return left;
-    };
+    const d = SAMPLE[this.view.level], base = 401;
+    const big = `36px ${FONT}`, small = `22px ${FONT}`;
+    // 一行裡大小字混排，整組置中
+    const list = [['♥', small, HEART, 6], [String(d.bpm), big, '#fff', 4], ['BPM', small, GREY, 24], ['GSR', small, GREY, 5], [d.gsr, big, '#fff', 4], ['V', small, GREY, 0]];
+    const w = list.map(([t, f, , gap]) => { g.font = f; return g.measureText(t).width + gap; }), all = w.reduce((a, b) => a + b, 0);
+    let x = CX - all / 2;
+    this.panel(g, x - 16, 363, all + 32, 48, 22, 0.56);
     g.textAlign = 'left'; g.textBaseline = 'alphabetic';
-    const x = parts(158, [[String(d.bpm), big, '#fff'], [' BPM', small, GREY]]);
-    g.fillStyle = HEART; g.fillText('♥', x - 26, base - 4);
-    parts(308, [['GSR ', small, GREY], [d.gsr, big, '#fff'], [' V', small, GREY]]);
-    g.font = `24px ${FONT}`; g.textAlign = 'center'; g.fillStyle = css(mix(col, WHITE, 0.1));
+    list.forEach(([t, f, c], i) => { g.font = f; g.fillStyle = c; g.fillText(t, x, base); x += w[i]; });
+    g.font = `24px ${FONT}`; g.textAlign = 'center';
+    const tw = g.measureText(d.text).width;
+    this.panel(g, CX - tw / 2 - 14, 411, tw + 28, 36, 16, 0.56);
+    g.fillStyle = css(mix(col, WHITE, 0.25));
     g.fillText(d.text, CX, 438);
   }
 
@@ -133,12 +168,10 @@ export class ScreenPreview {
     }
     if (cur) lines.push(cur);
     lines.splice(3);
-    const lh = 34, bw = Math.max(...lines.map((l) => g.measureText(l).width)) + 32, bh = lines.length * lh + 16;
-    const bx = CX - bw / 2, by = lines.length >= 3 ? 46 : 58;
-    g.fillStyle = BUBBLE;
-    g.beginPath(); g.roundRect(bx, by, bw, bh, Math.min(22, bh / 2)); g.fill();
-    g.beginPath(); g.moveTo(CX - 10, by + bh - 1); g.lineTo(CX + 10, by + bh - 1); g.lineTo(CX, by + bh + 10); g.fill();
-    g.fillStyle = INK; g.textAlign = 'center'; g.textBaseline = 'top';
-    lines.forEach((l, i) => g.fillText(l, CX, by + 12 + i * lh));
+    const lh = 34, bw = Math.max(...lines.map((l) => g.measureText(l).width)) + 32, bh = lines.length * lh + 14;
+    const by = lines.length >= 3 ? 46 : lines.length === 2 ? 52 : 66;
+    this.panel(g, CX - bw / 2, by, bw, bh, 20, 0.69);
+    g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    lines.forEach((l, i) => g.fillText(l, CX, by + 7 + (i + 0.5) * lh));
   }
 }

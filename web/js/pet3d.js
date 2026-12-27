@@ -40,12 +40,14 @@ export class Pet3D {
   beat() { this.stage.triggerHeartbeat(); }
   celebrate() { this.happyUntil = performance.now() + 4000; }
 
-  setState({ intensity = 0, active = false, level = 0, scenario = null } = {}) {
+  // waiting：訊號來源已連線、但還沒放手指 → 打瞌睡
+  setState({ intensity = 0, active = false, level = 0, scenario = null, waiting = false } = {}) {
     const now = performance.now();
     let s = 'calm';
     if (active && level >= 2) s = 'comfort';
     else if (now < this.happyUntil || (active && (scenario === 'happy' || scenario === 'music'))) s = 'happy';
     if (s !== this.stage.petState) this.stage.setPetState(s);
+    this.stage.pet.setMood(waiting ? 'sleep' : active && level === 1 ? 'curious' : null);
     this.stage.setArousalLevel(active ? 0.2 + Math.min(1, intensity) * 0.7 + (level === 1 ? 0.1 : 0) : 0.1);
   }
 

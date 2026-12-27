@@ -35,11 +35,12 @@ for (const def of PETS) {
   b.onclick = () => choose(def.id);
   grid.appendChild(b);
 }
+const MOOD_NAME = { curious: '好奇', sleep: '打瞌睡' };
 function say(kind) {
   const def = stage.def;
   $('petName').textContent = `${def.no} ${def.name}`;
   $('petLine').textContent = pick(def.lines[kind] || def.lines.calm);
-  $('petMeta').textContent = `狀態：${STATE_NAME[stage.petState]}`;
+  $('petMeta').textContent = `狀態：${MOOD_NAME[stage.pet.mood] || STATE_NAME[stage.petState]}`;
 }
 function choose(id) {
   stage.setPet(id);
@@ -52,15 +53,18 @@ function choose(id) {
   $('moonRow').style.display = id === 'rabbit' ? '' : 'none';
   if (id === 'rabbit') stage.pet.parts.moon.visible = $('moonToggle').checked;
   stage.setArousalLevel(+$('arousal').value / 100);
-  say(stage.petState);
+  setState($('stateBar').querySelector('.on')?.dataset.state || 'calm');
 }
 $('moonToggle').onchange = (e) => { if (stage.pet.parts.moon) stage.pet.parts.moon.visible = e.target.checked; };
 
 // ---------- 狀態 ----------
 function setState(s, speak = true) {
-  stage.setPetState(s);
+  // 好奇、打瞌睡是平靜時的表情變化
+  const mood = s === 'curious' || s === 'sleep' ? s : null;
+  stage.setPetState(mood ? 'calm' : s);
+  stage.pet.setMood(mood);
   for (const b of $('stateBar').children) b.classList.toggle('on', b.dataset.state === s);
-  if (speak) say(s);
+  if (speak) say(s === 'curious' ? 'alert' : s);
 }
 for (const b of $('stateBar').children) b.onclick = () => { $('autoState').checked = false; setState(b.dataset.state); };
 stage.on('poke', () => say('poke'));
