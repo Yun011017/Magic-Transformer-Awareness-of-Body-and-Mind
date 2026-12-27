@@ -65,7 +65,7 @@
 
 // ---------- 心跳偵測 ----------
 #define BEAT_REFRACTORY_MS 300  // 兩次心跳最短間隔，避免重複觸發
-#define PULSE_STABLE_MS 60      // 脈衝要維持這麼久才算心跳（實測心跳約 80 ms 以上，沒放手指的雜訊多在 20～60 ms）
+#define PULSE_STABLE_MS 20      // 脈衝要維持這麼久才算心跳，濾掉突波；調到 40～60 重播實機讀值沒有比較好
 
 // ---------- 心率顯示值（heart_rate.h） ----------
 #define HR_WINDOW_MS 12000     // 看最近多久的脈衝

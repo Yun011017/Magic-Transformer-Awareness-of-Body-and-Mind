@@ -102,13 +102,15 @@ void startBaseline() {
   Serial.println("# baseline start");
 }
 
+bool testMotorOff = false, testRingOff = false;   // 測試用：心跳回饋時關掉馬達／燈環
+
 // ---------- 回饋（STEP 11～13） ----------
 void feedbackBeat() {
   if (fbState != FB_ACTIVE) return;   // 還沒放好手指、或正在播歡迎效果時不反應
 #if ENABLE_MOTOR
   // 強度依 GSR 分級：40%／50%／60%，上限 60%（馬達平均約 3 V）
   static const int pwm[3] = {MOTOR_PWM_MIN, (MOTOR_PWM_MIN + MOTOR_PWM_MAX) / 2, MOTOR_PWM_MAX};
-  analogWrite(PIN_MOTOR, pwm[gsrLevel()]);
+  analogWrite(PIN_MOTOR, testMotorOff ? 0 : pwm[gsrLevel()]);
   motorOffAt = millis() + MOTOR_BUZZ_MS;   // 非阻塞，時間到在 feedbackUpdate() 關掉
 #endif
 #if ENABLE_SPEAKER
@@ -153,8 +155,6 @@ void showRainbow(uint32_t el, uint32_t turnMs, uint8_t level) {
   }
 }
 #endif
-
-bool testMotorOff = false, testRingOff = false;   // 測試用：心跳回饋時關掉馬達／燈環
 
 // Serial Monitor 送出單獨一行 t：試播一次歡迎效果；j、k：故意讓系統計時往後、往前跳一小時；
 // m、l：心跳回饋時關掉／打開馬達、燈環，用來比較它們會不會干擾 PPG（網頁用 USB 送來的 JSON 不會誤觸）

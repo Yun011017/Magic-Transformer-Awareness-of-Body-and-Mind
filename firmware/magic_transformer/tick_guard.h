@@ -66,8 +66,9 @@ static void tickGuardInstall(void*) {
   uint32_t cpu = xPortGetCoreID();
   int intr = REG_READ(cpu ? INTERRUPT_CORE1_SYSTIMER_TARGET1_INT_MAP_REG : INTERRUPT_CORE0_SYSTIMER_TARGET0_INT_MAP_REG) & 0x1F;
   if (!esp_cpu_intr_has_handler(intr)) return;
-  systimer_hal_context_t* hal = (systimer_hal_context_t*)esp_cpu_intr_get_handler_arg(intr);
-  if (!hal || hal->dev != &SYSTIMER) return;   // 不是預期的中斷就不動它
+  static DRAM_ATTR systimer_hal_context_t halCtx;   // 中斷函式只用到 dev
+  halCtx.dev = &SYSTIMER;
+  systimer_hal_context_t* hal = &halCtx;
   portDISABLE_INTERRUPTS();
   tickGuard.handled[cpu] = tickNow(hal, SYSTIMER_ALARM_OS_TICK_CORE0 + cpu);
   // 剛好有一個還沒處理的 tick，就留給新的函式補
