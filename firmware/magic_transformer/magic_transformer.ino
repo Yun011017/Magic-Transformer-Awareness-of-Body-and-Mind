@@ -71,6 +71,8 @@ float ppgMv = 0, gsrV = 0, gsrSmooth = -1;
 int pulseLevel = 0;
 float bpm = 0;            // 顯示用的心率，0 = 還沒有可靠的數字
 HeartRate heartRate;
+BeatFill beatFill;
+uint32_t fillAt = 0;   // 最近一次補震的時間
 uint32_t lastBeatSeen = 0;
 
 float gsrBaseline = -1;
@@ -244,7 +246,7 @@ void feedbackUpdate() {
   } else {
     // 顏色依 GSR 分級：青綠 → 粉紅 → 紫；亮度在心跳後衰減
     static const uint8_t colors[3][3] = {{40, 220, 200}, {255, 110, 190}, {170, 110, 255}};
-    uint32_t since = now - beatAt;
+    uint32_t since = min<uint32_t>(now - beatAt, now - fillAt);   // 補的那一拍也一起閃
     float glow = since < 400 ? 1.0f - since / 400.0f : 0.0f;
     float k = 0.15f + 0.85f * glow;
     const uint8_t* c = colors[gsrLevel()];
@@ -474,10 +476,11 @@ void loop() {
       lastBeatSeen = b0;
       wear.onBeat(b0);
       heartRate.onBeat(b0);
-      if (wear.beatOk()) feedbackBeat();
+      if (beatFill.onBeat(b0, wear.beatOk())) feedbackBeat();
     }
     heartRate.update(now, wear.gsrOn() ? HR_HOLD_WORN_MS : HR_HOLD_MS);
     bpm = wear.worn() ? heartRate.bpm() : 0;   // 還沒戴好時的脈衝多半是雜訊，不顯示
+    if (beatFill.update(now, bpm)) { fillAt = now; feedbackBeat(); }   // 漏拍：照目前的節奏補震
 
     // 基準
     if (baselinePending && !wear.cold()) startBaseline();

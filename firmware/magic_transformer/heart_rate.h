@@ -95,3 +95,37 @@ class HeartRate {
   bool shown_ = false;
   uint32_t goodAt_ = 0;
 };
+
+// ===== 漏拍補震 =====
+// 比較器偶爾把兩拍黏成一拍，震動會少一下。心率穩定時照目前的節奏補上，最多連續補 BEAT_FILL_MAX 下；
+// 補的只給震動、燈光用，不算進心率和脈衝數
+class BeatFill {
+ public:
+  // 真的脈衝；ok = 不是亂跳。回傳要不要震：剛補過就不重複震
+  bool onBeat(uint32_t t, bool ok) {
+    bool dup = filled_ && (int32_t)(t - filledAt_) < (int32_t)(BEAT_FILL_MERGE * period_);
+    filled_ = false;
+    active_ = ok;
+    ref_ = t;
+    left_ = BEAT_FILL_MAX;
+    return ok && !dup;
+  }
+
+  // 每次取樣呼叫；bpm 是目前可靠的心率（0 = 沒有）。回傳 true = 現在補一下
+  bool update(uint32_t now, float bpm) {
+    if (!active_ || bpm <= 0) return false;
+    period_ = 60000.0f / bpm;
+    if (!left_ || (int32_t)(now - ref_) < (int32_t)(BEAT_FILL_LATE * period_)) return false;
+    ref_ += (uint32_t)period_;
+    left_--;
+    filled_ = true;
+    filledAt_ = now;
+    return true;
+  }
+
+ private:
+  bool active_ = false, filled_ = false;
+  uint8_t left_ = 0;
+  float period_ = 800;
+  uint32_t ref_ = 0, filledAt_ = 0;
+};

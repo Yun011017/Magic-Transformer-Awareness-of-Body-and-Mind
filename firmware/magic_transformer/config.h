@@ -80,6 +80,9 @@
 #define HR_JUMP_CONFIRM 4
 #define HR_HOLD_WORN_MS 30000  // 戴著 GSR 指套、訊號不穩時，上一個可靠的數字最多保留多久
 #define HR_HOLD_MS 8000        // 沒戴指套時最多保留多久
+#define BEAT_FILL_MAX 2        // 漏拍時最多連續補震幾下，0 = 不補
+#define BEAT_FILL_LATE 1.2f    // 超過心跳週期這麼多倍還沒有脈衝，就當作漏拍
+#define BEAT_FILL_MERGE 0.4f   // 補完這麼多個週期內又來真的脈衝，算同一拍，不再震
 #define HR_FORGET_MS 60000     // 超過這麼久就當成新的量測
 
 // ---------- GSR 分級（GSR_OUT 與基準的電壓差，單位 V） ----------

@@ -22,6 +22,8 @@ struct Sim {
   float v = 3.30f;
   int starts = 0;      // 進入「戴好」的次數
   uint32_t firstAt = 0;
+  BeatFill fill;
+  std::vector<uint32_t> felt;            // 加上補震之後，實際會震的時間
   std::vector<uint32_t> beats, buzzes;   // 重播時：所有脈衝、會跟著震的脈衝
   bool was = false;
   float loBpm = 0, hiBpm = 0;
@@ -56,7 +58,7 @@ void replayTrace(Sim& s, const Edge (&edges)[nE], const GsrPoint (&gsr)[nG]) {
   for (uint32_t ms = 20000; ms < 298000; ms++) {
     while (e < nE && ms >= edges[e].t + edges[e].width) e++;
     bool high = e < nE && ms >= edges[e].t;
-    if (f.sample(high) && ms - lastBeat >= BEAT_REFRACTORY_MS) { lastBeat = ms; s.w.onBeat(ms); s.hr.onBeat(ms); s.beats.push_back(ms); if (s.w.beatOk()) s.buzzes.push_back(ms); }
+    if (f.sample(high) && ms - lastBeat >= BEAT_REFRACTORY_MS) { lastBeat = ms; s.w.onBeat(ms); s.hr.onBeat(ms); s.beats.push_back(ms); if (s.w.beatOk()) s.buzzes.push_back(ms); if (s.fill.onBeat(ms, s.w.beatOk()) && s.w.worn()) s.felt.push_back(ms); }
     if (ms % SAMPLE_INTERVAL_MS) continue;
     while (g < nG - 2 && ms / 1000.0f >= gsr[g + 1].t) g++;
     float k = (ms / 1000.0f - gsr[g].t) / (gsr[g + 1].t - gsr[g].t);
@@ -66,6 +68,7 @@ void replayTrace(Sim& s, const Edge (&edges)[nE], const GsrPoint (&gsr)[nG]) {
     s.step((gsr[g].mv + k * (gsr[g + 1].mv - gsr[g].mv)) / 1000.0f * GSR_DIVIDER);
     s.hr.update(ms, s.w.gsrOn() ? HR_HOLD_WORN_MS : HR_HOLD_MS);
     float b = s.hr.bpm();
+    if (s.fill.update(ms, s.w.worn() ? b : 0)) s.felt.push_back(ms);
     if (b > 0 && (b < s.loBpm || !s.loBpm)) s.loBpm = b;
     if (b > s.hiBpm) s.hiBpm = b;
     if (ms > 95000 && ms < 200000) { s.wornN++; s.shownN += b > 0; }
@@ -154,12 +157,27 @@ int main() {
     check(ok[0] >= 48 && ok[1] >= 48 && ok[2] >= 45, "通電後 20～58 秒才戴：也會觸發"); }
   { Sim s; replayTrace(s, TRACE10_EDGES, TRACE10_GSR);
     printf("INFO 第十份實機讀值：觸發 %d 次，第一次 %.1f 秒，心率 %.0f～%.0f\n", s.starts, s.firstAt / 1000.0f, s.loBpm, s.hiBpm);
+    int real = 0, shortGap = 0; for (uint32_t t : s.buzzes) real += t > s.firstAt && t < 160000;
+    int felt = 0; for (size_t i = 0; i < s.felt.size(); i++) { felt += s.felt[i] < 160000; if (i && s.felt[i] - s.felt[i - 1] < 300) shortGap++; }
+    printf("INFO 第十份實機讀值：真的脈衝震 %d 下，加上補震 %d 下，太近的 %d 次\n", real, felt, shortGap);
+    check(felt > real && shortGap == 0, "第十份實機讀值：漏拍會補震，不會連震");
     check(s.starts == 1 && s.firstAt < 40000 && s.loBpm > 65 && s.hiBpm < 90, "第十份實機讀值：開機後沒看到指套下降也會觸發"); }
   { int ok = 0; for (int i = 0; i < 100; i++) { Sim s; uint32_t next = 300; float v = 0.54f;   // 主迴圈很慢，每 200 ms 才取樣一次
       while (s.t < 40000) { if (s.t >= next) { s.w.onBeat(next); next += heart(); }
         v += (3.20f - v) * 200 / 13000.0f; s.w.onGsr(v + noiseV(), 200); s.w.update(s.t); s.t += 200; }
       ok += s.w.worn(); }
     check(ok >= 98, "主迴圈變慢 10 倍：40 秒內還是會觸發"); }
+  { BeatFill f; int real = 0, felt = 0, tooClose = 0; uint32_t last = 0, next = 1000;   // 78 BPM，兩成漏拍，60 秒
+    for (uint32_t t = 0; t < 61000; t += 20) { bool b = false;
+      if (t >= next) { next += 770 + rand() % 101 - 50; if (rand() % 5) { b = f.onBeat(t, true); real++; } }
+      if (f.update(t, 78)) b = true;
+      if (b) { felt++; if (last && t - last < 400) tooClose++; last = t; } }
+    printf("INFO 兩成漏拍：60 秒約 78 下，量到 %d 下，震 %d 下\n", real, felt);
+    check(felt >= 75 && felt <= 81 && !tooClose, "漏拍補震：次數接近真的心跳，不會連震");
+    int extra = 0; BeatFill g; g.onBeat(0, true); for (uint32_t t = 20; t < 20000; t += 20) extra += g.update(t, 78);
+    check(extra == BEAT_FILL_MAX, "脈衝消失：最多補兩下就停");
+    g.onBeat(30000, false); extra = 0; for (uint32_t t = 30020; t < 40000; t += 20) extra += g.update(t, 78);
+    check(extra == 0, "手在動、亂跳：不補震"); }
   // 脈衝常黏在一起，第一分鐘湊不到連續規律的間隔；之後不用拿下來也要能觸發
   auto sticky = [] { static int k = 0; k++; return (k % 4 == 0 ? 3u : 1u) * (780u + rand() % 81 - 40) + (k % 7 == 0 ? 400u : 0u); };
   { int ok = 0; uint32_t slowest = 0; for (int i = 0; i < 100; i++) { Sim s; cold(s, 120000, 3.20f, sticky); ok += s.starts == 1; if (s.firstAt > slowest) slowest = s.firstAt; }
