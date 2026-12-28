@@ -105,6 +105,8 @@
 #define GSR_HOLD_GAP_S 5.0f           // 停了這麼多秒以上才又有脈衝，算是重新開始
 #define GSR_BACK_MARGIN 0.006f        // 回到離「戴上前的電壓」這麼近（V）就算拿下來
 #define GSR_REMOVE_RISE 0.040f        // 戴著時快速回升這麼多（V）就算拿下來
+#define GSR_FAST_TAU_S 0.3f           // 看有沒有正在回升用的平滑時間（秒）
+#define GSR_RISING 0.005f             // 短時間平均比長時間平均高這麼多（V）＝正在回升，不觸發也不震
 #define GSR_MUTE_RISE 0.015f          // 回升這麼多（V）就先不跟著震，可能正在拿下來
 #define GSR_WORN_DRIFT_V_PER_S 0.001f // 戴著時允許的緩慢回升
 #define WEAR_WINDOW_MS 10000   // 看最近多久的脈衝
@@ -115,6 +117,7 @@
 #define WEAR_IBI_MAX_MS 1300   // 心跳週期上限（約 46 BPM）
 #define WEAR_STEADY_BEATS 3    // 觸發的當下，最近這麼多個間隔都不能短於心跳週期下限
 #define WEAR_START_SINGLES 3   // 觸發的當下，至少這麼多個間隔剛好是一個心跳週期（沒漏拍）
+#define WEAR_CONFIRM_MS 800    // 條件都成立後再等這麼久，電壓沒有回升才觸發
 #define WEAR_STEADY_MS 2500    // 最後一次規律的脈衝要在這麼久以內
 #define WEAR_BEAT_IBIS 3       // 戴著時，最近這麼多個間隔都不短才跟著震動、閃燈
 #define WEAR_COLD_BEATS 8      // 剛通電、指套電壓還沒穩定時，連續這麼多個間隔都像心跳就算戴好

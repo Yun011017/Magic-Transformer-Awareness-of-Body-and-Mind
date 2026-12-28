@@ -25,7 +25,7 @@ struct Sim {
   BeatFill fill;
   std::vector<uint32_t> felt;            // 加上補震之後，實際會震的時間
   std::vector<uint32_t> beats, buzzes;   // 重播時：所有脈衝、會跟著震的脈衝
-  bool was = false;
+  bool was = false, quiet = false;   // quiet：重播時不印
   float loBpm = 0, hiBpm = 0;
   int wornN = 0, shownN = 0;
   void step(float gsr) {
@@ -72,8 +72,8 @@ void replayTrace(Sim& s, const Edge (&edges)[nE], const GsrPoint (&gsr)[nG]) {
     if (b > 0 && (b < s.loBpm || !s.loBpm)) s.loBpm = b;
     if (b > s.hiBpm) s.hiBpm = b;
     if (ms > 95000 && ms < 200000) { s.wornN++; s.shownN += b > 0; }
-    if (ms % 10000 == 0) printf("INFO 實機讀值 %u 秒：心率 %.0f\n", ms / 1000, b);
-    if (before != s.was) printf("INFO 實機讀值 %.1f 秒：%s\n", ms / 1000.0f, s.was ? "戴好" : "離開");
+    if (ms % 10000 == 0 && !s.quiet) printf("INFO 實機讀值 %u 秒：心率 %.0f\n", ms / 1000, b);
+    if (before != s.was && !s.quiet) printf("INFO 實機讀值 %.1f 秒：%s\n", ms / 1000.0f, s.was ? "戴好" : "離開");
   }
 }
 
@@ -175,6 +175,12 @@ int main() {
     for (uint32_t t : s.buzzes) old += t > 89000;
     printf("INFO 第十二份實機讀值：戴著 40 秒震 %d 下，拿開後震 %d 下（只擋短脈衝的話 %d 下），重新觸發 %d 次\n", before, after, old, s.starts);
     check(before > 30 && after == 0 && s.starts == 0, "第十二份實機讀值：手指拿開後不會亂震"); }
+  { int n = 0;   // 脈衝時間是每 20 ms 讀一次得到的，前後各差一點都要擋得住
+    static Edge e[sizeof(TRACE13_EDGES) / sizeof(Edge)];
+    for (int i = 0; i < 100; i++) {
+      for (size_t k = 0; k < sizeof(e) / sizeof(Edge); k++) { e[k] = TRACE13_EDGES[k]; e[k].t += rand() % 41 - 20; }
+      Sim s; s.quiet = true; s.w.restore(false, true, false, 3.131f, 3.131f, 3.243f, 0, 20000); replayTrace(s, e, TRACE13_GSR); n += s.starts; }
+    printf("INFO 第十三份實機讀值 ×100：觸發 %d 次\n", n); check(n == 0, "第十三份實機讀值：拿下指套時不會誤觸發"); }
   { BeatFill f; int real = 0, felt = 0, tooClose = 0; uint32_t last = 0, next = 1000;   // 78 BPM，兩成漏拍，60 秒
     for (uint32_t t = 0; t < 61000; t += 20) { bool b = false;
       if (t >= next) { next += 770 + rand() % 101 - 50; if (rand() % 5) { b = f.onBeat(t, true, 78); real++; } }
