@@ -321,6 +321,7 @@ struct Signal {
   double sum = 0;
   uint32_t n = 0;
   uint32_t fingerSince = 0;
+  int settle = 0;            // 剛通電，指套電壓還要幾秒才穩定（感測器板送來，0 = 已穩定）
 };
 Signal sig;
 
@@ -387,6 +388,7 @@ void sendBaselineCmd() {
 }
 
 void startBaseline(uint32_t now) {
+  if (sig.settle > 0) return;   // 電壓還在升，現在建立的基準不準；穩定後會自動建立
   sig.collecting = true;
   sig.collectStart = now;
   sig.sum = 0;
@@ -428,7 +430,7 @@ void onFrame(float ppg, float gsr, int pulse, float bpm, long beats, uint32_t no
   lastFrameAt = now;
 }
 
-// 資料格式：{"t":..,"ppg":..,"gsr":..,"pulse":..,"bpm":..,"beats":..,"level":..}
+// 資料格式：{"t":..,"ppg":..,"gsr":..,"pulse":..,"bpm":..,"beats":..,"level":..,"settle":..}
 
 uint32_t settingsNoticeAt = 0, lookNoticeAt = 0;
 
@@ -532,6 +534,7 @@ void onWsEvent(WStype_t type, uint8_t *payload, size_t len) {
       clearSignal();
       mode = LIVE;
     }
+    sig.settle = (int)jsonNum(buf, "\"settle\":", 0);   // 舊韌體沒有這一欄，當作已穩定
     onFrame(jsonNum(buf, "\"ppg\":", 0), jsonNum(buf, "\"gsr\":", 0), (int)jsonNum(buf, "\"pulse\":", 0),
             jsonNum(buf, "\"bpm\":", 0), (long)jsonNum(buf, "\"beats\":", 0), now);
   }
@@ -1195,8 +1198,7 @@ void loop() {
     if (!longDone && !gestureClaims() && now - pressAt > 1500 && inBeibei(tx, ty) && mode != CONNECTING && fingerOn(now)) {
       longDone = true;
       startBaseline(now);
-      tapMsg = "重新認識你…保持放鬆";
-      tapMsgUntil = now + 2500;
+      if (sig.collecting) { tapMsg = "重新認識你…保持放鬆"; tapMsgUntil = now + 2500; }
     }
   } else if (wasTouching) {
     bool claimed = gestureClaims();                               // 撫摸、拖曳過就不算點擊

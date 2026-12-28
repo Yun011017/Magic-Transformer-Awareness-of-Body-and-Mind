@@ -16,12 +16,12 @@ struct SavedState {
   uint32_t magic;
   uint32_t step, uptimeMs, pulseMs;   // 停住前的步驟、主迴圈和讀脈衝工作最後活著的時間
   uint32_t gsrOn, ppgOn, active;
-  float gsrSlow, gsrRef, gsrBase, bpm, baseline;
+  float gsrSlow, gsrRef, gsrBase, bpm, baseline, coldAge;
   uint32_t testMotorOff, testRingOff, testWifiOff, testCpuMhz;   // Serial 測試開關，重開後保留，斷電才清掉
   uint32_t restarts;                  // 通電後自己重開的次數
   uint32_t crashReason, crashStep, crashUptimeMs, crashPulseMs;   // 最近一次停住的紀錄，每次開機都會印
 };
-#define SAVED_MAGIC 0x4D475435
+#define SAVED_MAGIC 0x4D475436
 
 RTC_NOINIT_ATTR SavedState saved;
 
@@ -33,7 +33,7 @@ inline bool crashGuardBegin() {
   bool crashed = why == ESP_RST_PANIC || why == ESP_RST_INT_WDT || why == ESP_RST_TASK_WDT ||
                  why == ESP_RST_WDT || why == ESP_RST_BROWNOUT || why == ESP_RST_UNKNOWN;
   bool valid = saved.magic == SAVED_MAGIC && isfinite(saved.gsrSlow) && isfinite(saved.gsrRef) && isfinite(saved.gsrBase) &&
-               isfinite(saved.bpm) && isfinite(saved.baseline);
+               isfinite(saved.bpm) && isfinite(saved.baseline) && isfinite(saved.coldAge);
   if (!valid || why == ESP_RST_POWERON) {
     memset(&saved, 0, sizeof(saved));
     saved.gsrSlow = saved.gsrRef = saved.baseline = -1;

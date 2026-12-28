@@ -4,8 +4,11 @@
 //   2. PPG 手指放好：最近 10 秒的脈衝大多符合同一個心跳週期（容許漏拍）
 // 而且觸發的當下脈衝不能是亂的（看最近 WEAR_STEADY_BEATS 個間隔）：拿下指套時手會壓到電極，
 // GSR 也會先掉下去，但那時會有很多短脈衝
+// 例外：剛通電時指套電路要約 1 分鐘才穩定，電壓一直往上升，看不出有沒有戴。
+// 這段時間（cold）只看脈衝：連續 WEAR_COLD_BEATS 個間隔都像心跳就算戴好
 // 只有純計算、不碰硬體，方便在電腦上測試（firmware/tests/wear_detect）
 #pragma once
+#include <math.h>
 #include <stdint.h>
 #include "config.h"
 
@@ -32,14 +35,34 @@ class PulseFilter {
 
 class WearDetector {
  public:
-  // 每次取樣（SAMPLE_INTERVAL_MS）呼叫一次；gsr 是 GSR_OUT（V）
-  void onGsr(float gsr) {
-    const float dt = SAMPLE_INTERVAL_MS / 1000.0f;
+  // 每次取樣呼叫一次；gsr 是 GSR_OUT（V），ms 是距離上次取樣實際過了多久，主迴圈變慢時計時才不會跟著慢
+  void onGsr(float gsr, uint32_t ms = SAMPLE_INTERVAL_MS) {
+    const float dt = (ms < GSR_MAX_STEP_MS ? ms : GSR_MAX_STEP_MS) / 1000.0f;
     if (slow_ < 0) { slow_ = ref_ = gsr; return; }
+    if (!warm()) {   // 剛開機先取平均，當作沒戴時的電壓
+      warmup_ += dt;
+      slow_ += (gsr - slow_) * dt / warmup_;
+      ref_ = coldFrom_ = slow_;
+      return;
+    }
     slow_ += (gsr - slow_) * dt / GSR_WEAR_TAU_S;   // 平滑到只剩緩慢變化
-    if (!warm()) { warmup_ += dt; ref_ = slow_; return; }   // 剛開機先等平滑值穩定
     beatAge_ += dt;
     holdAge_ += dt;
+    if (cold_) {
+      coldAge_ += dt;
+      if ((coldStep_ += dt) >= GSR_COLD_STEP_S) {   // 每隔幾秒看升了多少，不太升了就算穩定
+        if (slow_ - coldFrom_ > GSR_COLD_FAST) powerUp_ = true;   // 升這麼快一定是剛通電
+        // 確定是剛通電就至少等 GSR_COLD_MIN_S，不然中途戴上指套，電壓不升了，會太早當成穩定
+        bool flat = slow_ - coldFrom_ < GSR_COLD_RISE && (!powerUp_ || coldAge_ >= GSR_COLD_MIN_S);
+        if (flat || coldAge_ > GSR_COLD_MAX_S) {
+          cold_ = false;
+          if (coldOn_ && slow_ < GSR_SURE_WORN_V) { coldOn_ = false; base_ = GSR_OFF_TYPICAL_V; }   // 確定指套也戴著
+        }
+        coldStep_ = 0;
+        coldFrom_ = slow_;
+      }
+      if (coldOn_) { ref_ = slow_; return; }   // 還在升，先不判斷指套有沒有拿下來
+    }
     if (!gsrOn_) {
       // 沒戴：ref_ 跟著最高值，並允許緩慢往下飄
       ref_ -= GSR_DRIFT_V_PER_S * dt;
@@ -49,9 +72,17 @@ class WearDetector {
       float need = GSR_HOLD_MARGIN + GSR_DRIFT_V_PER_S * holdAge_;
       if (need < GSR_WORN_DROP) need = GSR_WORN_DROP;
       bool slowDrop = steady_ && holdAge_ < GSR_HOLD_S && hold_ - slow_ >= need;
-      if (slowDrop || ref_ - slow_ >= GSR_WORN_DROP) {
+      // 開機或重設後還沒看過「沒戴」的電壓，又一直停在明顯偏低的地方：那時就已經戴著，看不到下降，不能一直等
+      if (!cold_ && slow_ >= GSR_SURE_WORN_V) unsure_ = false;
+      if (cold_ || !unsure_) lowAge_ = 0;
+      else if (lowAge_ == 0) { lowAge_ = dt; lowFrom_ = slow_; }
+      else if ((lowAge_ += dt) >= GSR_SURE_WORN_S && slow_ - lowFrom_ > GSR_COLD_RISE) lowAge_ = 0;
+      bool low = lowAge_ >= GSR_SURE_WORN_S;
+      if (low || slowDrop || ref_ - slow_ >= GSR_WORN_DROP) {
         gsrOn_ = true;
-        base_ = slowDrop ? hold_ : ref_;
+        lowAge_ = 0;
+        base_ = slowDrop ? hold_ : low ? GSR_OFF_TYPICAL_V : ref_;
+        unsure_ = false;
         ref_ = slow_;
       }
     } else {
@@ -59,7 +90,7 @@ class WearDetector {
       ref_ += GSR_WORN_DRIFT_V_PER_S * dt;
       if (slow_ < ref_) ref_ = slow_;
       // 拿下來有時回升很慢，所以回到戴上前的電壓附近也算
-      if (slow_ - ref_ >= GSR_REMOVE_RISE || slow_ >= base_ - GSR_BACK_MARGIN) { gsrOn_ = false; ref_ = slow_; }
+      if (slow_ - ref_ >= GSR_REMOVE_RISE || slow_ >= base_ - GSR_BACK_MARGIN) { gsrOn_ = coldOn_ = false; ref_ = slow_; }
     }
   }
 
@@ -81,23 +112,39 @@ class WearDetector {
         steadyAt_ = t;
         steady_ = true;
       }
+      // 手指拿開時的亂脈衝，常剛好像「漏了幾拍的心跳」，所以觸發的當下不能漏太多拍
+      if (steady_ && looksLikeHeart(t, WEAR_START_SINGLES)) { startAt_ = t; start_ = true; }
+      if (cold_ && coldAge_ >= GSR_COLD_STEP_S && !gsrOn_ && (regular(WEAR_COLD_BEATS, 1, 2) || regular(WEAR_COLD_BEATS_LONG, WEAR_COLD_MISSES, 3))) {
+        gsrOn_ = coldOn_ = true;
+        base_ = 100;   // 不知道沒戴時的電壓，之後只靠快速回升或脈衝消失判斷拿下來
+        ref_ = slow_;
+      }
     }
   }
 
   // 太久沒有像心跳的脈衝 → 手指離開；兩邊都好而且脈衝正規律 → 戴好
   void update(uint32_t now) {
-    const int32_t limit = gsrOn_ ? WEAR_LOST_CUFF_MS : WEAR_LOST_MS;
-    if (ppgOn_ && (int32_t)(now - lastGood_) > limit) { ppgOn_ = false; nBeats_ = 0; }
+    const int32_t limit = gsrOn_ && !coldOn_ ? WEAR_LOST_CUFF_MS : WEAR_LOST_MS;
+    if (ppgOn_ && (int32_t)(now - lastGood_) > limit) {
+      ppgOn_ = false;
+      nBeats_ = 0;
+      if (coldOn_) { gsrOn_ = coldOn_ = false; ref_ = slow_; }
+    }
     if (steady_ && now - steadyAt_ > WEAR_STEADY_MS) steady_ = false;
+    if (start_ && now - startAt_ > WEAR_STEADY_MS) start_ = false;
     if (!gsrOn_ || !ppgOn_) worn_ = false;
-    else if (steady_) worn_ = true;
+    else if (steady_ && start_) worn_ = true;
   }
 
   // 看門狗重開後接續使用，不然會把「已經戴著」的電壓當成沒戴
-  void restore(bool worn, bool gsrOn, bool ppgOn, float slow, float ref, float base, uint32_t now) {
+  void restore(bool worn, bool gsrOn, bool ppgOn, float slow, float ref, float base, float coldAge, uint32_t now) {
     worn_ = worn && gsrOn && ppgOn; gsrOn_ = gsrOn; ppgOn_ = ppgOn; slow_ = slow; ref_ = ref; base_ = base;
     lastGood_ = now;
-    warmup_ = 2 * GSR_WEAR_TAU_S;
+    warmup_ = GSR_WARMUP_S;
+    cold_ = powerUp_ = coldAge > 0;   // 第一分鐘內重設：電壓還在升，要接著等
+    coldAge_ = coldAge > 0 ? coldAge : 0;
+    coldFrom_ = slow;
+    coldOn_ = gsrOn && base > 50;
   }
 
   bool gsrOn() const { return gsrOn_; }
@@ -105,6 +152,14 @@ class WearDetector {
   bool worn() const { return worn_; }
   // 剛才那一下像不像心跳：手指離開時會亂跳，不要跟著震
   bool beatOk() const { return noShortIbi(WEAR_BEAT_IBIS); }
+  bool cold() const { return cold_; }
+  // 指套電壓大概還要幾秒才穩定，給網頁倒數；0 = 已經穩定
+  int settleSeconds() const {
+    if (!cold_) return 0;
+    int left = (int)ceilf((powerUp_ || coldAge_ < GSR_COLD_STEP_S ? GSR_COLD_MIN_S : 0) - coldAge_);
+    return left > 1 ? left : 1;
+  }
+  float coldAge() const { return cold_ && powerUp_ ? coldAge_ : 0; }   // 0 = 不是剛通電
   float gsrSlow() const { return slow_; }
   float gsrRef() const { return ref_; }
   float gsrBase() const { return base_; }
@@ -112,7 +167,7 @@ class WearDetector {
  private:
   static const uint8_t MAX_BEATS = 40;   // WEAR_WINDOW_MS 內最多的脈衝數（間隔至少 300 ms）
 
-  bool warm() const { return warmup_ >= 2 * GSR_WEAR_TAU_S; }
+  bool warm() const { return warmup_ >= GSR_WARMUP_S; }
 
   void drop(uint8_t k) {
     for (uint8_t i = k; i < nBeats_; i++) beats_[i - k] = beats_[i];
@@ -121,7 +176,7 @@ class WearDetector {
 
   // 最近 WEAR_WINDOW_MS 的間隔裡，大多數是否符合同一個心跳週期。
   // 比較器偶爾會漏拍，所以間隔是週期的 2、3 倍也算符合。
-  bool looksLikeHeart(uint32_t now) {
+  bool looksLikeHeart(uint32_t now, int minSingle = 2) {
     uint8_t old = 0;
     while (old < nBeats_ && now - beats_[old] > WEAR_WINDOW_MS) old++;
     if (old) drop(old);
@@ -139,7 +194,7 @@ class WearDetector {
           if (diff <= WEAR_TOLERANCE * period) { match++; if (k == 1) single++; break; }
         }
       }
-      if (single >= 2 && match >= WEAR_MATCHES && match >= WEAR_MATCH_RATIO * n) return true;
+      if (single >= minSingle && match >= WEAR_MATCHES && match >= WEAR_MATCH_RATIO * n) return true;
     }
     return false;
   }
@@ -152,11 +207,35 @@ class WearDetector {
     return true;
   }
 
+  // 最近 beats 個間隔是否都接近同一個心跳週期，最多 maxMissed 個間隔有漏拍（最長 maxRatio 倍）；比 looksLikeHeart 嚴格，單靠脈衝判斷時用
+  bool regular(uint8_t beats, int maxMissed, int maxRatio) const {
+    if (nBeats_ < beats + 1) return false;
+    const uint32_t* b = beats_ + nBeats_ - beats - 1;
+    for (int c = 0; c < beats; c++) {
+      float period = b[c + 1] - b[c];
+      if (period < WEAR_IBI_MIN_MS || period > WEAR_IBI_MAX_MS) continue;
+      int single = 0, missed = 0;
+      for (int i = 0; i < beats; i++) {
+        float r = (b[i + 1] - b[i]) / period;   // 1 = 正常，2、3 = 漏一、兩拍
+        if (fabsf(r - 1) < WEAR_TOLERANCE) single++;
+        else if (fabsf(r - 2) < 2 * WEAR_TOLERANCE || (maxRatio > 2 && fabsf(r - 3) < 2 * WEAR_TOLERANCE)) missed++;
+      }
+      if (single + missed == beats && missed <= maxMissed) return true;
+    }
+    return false;
+  }
+
   float slow_ = -1, ref_ = -1, warmup_ = 0;
   float hold_ = -1;                      // 剛開始有脈衝時的 ref_
   float beatAge_ = 100, holdAge_ = 100;   // 距離上一個脈衝、記下 hold_ 多久了（秒）
   float base_ = 100;   // 戴上前的電壓
+  bool unsure_ = true;   // 還沒看過沒戴時的電壓
+  float lowAge_ = 0, lowFrom_ = 0;   // 電壓停在明顯偏低的地方多久了（秒）、從多少開始
+  float coldAge_ = 0, coldStep_ = 0, coldFrom_ = 0;
+  bool cold_ = true, powerUp_ = false, coldOn_ = false;   // 剛通電、指套電壓還在升；這段時間只靠脈衝判斷戴好
   bool gsrOn_ = false, ppgOn_ = false, worn_ = false, steady_ = false;
+  bool start_ = false;   // 脈衝夠規律，可以觸發
+  uint32_t startAt_ = 0;
   uint32_t lastGood_ = 0, steadyAt_ = 0;
   uint32_t beats_[MAX_BEATS] = {0};
   uint8_t nBeats_ = 0;

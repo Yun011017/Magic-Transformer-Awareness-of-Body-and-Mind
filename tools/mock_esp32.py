@@ -8,6 +8,7 @@
     python tools/build_web_data.py          # 先產生 data/
     python tools/mock_esp32.py              # 預設 72 BPM、GSR 0.5 V
     python tools/mock_esp32.py --bpm 120 --gsr 2
+    python tools/mock_esp32.py --settle 60             # 模擬剛開機，指套還在暖機
     python tools/mock_esp32.py --fake-screen           # 再假裝有一塊圓形螢幕連著（測「套用設定」和「同步到變身器螢幕」）
     python tools/mock_esp32.py --fake-screen-after 20  # 螢幕 20 秒後才上線（測離線 → 自動補同步）
 然後打開 http://localhost:8080
@@ -35,6 +36,7 @@ ROOT = Path(__file__).resolve().parent.parent
 DATA = ROOT / "firmware" / "magic_transformer" / "data"
 WS_MAGIC = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 ARGS = None
+STARTED = time.time()
 
 # 設定中繼的狀態（和韌體的 settingsJson / settingsRev / screenRev 對應）
 LOCK = threading.Lock()
@@ -167,7 +169,7 @@ class Handler(SimpleHTTPRequestHandler):
                 gsr += (target - gsr) * (1 - math.exp(-0.04))
                 frame = {
                     "t": int(t * 1000), "ppg": round(ppg, 1), "gsr": round(gsr, 4),
-                    "pulse": 1 if wave > 0.8 else 0, "bpm": ARGS.bpm, "beats": beats, "level": 0,
+                    "pulse": 1 if wave > 0.8 else 0, "bpm": ARGS.bpm, "beats": beats, "level": 0, "settle": max(0, math.ceil(ARGS.settle - (time.time() - STARTED))),
                 }
                 if not self.send_text(json.dumps(frame)):
                     break
@@ -235,6 +237,7 @@ def main():
     global ARGS
     p = argparse.ArgumentParser()
     p.add_argument("--port", type=int, default=8080)
+    p.add_argument("--settle", type=float, default=0, help="剛開機時指套還要幾秒才穩定（測倒數）")
     p.add_argument("--bpm", type=float, default=72)
     p.add_argument("--gsr", type=float, default=0.5)
     p.add_argument("--fake-screen", action="store_true", help="假裝有一塊圓形螢幕連著，收到設定就回 ack")

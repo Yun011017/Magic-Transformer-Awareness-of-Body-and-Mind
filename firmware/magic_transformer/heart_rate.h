@@ -73,6 +73,10 @@ class HeartRate {
 
   // 和目前數字接近就平滑更新；差很多要連續 HR_JUMP_CONFIRM 次都這樣才換
   void accept(float est, uint32_t t) {
+    // 漏拍太多時，剩下的間隔會剛好像一半或三分之一的心率；真的心率不會突然掉這麼多，
+    // 所以不採用也不延長上一個數字，太久沒有可靠的數字就會重新量
+    for (int k = 2; k <= 3; k++)
+      if (bpm_ > 0 && fabsf(est * k - bpm_) <= HR_JUMP_RATIO * bpm_) { pendingN_ = 0; return; }
     if (bpm_ > 0 && fabsf(est - bpm_) <= HR_JUMP_RATIO * bpm_) {
       bpm_ += (est - bpm_) * 0.3f;
     } else {
@@ -90,4 +94,38 @@ class HeartRate {
   float bpm_ = 0, pending_ = 0;
   bool shown_ = false;
   uint32_t goodAt_ = 0;
+};
+
+// ===== 漏拍補震 =====
+// 比較器偶爾把兩拍黏成一拍，震動會少一下。心率穩定時照目前的節奏補上，最多連續補 BEAT_FILL_MAX 下；
+// 補的只給震動、燈光用，不算進心率和脈衝數
+class BeatFill {
+ public:
+  // 真的脈衝；ok = 不是亂跳。回傳要不要震：剛補過就不重複震
+  bool onBeat(uint32_t t, bool ok) {
+    bool dup = filled_ && (int32_t)(t - filledAt_) < (int32_t)(BEAT_FILL_MERGE * period_);
+    filled_ = false;
+    active_ = ok;
+    ref_ = t;
+    left_ = BEAT_FILL_MAX;
+    return ok && !dup;
+  }
+
+  // 每次取樣呼叫；bpm 是目前可靠的心率（0 = 沒有）。回傳 true = 現在補一下
+  bool update(uint32_t now, float bpm) {
+    if (!active_ || bpm <= 0) return false;
+    period_ = 60000.0f / bpm;
+    if (!left_ || (int32_t)(now - ref_) < (int32_t)(BEAT_FILL_LATE * period_)) return false;
+    ref_ += (uint32_t)period_;
+    left_--;
+    filled_ = true;
+    filledAt_ = now;
+    return true;
+  }
+
+ private:
+  bool active_ = false, filled_ = false;
+  uint8_t left_ = 0;
+  float period_ = 800;
+  uint32_t ref_ = 0, filledAt_ = 0;
 };

@@ -71,6 +71,8 @@ float ppgMv = 0, gsrV = 0, gsrSmooth = -1;
 int pulseLevel = 0;
 float bpm = 0;            // 顯示用的心率，0 = 還沒有可靠的數字
 HeartRate heartRate;
+BeatFill beatFill;
+uint32_t fillAt = 0;   // 最近一次補震的時間
 uint32_t lastBeatSeen = 0;
 
 float gsrBaseline = -1;
@@ -95,7 +97,11 @@ int gsrLevel() {
   return 0;
 }
 
+bool baselinePending = false;   // 指套電壓還沒穩定就收到「建立基準」，等穩定後再開始
+
 void startBaseline() {
+  if (wear.cold()) { baselinePending = true; return; }
+  baselinePending = false;
   collecting = true;
   baselineStart = millis();
   baselineSum = 0;
@@ -137,6 +143,11 @@ void feedbackStateUpdate() {
     lastPpg = wear.ppgOn();
     Serial.printf("# wear GSR %s (%.3f V, ref %.3f V), PPG %s\n",
                   lastGsr ? "on" : "off", wear.gsrSlow(), wear.gsrRef(), lastPpg ? "on" : "off");
+  }
+  static bool lastCold = true;
+  if (wear.cold() != lastCold) {
+    lastCold = wear.cold();
+    Serial.printf("# GSR settled (%.3f V)\n", wear.gsrSlow());   // 之後兩邊都戴好才會觸發
   }
   if (fbState == FB_IDLE && wear.worn()) setFeedbackState(FB_WELCOME);
   else if (fbState == FB_WELCOME && millis() - fbSince >= WELCOME_MS)
@@ -235,7 +246,7 @@ void feedbackUpdate() {
   } else {
     // 顏色依 GSR 分級：青綠 → 粉紅 → 紫；亮度在心跳後衰減
     static const uint8_t colors[3][3] = {{40, 220, 200}, {255, 110, 190}, {170, 110, 255}};
-    uint32_t since = now - beatAt;
+    uint32_t since = min<uint32_t>(now - beatAt, now - fillAt);   // 補的那一拍也一起閃
     float glow = since < 400 ? 1.0f - since / 400.0f : 0.0f;
     float k = 0.15f + 0.85f * glow;
     const uint8_t* c = colors[gsrLevel()];
@@ -394,14 +405,17 @@ void setupServer() {
 
 // ---------- setup / loop ----------
 void setup() {
+  // USB 接著電腦、但沒有程式在讀時，預設每行最久會卡住約 2 秒，偵測跟著停；改成送不出去就丟掉
+  Serial.setTxBufferSize(1024);
   Serial.begin(115200);
+  Serial.setTxTimeoutMs(0);
   delay(300);
   Serial.println("# Magic Transformer boot");
   setCpuFrequencyMhz(CPU_MHZ);
   if (crashGuardBegin() && saved.gsrSlow > 0) {
     // 當機重開：接著用原本的狀態，手指不用拿下來重戴，也不會再震一次歡迎
     uint32_t now = millis();
-    wear.restore(saved.active, saved.gsrOn, saved.ppgOn, saved.gsrSlow, saved.gsrRef, saved.gsrBase, now);
+    wear.restore(saved.active, saved.gsrOn, saved.ppgOn, saved.gsrSlow, saved.gsrRef, saved.gsrBase, saved.coldAge, now);
     if (saved.bpm > 0) heartRate.restore(saved.bpm, now);
     gsrBaseline = saved.baseline;
     if (saved.active && wear.worn()) fbState = FB_ACTIVE;
@@ -442,6 +456,7 @@ void loop() {
 
   // --- 50 Hz 取樣 ---
   if (now - lastSample >= SAMPLE_INTERVAL_MS) {
+    uint32_t elapsed = now - lastSample;
     lastSample = now;
     markStep(STEP_ADC);
     ppgMv = analogReadMilliVolts(PIN_PPG_ADC);
@@ -450,7 +465,7 @@ void loop() {
     gsrSmooth = gsrSmooth < 0 ? gsrV : gsrSmooth * 0.9f + gsrV * 0.1f;
     pulseLevel = digitalRead(PIN_PULSE);
     markStep(STEP_DETECT);
-    wear.onGsr(gsrV);
+    wear.onGsr(gsrV, elapsed);
     wear.update(now);
 
     // 新的心跳 → 更新 BPM
@@ -461,12 +476,14 @@ void loop() {
       lastBeatSeen = b0;
       wear.onBeat(b0);
       heartRate.onBeat(b0);
-      if (wear.beatOk()) feedbackBeat();
+      if (beatFill.onBeat(b0, wear.beatOk())) feedbackBeat();
     }
     heartRate.update(now, wear.gsrOn() ? HR_HOLD_WORN_MS : HR_HOLD_MS);
     bpm = wear.worn() ? heartRate.bpm() : 0;   // 還沒戴好時的脈衝多半是雜訊，不顯示
+    if (beatFill.update(now, bpm)) { fillAt = now; feedbackBeat(); }   // 漏拍：照目前的節奏補震
 
     // 基準
+    if (baselinePending && !wear.cold()) startBaseline();
     if (collecting) {
       baselineSum += gsrSmooth;
       baselineN++;
@@ -485,13 +502,20 @@ void loop() {
     saved.gsrSlow = wear.gsrSlow();
     saved.gsrRef = wear.gsrRef();
     saved.gsrBase = wear.gsrBase();
+    saved.coldAge = wear.coldAge();
     saved.bpm = bpm;
     saved.baseline = gsrBaseline;
 
 #if SERIAL_PLOTTER
     markStep(STEP_SERIAL);
     // 與 STEP 10 測試程式相同的格式，可直接用 Serial Plotter 看
-    Serial.printf("PPG:%.1f\tGSR:%.1f\tPULSE:%d\tBPM:%.1f\n", ppgMv, gsrAdcMv, pulseLevel * 1000, bpm);
+    // 緩衝區快滿就跳過這行，留位置給 # 開頭的訊息
+    // 但每秒還是試一次：寫入會順便叫醒 USB 傳送，不然緩衝區滿了之後可能一直不動
+    static uint32_t lastPlot = 0;
+    if (Serial.availableForWrite() > 256 || now - lastPlot >= 1000) {
+      lastPlot = now;
+      Serial.printf("PPG:%.1f\tGSR:%.1f\tPULSE:%d\tBPM:%.1f\n", ppgMv, gsrAdcMv, pulseLevel * 1000, bpm);
+    }
 #endif
   }
 
@@ -502,8 +526,8 @@ void loop() {
     if (ws.count() > 0 && ws.availableForWriteAll()) {
       char buf[160];
       snprintf(buf, sizeof(buf),
-               "{\"t\":%lu,\"ppg\":%.1f,\"gsr\":%.4f,\"pulse\":%d,\"bpm\":%.1f,\"beats\":%lu,\"level\":%d}",
-               (unsigned long)now, ppgMv, gsrV, pulseLevel, bpm, (unsigned long)beatCount, gsrLevel());
+               "{\"t\":%lu,\"ppg\":%.1f,\"gsr\":%.4f,\"pulse\":%d,\"bpm\":%.1f,\"beats\":%lu,\"level\":%d,\"settle\":%d}",
+               (unsigned long)now, ppgMv, gsrV, pulseLevel, bpm, (unsigned long)beatCount, gsrLevel(), wear.settleSeconds());
       ws.textAll(buf);
     }
   }

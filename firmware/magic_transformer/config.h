@@ -80,6 +80,9 @@
 #define HR_JUMP_CONFIRM 4
 #define HR_HOLD_WORN_MS 30000  // 戴著 GSR 指套、訊號不穩時，上一個可靠的數字最多保留多久
 #define HR_HOLD_MS 8000        // 沒戴指套時最多保留多久
+#define BEAT_FILL_MAX 2        // 漏拍時最多連續補震幾下，0 = 不補
+#define BEAT_FILL_LATE 1.2f    // 超過心跳週期這麼多倍還沒有脈衝，就當作漏拍
+#define BEAT_FILL_MERGE 0.4f   // 補完這麼多個週期內又來真的脈衝，算同一拍，不再震
 #define HR_FORGET_MS 60000     // 超過這麼久就當成新的量測
 
 // ---------- GSR 分級（GSR_OUT 與基準的電壓差，單位 V） ----------
@@ -92,10 +95,12 @@
 // 開機後只亮彩色燈、不震動；GSR 指套套好、PPG 手指也放好，才震兩下，再開始心跳回饋
 // 數值依 2026-12-27 在實機錄的讀值調整（firmware/tests/wear_detect 有同一段讀值的測試）
 #define GSR_WEAR_TAU_S 2.0f           // 判斷用的平滑時間（秒）
+#define GSR_MAX_STEP_MS 500           // 兩次取樣之間最多算過了這麼久
+#define GSR_WARMUP_S 1.0f             // 開機後先取平均這麼多秒，這段時間還不能戴
 #define GSR_WORN_DROP 0.014f          // 比沒戴時低這麼多（V）就算戴好（實測 0.012～0.020 都不會誤觸發）；沒戴就觸發就調大
 #define GSR_DRIFT_V_PER_S 0.0002f     // 沒戴時允許的緩慢下降（實測開機後約 0.01 V／分鐘）
 #define GSR_HOLD_S 120.0f             // 脈衝規律時，和這麼多秒以內剛開始有脈衝時的電壓比
-#define GSR_HOLD_MARGIN 0.006f        // 這樣比的時候，扣掉飄移後還要低這麼多（V）；太小的話，只放手指也會觸發
+#define GSR_HOLD_MARGIN 0.005f        // 這樣比的時候，扣掉飄移後還要低這麼多（V）；太小的話，只放手指也會觸發
 #define GSR_HOLD_GAP_S 5.0f           // 停了這麼多秒以上才又有脈衝，算是重新開始
 #define GSR_BACK_MARGIN 0.006f        // 回到離「戴上前的電壓」這麼近（V）就算拿下來
 #define GSR_REMOVE_RISE 0.040f        // 戴著時快速回升這麼多（V）就算拿下來
@@ -107,8 +112,20 @@
 #define WEAR_IBI_MIN_MS 500    // 心跳週期下限（120 BPM）
 #define WEAR_IBI_MAX_MS 1300   // 心跳週期上限（約 46 BPM）
 #define WEAR_STEADY_BEATS 3    // 觸發的當下，最近這麼多個間隔都不能短於心跳週期下限
+#define WEAR_START_SINGLES 3   // 觸發的當下，至少這麼多個間隔剛好是一個心跳週期（沒漏拍）
 #define WEAR_STEADY_MS 2500    // 最後一次規律的脈衝要在這麼久以內
 #define WEAR_BEAT_IBIS 3       // 戴著時，最近這麼多個間隔都不短才跟著震動、閃燈
+#define WEAR_COLD_BEATS 8      // 剛通電、指套電壓還沒穩定時，連續這麼多個間隔都像心跳就算戴好
+#define WEAR_COLD_BEATS_LONG 10 // 漏拍比較多時，改看這麼多個間隔
+#define WEAR_COLD_MISSES 3     // 其中最多幾個有漏拍
+#define GSR_SURE_WORN_V 3.225f // 穩定後一直低於這個電壓（V），開機後還沒看過沒戴的電壓時就當作戴著（實測沒戴 3.243～3.256、戴著 3.10～3.23）
+#define GSR_OFF_TYPICAL_V 3.243f // 不知道沒戴時的電壓時，用這個判斷拿下來
+#define GSR_SURE_WORN_S 5.0f   // 要連續低這麼多秒，而且沒有在往上升
+#define GSR_COLD_STEP_S 5.0f   // 每隔這麼多秒看指套電壓升了多少
+#define GSR_COLD_RISE 0.008f   // 升不到這麼多（V）就算穩定（實測通電後約 1 分鐘）
+#define GSR_COLD_FAST 0.05f    // 升超過這麼多（V）就確定是剛通電
+#define GSR_COLD_MIN_S 75.0f   // 確定是剛通電時至少等這麼久，網頁也用這個倒數
+#define GSR_COLD_MAX_S 90.0f   // 最多這麼久就回到平常的判斷
 #define WEAR_LOST_CUFF_MS 180000   // 指套還在時放寬到這麼久：實測手指沒動，脈衝也會變弱、變亂
 #define WEAR_LOST_MS 45000     // 超過這段時間沒有像心跳的脈衝 → 手指離開，回到彩色燈、停震動，等下一次戴好
 
