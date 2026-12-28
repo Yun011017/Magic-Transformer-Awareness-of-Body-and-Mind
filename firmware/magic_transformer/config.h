@@ -94,6 +94,9 @@
 #define GSR_WEAR_TAU_S 2.0f           // 判斷用的平滑時間（秒）
 #define GSR_WORN_DROP 0.014f          // 比沒戴時低這麼多（V）就算戴好（實測 0.012～0.020 都不會誤觸發）；沒戴就觸發就調大
 #define GSR_DRIFT_V_PER_S 0.0002f     // 沒戴時允許的緩慢下降（實測開機後約 0.01 V／分鐘）
+#define GSR_HOLD_S 120.0f             // 脈衝規律時，和這麼多秒以內剛開始有脈衝時的電壓比
+#define GSR_HOLD_MARGIN 0.006f        // 這樣比的時候，扣掉飄移後還要低這麼多（V）；太小的話，只放手指也會觸發
+#define GSR_HOLD_GAP_S 5.0f           // 停了這麼多秒以上才又有脈衝，算是重新開始
 #define GSR_BACK_MARGIN 0.006f        // 回到離「戴上前的電壓」這麼近（V）就算拿下來
 #define GSR_REMOVE_RISE 0.040f        // 戴著時快速回升這麼多（V）就算拿下來
 #define GSR_WORN_DRIFT_V_PER_S 0.001f // 戴著時允許的緩慢回升

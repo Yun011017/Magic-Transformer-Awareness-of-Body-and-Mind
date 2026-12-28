@@ -84,6 +84,8 @@ int main() {
   { int n = 0; for (int i = 0; i < 100; i++) { Sim s; s.run(300000, DRIFT, noise); n += s.starts; }
     check(n == 0, "沒戴、PPG 亂跳 5 分鐘 ×100：不觸發"); }
   { Sim s; s.run(300000, DRIFT, heart); check(s.starts == 0, "只放 PPG 手指：不觸發"); }
+  { int n = 0; for (int i = 0; i < 100; i++) { Sim s; s.run(60000, DRIFT, noise); for (int k = 0; k < 6; k++) { s.run(30000 + rand() % 40000, DRIFT, heart); s.run(8000, DRIFT, none); } n += s.starts; }
+    check(n == 0, "PPG 手指一直放上又拿開、沒套指套 ×100：不觸發"); }
   { Sim s; s.run(5000, 0, none); s.run(60000, WEAR, none); check(s.starts == 0, "只套 GSR 指套：不觸發"); }
   { Sim s; s.run(5000, 0, none); s.run(60000, WEAR, hum); check(s.starts == 0, "套了指套、PPG 是規律干擾：不觸發"); }
   { Sim s; s.run(5000, 0, none); s.run(12000, WEAR, heart); check(s.w.worn(), "兩個都好：12 秒內觸發");
@@ -112,6 +114,9 @@ int main() {
   { Sim s; replayTrace(s, TRACE6_EDGES, TRACE6_GSR);
     printf("INFO 第六份實機讀值：觸發 %d 次，第一次 %.1f 秒\n", s.starts, s.firstAt / 1000.0f);
     check(s.starts == 0, "第六份實機讀值：拿下指套時不會觸發"); }
+  { Sim s; replayTrace(s, TRACE7_EDGES, TRACE7_GSR);
+    printf("INFO 第七份實機讀值：觸發 %d 次，第一次 %.1f 秒\n", s.starts, s.firstAt / 1000.0f);
+    check(s.starts == 1 && s.firstAt > 160000 && s.firstAt < 200000, "第七份實機讀值：指套慢慢下降也會觸發"); }
   // 心率：f 產生間隔，跑 60 秒，回傳前 20 秒之後的最大誤差與顯示比例
   auto rate = [](float truth, std::function<uint32_t()> gap, float& worst, float& shown) {
     HeartRate h; worst = 0; int n = 0, on = 0;

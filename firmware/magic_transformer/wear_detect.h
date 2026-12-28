@@ -37,12 +37,23 @@ class WearDetector {
     const float dt = SAMPLE_INTERVAL_MS / 1000.0f;
     if (slow_ < 0) { slow_ = ref_ = gsr; return; }
     slow_ += (gsr - slow_) * dt / GSR_WEAR_TAU_S;   // 平滑到只剩緩慢變化
-    if (warmup_ < 2 * GSR_WEAR_TAU_S) { warmup_ += dt; ref_ = slow_; return; }   // 剛開機先等平滑值穩定
+    if (!warm()) { warmup_ += dt; ref_ = slow_; return; }   // 剛開機先等平滑值穩定
+    beatAge_ += dt;
+    holdAge_ += dt;
     if (!gsrOn_) {
       // 沒戴：ref_ 跟著最高值，並允許緩慢往下飄
       ref_ -= GSR_DRIFT_V_PER_S * dt;
       if (slow_ > ref_) ref_ = slow_;
-      if (ref_ - slow_ >= GSR_WORN_DROP) { gsrOn_ = true; base_ = ref_; ref_ = slow_; }
+      // 指套也可能降得很慢，追不上 ref_ 的飄移；脈衝規律時改跟剛開始有脈衝時的 ref_ 比
+      // 時間越久，沒戴時的飄移也越大，所以要降得更多才算
+      float need = GSR_HOLD_MARGIN + GSR_DRIFT_V_PER_S * holdAge_;
+      if (need < GSR_WORN_DROP) need = GSR_WORN_DROP;
+      bool slowDrop = steady_ && holdAge_ < GSR_HOLD_S && hold_ - slow_ >= need;
+      if (slowDrop || ref_ - slow_ >= GSR_WORN_DROP) {
+        gsrOn_ = true;
+        base_ = slowDrop ? hold_ : ref_;
+        ref_ = slow_;
+      }
     } else {
       // 戴著：ref_ 跟著最低值，並允許緩慢往上飄；快速回升代表指套拿下來了
       ref_ += GSR_WORN_DRIFT_V_PER_S * dt;
@@ -56,6 +67,8 @@ class WearDetector {
   void onBeat(uint32_t t) {
     if (nBeats_ == MAX_BEATS) drop(1);
     beats_[nBeats_++] = t;
+    if (beatAge_ > GSR_HOLD_GAP_S && warm()) { hold_ = ref_; holdAge_ = 0; }   // 停了一陣子才又有脈衝：可能正要戴
+    beatAge_ = 0;
     if (nBeats_ < 2) return;
     uint32_t last = t - beats_[nBeats_ - 2];
     // 已經放好後，只要還有像心跳的間隔就算手指還在
@@ -63,7 +76,11 @@ class WearDetector {
     if (looksLikeHeart(t)) {
       ppgOn_ = true;
       lastGood_ = t;
-      if (steadyNow()) { steadyAt_ = t; steady_ = true; }
+      if (steadyNow()) {
+        if (!steady_ && holdAge_ >= GSR_HOLD_S && warm()) { hold_ = ref_; holdAge_ = 0; }   // 之前是一長段雜訊，從現在算起
+        steadyAt_ = t;
+        steady_ = true;
+      }
     }
   }
 
@@ -92,6 +109,8 @@ class WearDetector {
 
  private:
   static const uint8_t MAX_BEATS = 40;   // WEAR_WINDOW_MS 內最多的脈衝數（間隔至少 300 ms）
+
+  bool warm() const { return warmup_ >= 2 * GSR_WEAR_TAU_S; }
 
   void drop(uint8_t k) {
     for (uint8_t i = k; i < nBeats_; i++) beats_[i - k] = beats_[i];
@@ -132,6 +151,8 @@ class WearDetector {
   }
 
   float slow_ = -1, ref_ = -1, warmup_ = 0;
+  float hold_ = -1;                      // 剛開始有脈衝時的 ref_
+  float beatAge_ = 100, holdAge_ = 100;   // 距離上一個脈衝、記下 hold_ 多久了（秒）
   float base_ = 100;   // 戴上前的電壓
   bool gsrOn_ = false, ppgOn_ = false, worn_ = false, steady_ = false;
   uint32_t lastGood_ = 0, steadyAt_ = 0;
