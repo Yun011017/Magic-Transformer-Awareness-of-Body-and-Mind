@@ -24,7 +24,7 @@
 | VREF | LM358 Pin 7 | 約 1 V（實測 0.970 V） |
 | PPG_AMP | LM358 Pin 1 | 非反相放大 ×11（Rf 100 kΩ / Rg 10 kΩ 接 VREF） |
 | PPG_OUT | 左側第 51 排 | 33 kΩ + 1 µF 低通，fc ≈ 4.82 Hz |
-| VTH | LM393 Pin 2 | 10 kΩ 可變電阻，約 1 V（加入 ADC 分壓後建議調到約 0.86 V） |
+| VTH | LM393 Pin 2 | 10 kΩ 可變電阻，約 1 V（加入 ADC 分壓後理論建議約 0.86 V；PCB 第一塊板實測約 0.82 V 較好，每塊板要自己微調） |
 | PULSE_OUT | LM393 Pin 1 | 開集極，4.7 kΩ 上拉 |
 | W2 / GSR_RAW | — | ADALM2000 W2，Constant 模式 0.5～2 V |
 | GSR_FILTER | — | 100 kΩ + 10 µF 低通，fc ≈ 0.159 Hz、τ = 1 s |
