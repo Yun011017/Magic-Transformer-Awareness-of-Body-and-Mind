@@ -128,6 +128,26 @@ int main() {
     check(s.starts == 1 && s.firstAt > 160000 && s.firstAt < 205000, "第七份實機讀值：指套慢慢下降也會觸發"); }
   { Sim s; replayTrace(s, TRACE8_EDGES, TRACE8_GSR); int n = 0; for (uint32_t t : s.buzzes) n += t > 34100;
     printf("INFO 第八份實機讀值：拿下時會多震 %d 下\n", n); check(n <= 1, "第八份實機讀值：拿下時不會一直震"); }
+  // 剛通電：指套電壓從 0.54 V 升上來，時間常數 13 秒（2026-12-28 23:22 實測）；u 是穩定後的電壓
+  auto cold = [](Sim& s, uint32_t ms, float u, std::function<uint32_t()> gap) {
+    uint32_t end = s.t + ms, next = s.t + 300;
+    if (!s.t) s.v = 0.54f;
+    while (s.t < end) {
+      if (s.t >= next) { uint32_t g = gap(); if (g) { s.w.onBeat(s.t); next = s.t + g; } else next = end; }
+      s.v += (u - s.v) * SAMPLE_INTERVAL_MS / 13000.0f;
+      s.step(s.v);
+    }
+  };
+  { int ok = 0, off = 0; uint32_t slowest = 0;
+    for (int i = 0; i < 100; i++) { Sim s; cold(s, 3000, 3.245f, none); cold(s, 30000, 3.20f, heart); ok += s.starts == 1; if (s.firstAt > slowest) slowest = s.firstAt;
+      cold(s, 90000, 3.20f, heart); ok += s.starts == 1 && s.w.worn(); cold(s, 60000, 3.245f, none); off += !s.w.worn(); }
+    printf("INFO 剛通電 3 秒後戴 ×100：最慢 %.1f 秒觸發，之後持續戴著或拿下正確 %d、%d\n", slowest / 1000.0f, ok, off);
+    check(ok == 200 && off == 100 && slowest < 20000, "剛通電就戴：會觸發，只歡迎一次，拿下後回到等待"); }
+  { Sim s; cold(s, 30000, 3.20f, heart); check(s.starts == 1, "通電時已經戴著：會觸發"); }
+  { int n = 0; for (int i = 0; i < 1000; i++) { Sim s; cold(s, 75000, 3.245f, noise); n += s.starts > 0; }
+    printf("INFO 剛通電、PPG 亂跳 75 秒 ×1000：觸發 %d 次\n", n); check(n <= 2, "剛通電、PPG 亂跳：幾乎不觸發"); }
+  { int n = 0; for (int i = 0; i < 100; i++) { Sim s; cold(s, 100000, 3.245f, none); cold(s, 120000, 3.245f, heart); n += s.starts; }
+    check(n == 0, "穩定之後只放手指：不觸發"); }
   // 心率：f 產生間隔，跑 60 秒，回傳前 20 秒之後的最大誤差與顯示比例
   auto rate = [](float truth, std::function<uint32_t()> gap, float& worst, float& shown) {
     HeartRate h; worst = 0; int n = 0, on = 0;

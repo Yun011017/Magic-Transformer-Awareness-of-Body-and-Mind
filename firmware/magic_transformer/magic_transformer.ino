@@ -138,6 +138,11 @@ void feedbackStateUpdate() {
     Serial.printf("# wear GSR %s (%.3f V, ref %.3f V), PPG %s\n",
                   lastGsr ? "on" : "off", wear.gsrSlow(), wear.gsrRef(), lastPpg ? "on" : "off");
   }
+  static bool lastCold = true;
+  if (wear.cold() != lastCold) {
+    lastCold = wear.cold();
+    Serial.printf("# GSR settled (%.3f V)\n", wear.gsrSlow());   // 之後兩邊都戴好才會觸發
+  }
   if (fbState == FB_IDLE && wear.worn()) setFeedbackState(FB_WELCOME);
   else if (fbState == FB_WELCOME && millis() - fbSince >= WELCOME_MS)
     setFeedbackState(wear.worn() ? FB_ACTIVE : FB_IDLE);
