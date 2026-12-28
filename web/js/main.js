@@ -1,6 +1,6 @@
 import { SimSource, WsSource, SerialSource } from './sources.js';
 import { SignalState, CONFIG, LEVEL_TEXT } from './signal.js';
-import { drawPpg, drawGsr, drawHistory } from './charts.js';
+import { drawPpg, drawBeats, drawGsr, drawHistory } from './charts.js';
 import { Pet3D } from './pet3d.js';
 import { PETS, petById } from './pets/data.js';
 import { BACKGROUNDS, bgCss } from './backgrounds.js';
@@ -337,7 +337,10 @@ function tick() {
   pet.setState({ intensity: state.intensity(), bpm: state.bpm, active: state.fingerOn(), waiting: !!source && !state.fingerOn(), level: state.level(), scenario: scenarioRun?.key });
 
   pet.stage.quiet = state.collecting || scenarioRun?.key === 'breath'; // 這時要放鬆，角色不自動表演
-  drawPpg($('ppgChart'), state.ppg, state.ppg.length ? state.ppg[state.ppg.length - 1].t : now);
+  // 接真的板子時只用心跳脈衝（GPIO6）畫節奏；模擬訊號才有完整的 PPG 波形
+  const ppgNow = state.ppg.length ? state.ppg[state.ppg.length - 1].t : now;
+  if (source instanceof SimSource) drawPpg($('ppgChart'), state.ppg, ppgNow);
+  else drawBeats($('ppgChart'), state.ppg, ppgNow, !!state.bpm && state.fingerOn());
   drawGsr($('gsrChart'), state.gsr, state.gsr.length ? state.gsr[state.gsr.length - 1].t : now,
     state.baseline?.gsr, CONFIG.gsrLevels);
 
