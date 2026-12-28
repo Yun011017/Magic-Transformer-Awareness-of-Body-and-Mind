@@ -36,8 +36,13 @@ class WearDetector {
   void onGsr(float gsr) {
     const float dt = SAMPLE_INTERVAL_MS / 1000.0f;
     if (slow_ < 0) { slow_ = ref_ = gsr; return; }
+    if (!warm()) {   // 剛開機先取平均，當作沒戴時的電壓
+      warmup_ += dt;
+      slow_ += (gsr - slow_) * dt / warmup_;
+      ref_ = slow_;
+      return;
+    }
     slow_ += (gsr - slow_) * dt / GSR_WEAR_TAU_S;   // 平滑到只剩緩慢變化
-    if (!warm()) { warmup_ += dt; ref_ = slow_; return; }   // 剛開機先等平滑值穩定
     beatAge_ += dt;
     holdAge_ += dt;
     if (!gsrOn_) {
@@ -97,7 +102,7 @@ class WearDetector {
   void restore(bool worn, bool gsrOn, bool ppgOn, float slow, float ref, float base, uint32_t now) {
     worn_ = worn && gsrOn && ppgOn; gsrOn_ = gsrOn; ppgOn_ = ppgOn; slow_ = slow; ref_ = ref; base_ = base;
     lastGood_ = now;
-    warmup_ = 2 * GSR_WEAR_TAU_S;
+    warmup_ = GSR_WARMUP_S;
   }
 
   bool gsrOn() const { return gsrOn_; }
@@ -112,7 +117,7 @@ class WearDetector {
  private:
   static const uint8_t MAX_BEATS = 40;   // WEAR_WINDOW_MS 內最多的脈衝數（間隔至少 300 ms）
 
-  bool warm() const { return warmup_ >= 2 * GSR_WEAR_TAU_S; }
+  bool warm() const { return warmup_ >= GSR_WARMUP_S; }
 
   void drop(uint8_t k) {
     for (uint8_t i = k; i < nBeats_; i++) beats_[i - k] = beats_[i];

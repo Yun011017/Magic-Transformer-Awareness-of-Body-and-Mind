@@ -98,6 +98,8 @@ int main() {
   { int slow = 0; for (int i = 0; i < 100; i++) { Sim s; s.run(5000, 0, none); s.run(20000, WEAR, missing); slow += !s.starts; }
     printf("INFO 四成漏拍：100 次中有 %d 次超過 20 秒才觸發\n", slow); check(slow <= 10, "四成漏拍也能觸發"); }
   { Sim s; s.run(30000, WEAR, heart); check(s.starts == 1, "開機時已經戴著：也能觸發"); }
+  { int ok = 0; for (int i = 0; i < 100; i++) { Sim s; s.run(1500, 0, none); s.run(5000, -0.006f, heart); s.run(5000, 0, heart); ok += s.starts == 1; }
+    printf("INFO 開機 1.5 秒後就戴：100 次有 %d 次在 10 秒內觸發\n", ok); check(ok >= 95, "開機 1.5 秒後就戴：也能觸發"); }
   { Sim s; replayTrace(s, TRACE_EDGES, TRACE_GSR); check(s.starts && s.firstAt > 70000 && s.firstAt < 100000, "實機讀值：70 秒開始戴，100 秒前觸發");
     check(s.loBpm > 58 && s.hiBpm < 76, "實機讀值：心率沒有怪數字");
     printf("INFO 實機讀值：顯示的心率 %.0f～%.0f，戴著時有數字的時間 %.0f%%\n", s.loBpm, s.hiBpm, 100.0f * s.shownN / s.wornN); }
