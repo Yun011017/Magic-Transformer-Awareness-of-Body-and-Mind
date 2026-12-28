@@ -34,6 +34,8 @@ class HeartRate {
   void restore(float bpm, uint32_t now) { bpm_ = bpm; goodAt_ = now; }
 
   float bpm() const { return shown_ ? bpm_ : 0; }   // 0 = 還沒有可靠的數字
+  // 震動用：畫面上的數字會保留一陣子，但手指可能已經拿開，所以只看最近真的量到的
+  float steadyBpm(uint32_t now) const { return bpm_ > 0 && (int32_t)(now - goodAt_) <= BEAT_FRESH_MS ? bpm_ : 0; }
 
  private:
   static const uint8_t MAX_BEATS = 45;   // HR_WINDOW_MS 內最多的脈衝數（間隔至少 300 ms）
@@ -96,13 +98,15 @@ class HeartRate {
   uint32_t goodAt_ = 0;
 };
 
-// ===== 漏拍補震 =====
+// ===== 跟著心跳震、漏拍補震 =====
+// 手指拿開時會有亂脈衝，所以最近量得到可靠的心率才跟著震（HeartRate::steadyBpm）。
 // 比較器偶爾把兩拍黏成一拍，震動會少一下。心率穩定時照目前的節奏補上，最多連續補 BEAT_FILL_MAX 下；
 // 補的只給震動、燈光用，不算進心率和脈衝數
 class BeatFill {
  public:
-  // 真的脈衝；ok = 不是亂跳。回傳要不要震：剛補過就不重複震
-  bool onBeat(uint32_t t, bool ok) {
+  // 真的脈衝；ok = 不是亂跳，bpm 是目前可靠的心率（0 = 沒有）。回傳要不要震：剛補過就不重複震
+  bool onBeat(uint32_t t, bool ok, float bpm) {
+    if (bpm <= 0) ok = false;
     bool dup = filled_ && (int32_t)(t - filledAt_) < (int32_t)(BEAT_FILL_MERGE * period_);
     filled_ = false;
     active_ = ok;
@@ -111,7 +115,7 @@ class BeatFill {
     return ok && !dup;
   }
 
-  // 每次取樣呼叫；bpm 是目前可靠的心率（0 = 沒有）。回傳 true = 現在補一下
+  // 每次取樣呼叫；bpm 同上（0 = 沒有）。回傳 true = 現在補一下
   bool update(uint32_t now, float bpm) {
     if (!active_ || bpm <= 0) return false;
     period_ = 60000.0f / bpm;

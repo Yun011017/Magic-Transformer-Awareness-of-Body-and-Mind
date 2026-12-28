@@ -422,6 +422,10 @@ void setup() {
     Serial.printf("# state restored: GSR %s, PPG %s, bpm %.0f\n", saved.gsrOn ? "on" : "off", saved.ppgOn ? "on" : "off", saved.bpm);
   }
 
+  // 剛通電要等指套電壓穩定；馬上記下來，幾秒內又重設時才知道要接著等
+  if (esp_reset_reason() == ESP_RST_POWERON) wear.powerOn();
+  saved.coldAge = wear.coldAge();
+
   tickGuardBegin();
 
   analogReadResolution(12);
@@ -476,11 +480,11 @@ void loop() {
       lastBeatSeen = b0;
       wear.onBeat(b0);
       heartRate.onBeat(b0);
-      if (beatFill.onBeat(b0, wear.beatOk())) feedbackBeat();
+      if (beatFill.onBeat(b0, wear.beatOk(), wear.worn() ? heartRate.steadyBpm(now) : 0)) feedbackBeat();
     }
     heartRate.update(now, wear.gsrOn() ? HR_HOLD_WORN_MS : HR_HOLD_MS);
     bpm = wear.worn() ? heartRate.bpm() : 0;   // 還沒戴好時的脈衝多半是雜訊，不顯示
-    if (beatFill.update(now, bpm)) { fillAt = now; feedbackBeat(); }   // 漏拍：照目前的節奏補震
+    if (beatFill.update(now, wear.worn() ? heartRate.steadyBpm(now) : 0)) { fillAt = now; feedbackBeat(); }   // 漏拍：照目前的節奏補震
 
     // 基準
     if (baselinePending && !wear.cold()) startBaseline();

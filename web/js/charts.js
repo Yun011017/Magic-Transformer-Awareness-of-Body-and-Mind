@@ -54,6 +54,37 @@ export function drawPpg(canvas, data, now) {
   label(ctx, '黃色區段：LM393 脈衝 HIGH', w - 150, h - 3, 'rgba(255,211,110,0.8)');
 }
 
+// 心跳節奏：每偵測到一次心跳（GPIO6 的比較器脈衝）畫一個波。
+// 波的時間是真的，形狀和高度是固定的示意，不代表脈搏強弱；不使用 GPIO4（PPG_ADC）。
+// steady = false（還沒有可靠的心率）時畫平線，避免雜訊脈衝看起來像心跳
+const BEAT_MS = 520;
+function beatShape(ms) {
+  if (ms < 0 || ms > BEAT_MS) return 0;
+  if (ms < 110) return Math.sin((ms / 110) * Math.PI / 2);
+  const fall = (ms - 110) / (BEAT_MS - 110);
+  return (1 - fall) ** 2 + 0.16 * Math.sin(fall * Math.PI) ** 2;
+}
+
+export function drawBeats(canvas, data, now, steady) {
+  const { ctx, w, h } = fit(canvas);
+  grid(ctx, w, h);
+  if (data.length < 2) { label(ctx, '等待訊號…', 10, 18); return; }
+  const span = 6000;
+  const beats = steady ? data.filter((d) => d.beat).map((d) => d.t) : [];
+  ctx.strokeStyle = steady ? '#ff8fc8' : 'rgba(255,143,200,0.4)';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  for (let x = 0; x <= w; x++) {
+    const t = now - ((w - x) / w) * span;
+    let v = 0;
+    for (const b of beats) v = Math.max(v, beatShape(t - b));
+    const y = h - 22 - v * (h - 44);
+    if (x) ctx.lineTo(x, y); else ctx.moveTo(x, y);
+  }
+  ctx.stroke();
+  label(ctx, steady ? '每個波 = 偵測到一次心跳（波形為示意）' : '還沒有穩定的心跳，請輕放手指', 6, h - 5);
+}
+
 // GSR 趨勢 + 基準線 + 分級門檻
 export function drawGsr(canvas, data, now, baseline, levels) {
   const { ctx, w, h } = fit(canvas);

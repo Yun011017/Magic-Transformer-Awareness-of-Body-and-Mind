@@ -38,7 +38,9 @@ class WearDetector {
   // 每次取樣呼叫一次；gsr 是 GSR_OUT（V），ms 是距離上次取樣實際過了多久，主迴圈變慢時計時才不會跟著慢
   void onGsr(float gsr, uint32_t ms = SAMPLE_INTERVAL_MS) {
     const float dt = (ms < GSR_MAX_STEP_MS ? ms : GSR_MAX_STEP_MS) / 1000.0f;
-    if (slow_ < 0) { slow_ = ref_ = gsr; return; }
+    if (slow_ < 0) { slow_ = ref_ = fast_ = gsr; return; }
+    if (fast_ < 0) fast_ = slow_;   // 重設後接續
+    fast_ += (gsr - fast_) * (dt < GSR_FAST_TAU_S ? dt / GSR_FAST_TAU_S : 1);
     if (!warm()) {   // 剛開機先取平均，當作沒戴時的電壓
       warmup_ += dt;
       slow_ += (gsr - slow_) * dt / warmup_;
@@ -133,7 +135,9 @@ class WearDetector {
     if (steady_ && now - steadyAt_ > WEAR_STEADY_MS) steady_ = false;
     if (start_ && now - startAt_ > WEAR_STEADY_MS) start_ = false;
     if (!gsrOn_ || !ppgOn_) worn_ = false;
-    else if (steady_ && start_) worn_ = true;
+    // 再等一下才算戴好：拿下指套時，亂脈衝常比電壓回升早一點出現
+    if (!(gsrOn_ && ppgOn_ && steady_ && start_) || rising() || !noShortIbi(WEAR_STEADY_BEATS)) okSince_ = now;
+    else if (now - okSince_ >= WEAR_CONFIRM_MS) worn_ = true;
   }
 
   // 看門狗重開後接續使用，不然會把「已經戴著」的電壓當成沒戴
@@ -150,8 +154,8 @@ class WearDetector {
   bool gsrOn() const { return gsrOn_; }
   bool ppgOn() const { return ppgOn_; }
   bool worn() const { return worn_; }
-  // 剛才那一下像不像心跳：手指離開時會亂跳，不要跟著震
-  bool beatOk() const { return noShortIbi(WEAR_BEAT_IBIS); }
+  // 剛才那一下像不像心跳：手指離開時會亂跳、指套正在拿下時電壓會回升，都不要跟著震
+  bool beatOk() const { return noShortIbi(WEAR_BEAT_IBIS) && !rising() && !(gsrOn_ && !coldOn_ && slow_ - ref_ > GSR_MUTE_RISE); }
   bool cold() const { return cold_; }
   // 指套電壓大概還要幾秒才穩定，給網頁倒數；0 = 已經穩定
   int settleSeconds() const {
@@ -159,13 +163,17 @@ class WearDetector {
     int left = (int)ceilf((powerUp_ || coldAge_ < GSR_COLD_STEP_S ? GSR_COLD_MIN_S : 0) - coldAge_);
     return left > 1 ? left : 1;
   }
-  float coldAge() const { return cold_ && powerUp_ ? coldAge_ : 0; }   // 0 = 不是剛通電
+  void powerOn() { powerUp_ = true; }   // 確定是剛通電（不是重設），不用等電壓變化來判斷
+  float coldAge() const { return !cold_ || !powerUp_ ? 0 : coldAge_ > 0 ? coldAge_ : 0.02f; }   // 0 = 不是剛通電
   float gsrSlow() const { return slow_; }
   float gsrRef() const { return ref_; }
   float gsrBase() const { return base_; }
 
  private:
   static const uint8_t MAX_BEATS = 40;   // WEAR_WINDOW_MS 內最多的脈衝數（間隔至少 300 ms）
+
+  // 指套電壓正在快速回升：很可能正在拿下來。剛通電時本來就一直升，不能這樣看
+  bool rising() const { return !cold_ && fast_ - slow_ > GSR_RISING; }
 
   bool warm() const { return warmup_ >= GSR_WARMUP_S; }
 
@@ -225,6 +233,7 @@ class WearDetector {
     return false;
   }
 
+  float fast_ = -1;   // 平滑時間較短的電壓，看得出正在回升
   float slow_ = -1, ref_ = -1, warmup_ = 0;
   float hold_ = -1;                      // 剛開始有脈衝時的 ref_
   float beatAge_ = 100, holdAge_ = 100;   // 距離上一個脈衝、記下 hold_ 多久了（秒）
@@ -235,7 +244,7 @@ class WearDetector {
   bool cold_ = true, powerUp_ = false, coldOn_ = false;   // 剛通電、指套電壓還在升；這段時間只靠脈衝判斷戴好
   bool gsrOn_ = false, ppgOn_ = false, worn_ = false, steady_ = false;
   bool start_ = false;   // 脈衝夠規律，可以觸發
-  uint32_t startAt_ = 0;
+  uint32_t startAt_ = 0, okSince_ = 0;
   uint32_t lastGood_ = 0, steadyAt_ = 0;
   uint32_t beats_[MAX_BEATS] = {0};
   uint8_t nBeats_ = 0;

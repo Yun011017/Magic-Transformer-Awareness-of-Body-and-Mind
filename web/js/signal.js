@@ -15,7 +15,7 @@ export const LEVEL_TEXT = ['平穩', '有變化', '變化明顯'];
 
 export class SignalState {
   constructor() {
-    this.ppg = [];          // [{t, v, pulse}]，最近 6 秒
+    this.ppg = [];          // [{t, v, pulse, beat}]，最近 6 秒
     this.gsr = [];          // [{t, v}]，最近 60 秒
     this.history = [];      // 每秒一筆：{t, bpm, gsr, level, scenario}
     this.beats = [];        // 心跳時間戳
@@ -67,7 +67,7 @@ export class SignalState {
     this.settle = f.settle || 0;
 
     // --- 緩衝區 ---
-    this.ppg.push({ t, v: f.ppg, pulse: f.pulse });
+    this.ppg.push({ t, v: f.ppg, pulse: f.pulse, beat: isBeat });
     while (this.ppg.length && t - this.ppg[0].t > 6000) this.ppg.shift();
     this.gsrNow = this.gsrNow === null ? f.gsr : this.gsrNow * 0.9 + f.gsr * 0.1;
     this.gsr.push({ t, v: this.gsrNow });
