@@ -510,7 +510,12 @@ void loop() {
     markStep(STEP_SERIAL);
     // 與 STEP 10 測試程式相同的格式，可直接用 Serial Plotter 看
     // 緩衝區快滿就跳過這行，留位置給 # 開頭的訊息
-    if (Serial.availableForWrite() > 256) Serial.printf("PPG:%.1f\tGSR:%.1f\tPULSE:%d\tBPM:%.1f\n", ppgMv, gsrAdcMv, pulseLevel * 1000, bpm);
+    // 但每秒還是試一次：寫入會順便叫醒 USB 傳送，不然緩衝區滿了之後可能一直不動
+    static uint32_t lastPlot = 0;
+    if (Serial.availableForWrite() > 256 || now - lastPlot >= 1000) {
+      lastPlot = now;
+      Serial.printf("PPG:%.1f\tGSR:%.1f\tPULSE:%d\tBPM:%.1f\n", ppgMv, gsrAdcMv, pulseLevel * 1000, bpm);
+    }
 #endif
   }
 
