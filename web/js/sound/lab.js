@@ -15,10 +15,16 @@ const FMT = { pitch: (v) => `${v > 0 ? '+' : ''}${v} 半音`, speed: (v) => `${M
 const PLAY = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4v16l13-8z"/></svg>';
 
 // ---------- 保存 ----------
-const blank = () => ({ volume: 60, pet: PETS[0].id, picks: {}, tune: {}, favs: [], blind: [] });
+const blank = () => ({ pack: SOUND_PACK, volume: 60, pet: PETS[0].id, picks: {}, tune: {}, favs: [], blind: [] });
 let S = blank();
-try { S = { ...S, ...clean(JSON.parse(localStorage.getItem(KEY)) || {}) }; } catch {}
+try { const d = JSON.parse(localStorage.getItem(KEY)) || {}; S = { ...S, ...clean(d.pack === SOUND_PACK ? d : notesOnly(d)) }; } catch {}
 function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch {} }
+// 聲音重做過以後，舊的 A／B 指的是別的聲音：只留備註和盲聽紀錄，請使用者重選
+function notesOnly(d) {
+  const picks = {};
+  for (const id in VOICES) if (d.picks?.[id]?.note) picks[id] = { note: d.picks[id].note };
+  return { ...d, picks, tune: {}, favs: [] };
+}
 // 只留認得的角色、版本和範圍內的數值
 function clean(d) {
   const r = {}, slot = (k) => { const [p, s, more] = String(k).split(':'); return !more && p in VOICES && ['A', 'B', 'act'].includes(s); };
@@ -135,7 +141,7 @@ function renderPets() {
   }));
 }
 function drawWave(canvas, id, slot) {
-  const t = tuneOf(`${id}:${slot}`), x = render(layersOf(id, slot), t), W = 480, H = 80, g = canvas.getContext('2d'), n = 96, span = 32000 * 0.95;
+  const t = tuneOf(`${id}:${slot}`), x = render(layersOf(id, slot), t), W = 480, H = 80, g = canvas.getContext('2d'), n = 96, span = 32000 * 1.05;
   canvas.width = W; canvas.height = H; // 每張圖都是同樣的時間長度，看得出誰長誰短
   g.fillStyle = getComputedStyle(document.documentElement).getPropertyValue('--accent');
   for (let i = 0; i < n; i++) {
@@ -268,9 +274,9 @@ function importText(text) {
     const d = JSON.parse(text);
     if (d?.type !== 'magic-pet-voice-picks' || !d.lab) throw new Error('這不是試聽室匯出的檔案');
     if (d.schemaVersion > SCHEMA_VERSION) throw new Error('這份檔案是比較新的格式');
-    S = { ...blank(), volume: S.volume, pet: S.pet, ...clean({ ...d.lab, volume: undefined, pet: undefined }) };
+    S = { ...blank(), volume: S.volume, pet: S.pet, ...clean({ ...(d.soundPackVersion === SOUND_PACK ? d.lab : notesOnly(d.lab)), volume: undefined, pet: undefined }) };
     save(); refresh();
-    $('ioMsg').textContent = `匯入完成${d.soundPackVersion !== SOUND_PACK ? `。這份是聲音包 ${d.soundPackVersion} 選的，現在是 ${SOUND_PACK}，請重聽確認` : ''}`;
+    $('ioMsg').textContent = `匯入完成${d.soundPackVersion !== SOUND_PACK ? `。這份是聲音包 ${d.soundPackVersion} 選的，現在是 ${SOUND_PACK}，只帶入備註，請重新選聲音` : ''}`;
   } catch (err) { $('ioMsg').textContent = `匯入失敗：${err instanceof SyntaxError ? '內容不是完整的 JSON' : err.message}`; }
 }
 $('exportBtn').onclick = async () => {
