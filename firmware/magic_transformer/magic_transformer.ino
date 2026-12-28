@@ -461,7 +461,7 @@ void loop() {
       lastBeatSeen = b0;
       wear.onBeat(b0);
       heartRate.onBeat(b0);
-      feedbackBeat();
+      if (wear.beatOk()) feedbackBeat();
     }
     heartRate.update(now, wear.gsrOn() ? HR_HOLD_WORN_MS : HR_HOLD_MS);
     bpm = wear.worn() ? heartRate.bpm() : 0;   // 還沒戴好時的脈衝多半是雜訊，不顯示

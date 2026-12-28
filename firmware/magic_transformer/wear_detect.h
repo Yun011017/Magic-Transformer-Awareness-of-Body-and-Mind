@@ -76,7 +76,7 @@ class WearDetector {
     if (looksLikeHeart(t)) {
       ppgOn_ = true;
       lastGood_ = t;
-      if (steadyNow()) {
+      if (noShortIbi(WEAR_STEADY_BEATS)) {
         if (!steady_ && holdAge_ >= GSR_HOLD_S && warm()) { hold_ = ref_; holdAge_ = 0; }   // 之前是一長段雜訊，從現在算起
         steadyAt_ = t;
         steady_ = true;
@@ -103,6 +103,8 @@ class WearDetector {
   bool gsrOn() const { return gsrOn_; }
   bool ppgOn() const { return ppgOn_; }
   bool worn() const { return worn_; }
+  // 剛才那一下像不像心跳：手指離開時會亂跳，不要跟著震
+  bool beatOk() const { return noShortIbi(WEAR_BEAT_IBIS); }
   float gsrSlow() const { return slow_; }
   float gsrRef() const { return ref_; }
   float gsrBase() const { return base_; }
@@ -142,10 +144,10 @@ class WearDetector {
     return false;
   }
 
-  // 最近 WEAR_STEADY_BEATS 個間隔都不短於心跳週期下限；手在動時會有很多 0.2～0.5 秒的亂脈衝
-  bool steadyNow() const {
-    if (nBeats_ < WEAR_STEADY_BEATS + 1) return false;
-    for (int i = nBeats_ - WEAR_STEADY_BEATS; i < nBeats_; i++)
+  // 最近 beats 個間隔都不短於心跳週期下限；手在動時會有很多 0.2～0.5 秒的亂脈衝
+  bool noShortIbi(uint8_t beats) const {
+    if (nBeats_ < beats + 1) return false;
+    for (int i = nBeats_ - beats; i < nBeats_; i++)
       if (beats_[i] - beats_[i - 1] < WEAR_IBI_MIN_MS) return false;
     return true;
   }

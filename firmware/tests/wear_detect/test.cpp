@@ -3,6 +3,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <functional>
+#include <vector>
 #include "heart_rate.h"
 #include "trace.h"
 #include "wear_detect.h"
@@ -21,6 +22,7 @@ struct Sim {
   float v = 3.30f;
   int starts = 0;      // 進入「戴好」的次數
   uint32_t firstAt = 0;
+  std::vector<uint32_t> beats, buzzes;   // 重播時：所有脈衝、會跟著震的脈衝
   bool was = false;
   float loBpm = 0, hiBpm = 0;
   int wornN = 0, shownN = 0;
@@ -54,7 +56,7 @@ void replayTrace(Sim& s, const Edge (&edges)[nE], const GsrPoint (&gsr)[nG]) {
   for (uint32_t ms = 20000; ms < 298000; ms++) {
     while (e < nE && ms >= edges[e].t + edges[e].width) e++;
     bool high = e < nE && ms >= edges[e].t;
-    if (f.sample(high) && ms - lastBeat >= BEAT_REFRACTORY_MS) { lastBeat = ms; s.w.onBeat(ms); s.hr.onBeat(ms); }
+    if (f.sample(high) && ms - lastBeat >= BEAT_REFRACTORY_MS) { lastBeat = ms; s.w.onBeat(ms); s.hr.onBeat(ms); s.beats.push_back(ms); if (s.w.beatOk()) s.buzzes.push_back(ms); }
     if (ms % SAMPLE_INTERVAL_MS) continue;
     while (g < nG - 2 && ms / 1000.0f >= gsr[g + 1].t) g++;
     float k = (ms / 1000.0f - gsr[g].t) / (gsr[g + 1].t - gsr[g].t);
@@ -113,10 +115,17 @@ int main() {
     check(s.starts == 1 && s.firstAt > 225000 && s.firstAt < 260000, "第五份實機讀值：指套變化小也會觸發"); }
   { Sim s; replayTrace(s, TRACE6_EDGES, TRACE6_GSR);
     printf("INFO 第六份實機讀值：觸發 %d 次，第一次 %.1f 秒\n", s.starts, s.firstAt / 1000.0f);
-    check(s.starts == 0, "第六份實機讀值：拿下指套時不會觸發"); }
+    check(s.starts == 0, "第六份實機讀值：拿下指套時不會觸發");
+    auto count = [](const std::vector<uint32_t>& v, uint32_t a, uint32_t b) { int n = 0; for (uint32_t t : v) n += t >= a && t < b; return n; };
+    int wornAll = count(s.beats, 22000, 94000), wornBuzz = count(s.buzzes, 22000, 94000);
+    int offAll = count(s.beats, 94000, 166000), offBuzz = count(s.buzzes, 94000, 166000);
+    printf("INFO 第六份實機讀值：戴著時 %d 下震 %d 下，拿下後 %d 下震 %d 下\n", wornAll, wornBuzz, offAll, offBuzz);
+    check(wornBuzz >= wornAll - 2 && offBuzz * 3 < offAll, "第六份實機讀值：心跳都會震，拿下後的亂跳大多不震"); }
   { Sim s; replayTrace(s, TRACE7_EDGES, TRACE7_GSR);
     printf("INFO 第七份實機讀值：觸發 %d 次，第一次 %.1f 秒\n", s.starts, s.firstAt / 1000.0f);
     check(s.starts == 1 && s.firstAt > 160000 && s.firstAt < 200000, "第七份實機讀值：指套慢慢下降也會觸發"); }
+  { Sim s; replayTrace(s, TRACE8_EDGES, TRACE8_GSR); int n = 0; for (uint32_t t : s.buzzes) n += t > 34100;
+    printf("INFO 第八份實機讀值：拿下時會多震 %d 下\n", n); check(n <= 1, "第八份實機讀值：拿下時不會一直震"); }
   // 心率：f 產生間隔，跑 60 秒，回傳前 20 秒之後的最大誤差與顯示比例
   auto rate = [](float truth, std::function<uint32_t()> gap, float& worst, float& shown) {
     HeartRate h; worst = 0; int n = 0, on = 0;
