@@ -73,6 +73,10 @@ class HeartRate {
 
   // 和目前數字接近就平滑更新；差很多要連續 HR_JUMP_CONFIRM 次都這樣才換
   void accept(float est, uint32_t t) {
+    // 漏拍太多時，剩下的間隔會剛好像一半或三分之一的心率；真的心率不會突然掉這麼多，
+    // 所以不採用也不延長上一個數字，太久沒有可靠的數字就會重新量
+    for (int k = 2; k <= 3; k++)
+      if (bpm_ > 0 && fabsf(est * k - bpm_) <= HR_JUMP_RATIO * bpm_) { pendingN_ = 0; return; }
     if (bpm_ > 0 && fabsf(est - bpm_) <= HR_JUMP_RATIO * bpm_) {
       bpm_ += (est - bpm_) * 0.3f;
     } else {

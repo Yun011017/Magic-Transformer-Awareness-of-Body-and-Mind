@@ -145,6 +145,14 @@ int main() {
   rate(75, heart, worst, shown); printf("INFO 75 BPM：誤差最多 %.1f，顯示 %.0f%%\n", worst, shown); check(worst < 4 && shown == 100, "穩定心跳：數字正確");
   { float w = 0, s = 100; for (int i = 0; i < 100; i++) { rate(68.2f, missing, worst, shown); if (worst > w) w = worst; if (shown < s) s = shown; }
     printf("INFO 68 BPM 四成漏拍 ×100：誤差最多 %.1f，最少顯示 %.0f%%\n", w, s); check(w < 8, "漏拍：不會變成一半或亂跳"); }
+  { HeartRate h; float lo = 999, last = 0; uint32_t next = 300; int n = 0;   // 20～45 秒每兩拍漏一拍，之後恢復
+    for (uint32_t t = 0; t < 80000; t += 20) {
+      if (t >= next) { n++; if (t < 20000 || t > 45000 || n % 2) h.onBeat(t); next += 667 + rand() % 41 - 20; }
+      h.update(t, HR_HOLD_WORN_MS);
+      last = h.bpm();
+      if (last > 0 && last < lo) lo = last;
+    }
+    printf("INFO 90 BPM 中間每兩拍漏一拍：最低顯示 %.0f，最後 %.0f\n", lo, last); check(lo > 80 && fabsf(last - 90) < 5, "每兩拍漏一拍：不會掉到一半的心率"); }
   { auto extra = [] { static bool half = false; if (half) { half = false; return 500u; } if (rand() % 8 == 0) { half = true; return 380u; } return 850u + rand() % 61; };
     float w = 0; for (int i = 0; i < 100; i++) { rate(68.2f, extra, worst, shown); if (worst > w) w = worst; }
     printf("INFO 68 BPM 偶爾多觸發 ×100：誤差最多 %.1f\n", w); check(w < 8, "偶爾多觸發：數字不亂跳"); }
