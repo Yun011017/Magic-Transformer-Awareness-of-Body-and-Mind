@@ -422,6 +422,10 @@ void setup() {
     Serial.printf("# state restored: GSR %s, PPG %s, bpm %.0f\n", saved.gsrOn ? "on" : "off", saved.ppgOn ? "on" : "off", saved.bpm);
   }
 
+  // 剛通電要等指套電壓穩定；馬上記下來，幾秒內又重設時才知道要接著等
+  if (esp_reset_reason() == ESP_RST_POWERON) wear.powerOn();
+  saved.coldAge = wear.coldAge();
+
   tickGuardBegin();
 
   analogReadResolution(12);

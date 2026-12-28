@@ -159,7 +159,8 @@ class WearDetector {
     int left = (int)ceilf((powerUp_ || coldAge_ < GSR_COLD_STEP_S ? GSR_COLD_MIN_S : 0) - coldAge_);
     return left > 1 ? left : 1;
   }
-  float coldAge() const { return cold_ && powerUp_ ? coldAge_ : 0; }   // 0 = 不是剛通電
+  void powerOn() { powerUp_ = true; }   // 確定是剛通電（不是重設），不用等電壓變化來判斷
+  float coldAge() const { return !cold_ || !powerUp_ ? 0 : coldAge_ > 0 ? coldAge_ : 0.02f; }   // 0 = 不是剛通電
   float gsrSlow() const { return slow_; }
   float gsrRef() const { return ref_; }
   float gsrBase() const { return base_; }

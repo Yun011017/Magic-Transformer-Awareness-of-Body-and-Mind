@@ -186,6 +186,10 @@ int main() {
     check(extra == BEAT_FILL_MAX, "脈衝消失：最多補兩下就停");
     g.onBeat(30000, false, 78); extra = 0; for (uint32_t t = 30020; t < 40000; t += 20) extra += g.update(t, 78);
     check(extra == 0, "手在動、亂跳：不補震"); }
+  { Sim s; s.w.powerOn(); cold(s, 2500, 3.245f, none); float age = s.w.coldAge();   // 通電 2.5 秒就當機
+    Sim r; r.t = s.t; r.v = s.v; r.w.restore(false, false, false, s.w.gsrSlow(), s.w.gsrRef(), s.w.gsrBase(), age, r.t);
+    int left = r.w.settleSeconds(); cold(r, 60000, 3.245f, none); bool still = r.w.cold(); cold(r, 20000, 3.245f, none);
+    check(age > 0 && left > 70 && still && !r.w.cold(), "通電後幾秒內就重設：還是會等滿暖機時間"); }
   // 脈衝常黏在一起，第一分鐘湊不到連續規律的間隔；之後不用拿下來也要能觸發
   auto sticky = [] { static int k = 0; k++; return (k % 4 == 0 ? 3u : 1u) * (780u + rand() % 81 - 40) + (k % 7 == 0 ? 400u : 0u); };
   { int ok = 0; uint32_t slowest = 0; for (int i = 0; i < 100; i++) { Sim s; cold(s, 120000, 3.20f, sticky); ok += s.starts == 1; if (s.firstAt > slowest) slowest = s.firstAt; }
