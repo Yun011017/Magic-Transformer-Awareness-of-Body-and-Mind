@@ -103,6 +103,8 @@
 #define WEAR_TOLERANCE 0.15f   // 間隔和週期的容許誤差
 #define WEAR_IBI_MIN_MS 500    // 心跳週期下限（120 BPM）
 #define WEAR_IBI_MAX_MS 1300   // 心跳週期上限（約 46 BPM）
+#define WEAR_STEADY_BEATS 3    // 觸發的當下，最近這麼多個間隔都不能短於心跳週期下限
+#define WEAR_STEADY_MS 2500    // 最後一次規律的脈衝要在這麼久以內
 #define WEAR_LOST_CUFF_MS 180000   // 指套還在時放寬到這麼久：實測手指沒動，脈衝也會變弱、變亂
 #define WEAR_LOST_MS 45000     // 超過這段時間沒有像心跳的脈衝 → 手指離開，回到彩色燈、停震動，等下一次戴好
 

@@ -401,7 +401,7 @@ void setup() {
   if (crashGuardBegin() && saved.gsrSlow > 0) {
     // 當機重開：接著用原本的狀態，手指不用拿下來重戴，也不會再震一次歡迎
     uint32_t now = millis();
-    wear.restore(saved.gsrOn, saved.ppgOn, saved.gsrSlow, saved.gsrRef, saved.gsrBase, now);
+    wear.restore(saved.active, saved.gsrOn, saved.ppgOn, saved.gsrSlow, saved.gsrRef, saved.gsrBase, now);
     if (saved.bpm > 0) heartRate.restore(saved.bpm, now);
     gsrBaseline = saved.baseline;
     if (saved.active && wear.worn()) fbState = FB_ACTIVE;
@@ -464,7 +464,7 @@ void loop() {
       feedbackBeat();
     }
     heartRate.update(now, wear.gsrOn() ? HR_HOLD_WORN_MS : HR_HOLD_MS);
-    bpm = wear.gsrOn() ? heartRate.bpm() : 0;   // 沒套指套時的脈衝多半是雜訊，不顯示
+    bpm = wear.worn() ? heartRate.bpm() : 0;   // 還沒戴好時的脈衝多半是雜訊，不顯示
 
     // 基準
     if (collecting) {
