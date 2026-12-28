@@ -92,9 +92,9 @@
 // 開機後只亮彩色燈、不震動；GSR 指套套好、PPG 手指也放好，才震兩下，再開始心跳回饋
 // 數值依 2026-12-27 在實機錄的讀值調整（firmware/tests/wear_detect 有同一段讀值的測試）
 #define GSR_WEAR_TAU_S 2.0f           // 判斷用的平滑時間（秒）
-#define GSR_WORN_DROP 0.020f          // 比沒戴時低這麼多（V）就算戴好；沒戴就觸發就調大
+#define GSR_WORN_DROP 0.014f          // 比沒戴時低這麼多（V）就算戴好（實測 0.012～0.020 都不會誤觸發）；沒戴就觸發就調大
 #define GSR_DRIFT_V_PER_S 0.0002f     // 沒戴時允許的緩慢下降（實測開機後約 0.01 V／分鐘）
-#define GSR_BACK_MARGIN 0.010f        // 回到離「戴上前的電壓」這麼近（V）就算拿下來
+#define GSR_BACK_MARGIN 0.006f        // 回到離「戴上前的電壓」這麼近（V）就算拿下來
 #define GSR_REMOVE_RISE 0.040f        // 戴著時快速回升這麼多（V）就算拿下來
 #define GSR_WORN_DRIFT_V_PER_S 0.001f // 戴著時允許的緩慢回升
 #define WEAR_WINDOW_MS 10000   // 看最近多久的脈衝
@@ -104,7 +104,7 @@
 #define WEAR_IBI_MIN_MS 500    // 心跳週期下限（120 BPM）
 #define WEAR_IBI_MAX_MS 1300   // 心跳週期上限（約 46 BPM）
 #define WEAR_LOST_CUFF_MS 180000   // 指套還在時放寬到這麼久：實測手指沒動，脈衝也會變弱、變亂
-#define WEAR_LOST_MS 20000     // 超過這段時間沒有像心跳的脈衝 → 手指離開，回到彩色燈、停震動，等下一次戴好
+#define WEAR_LOST_MS 45000     // 超過這段時間沒有像心跳的脈衝 → 手指離開，回到彩色燈、停震動，等下一次戴好
 
 // 手指還沒放好時的彩色燈
 #define IDLE_LEVEL 140         // 亮度 0～255（再乘上 WS2812_BRIGHT），0 = 不亮

@@ -106,6 +106,9 @@ int main() {
     check(s.starts == 1 && s.firstAt < 95000, "第三份實機讀值：只觸發一次，之後的雜訊不會再觸發"); }
   { Sim s; replayTrace(s, TRACE4_EDGES, TRACE4_GSR);
     check(!s.w.gsrOn(), "碰到感測器後放開：GSR 會回到沒戴"); }
+  { Sim s; replayTrace(s, TRACE5_EDGES, TRACE5_GSR);
+    printf("INFO 第五份實機讀值：觸發 %d 次，第一次 %.1f 秒，心率 %.0f～%.0f\n", s.starts, s.firstAt / 1000.0f, s.loBpm, s.hiBpm);
+    check(s.starts == 1 && s.firstAt > 225000 && s.firstAt < 260000, "第五份實機讀值：指套變化小也會觸發"); }
   // 心率：f 產生間隔，跑 60 秒，回傳前 20 秒之後的最大誤差與顯示比例
   auto rate = [](float truth, std::function<uint32_t()> gap, float& worst, float& shown) {
     HeartRate h; worst = 0; int n = 0, on = 0;
