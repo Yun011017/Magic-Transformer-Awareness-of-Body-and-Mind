@@ -24,12 +24,15 @@
 
 #include <Arduino.h>
 #include <WiFi.h>
+#include <esp_wifi.h>
 #include <ESPmDNS.h>
 #include <LittleFS.h>
 #include <AsyncTCP.h>
 #include <ESPAsyncWebServer.h>
 #include "config.h"
+#include "crash_guard.h"
 #include "heart_rate.h"
+#include "tick_guard.h"
 #include "wear_detect.h"
 
 #if ENABLE_WS2812
@@ -52,6 +55,7 @@ void pulseTask(void*) {
   TickType_t wake = xTaskGetTickCount();
   for (;;) {
     vTaskDelayUntil(&wake, 1);   // Arduino-ESP32 的 tick 是 1 ms
+    saved.pulseMs = millis();
     if (!filter.sample(digitalRead(PIN_PULSE))) continue;
     uint32_t now = millis();
     if (now - beatAt < BEAT_REFRACTORY_MS) continue;
@@ -105,7 +109,7 @@ void feedbackBeat() {
 #if ENABLE_MOTOR
   // 強度依 GSR 分級：40%／50%／60%，上限 60%（馬達平均約 3 V）
   static const int pwm[3] = {MOTOR_PWM_MIN, (MOTOR_PWM_MIN + MOTOR_PWM_MAX) / 2, MOTOR_PWM_MAX};
-  analogWrite(PIN_MOTOR, pwm[gsrLevel()]);
+  analogWrite(PIN_MOTOR, saved.testMotorOff ? 0 : pwm[gsrLevel()]);
   motorOffAt = millis() + MOTOR_BUZZ_MS;   // 非阻塞，時間到在 feedbackUpdate() 關掉
 #endif
 #if ENABLE_SPEAKER
@@ -151,7 +155,34 @@ void showRainbow(uint32_t el, uint32_t turnMs, uint8_t level) {
 }
 #endif
 
-// Serial Monitor 送出單獨一行 t：試播一次歡迎效果（網頁用 USB 送來的 JSON 不會誤觸）
+// 測試開關存在 saved，當機重開後會照舊
+void applyTests() {
+  if (saved.testCpuMhz) setCpuFrequencyMhz(saved.testCpuMhz);
+  if (saved.testWifiOff) esp_wifi_stop();
+  if (saved.testMotorOff || saved.testRingOff || saved.testWifiOff || saved.testCpuMhz) printTests();
+}
+
+void printTests() {
+  Serial.printf("# test: motor %s, ring %s, wifi %s, cpu %u MHz\n", saved.testMotorOff ? "off" : "on",
+                saved.testRingOff ? "off" : "on", saved.testWifiOff ? "off" : "on", (unsigned)getCpuFrequencyMhz());
+}
+
+void toggleTest(char c) {
+  if (c == 'm') saved.testMotorOff = !saved.testMotorOff;
+  else if (c == 'l') saved.testRingOff = !saved.testRingOff;
+  else if (c == 'w') {
+    saved.testWifiOff = !saved.testWifiOff;
+    if (saved.testWifiOff) esp_wifi_stop(); else esp_wifi_start();
+  } else if (c == 'c') {
+    uint32_t mhz = getCpuFrequencyMhz();
+    saved.testCpuMhz = mhz == 160 ? 240 : mhz == 240 ? 80 : 160;
+    setCpuFrequencyMhz(saved.testCpuMhz);
+  } else return;
+  printTests();
+}
+
+// Serial Monitor 送出單獨一行 t：試播一次歡迎效果；j、k：故意讓 tick 計數器多 2^41、倒退 5 秒；h：millis() 的計數器多 2^41；
+// m、l、w：關掉／打開回饋馬達、燈環、Wi-Fi，c：切換 CPU 頻率，用來比較干擾和穩定度（網頁用 USB 送來的 JSON 不會誤觸）
 void pollSerialTest() {
   static char first = 0;
   static uint8_t len = 0;
@@ -160,6 +191,10 @@ void pollSerialTest() {
     if (c == '\r') continue;
     if (c == '\n') {
       if (len == 1 && first == 't' && fbState == FB_IDLE) setFeedbackState(FB_WELCOME);
+      if (len == 1 && first == 'j') tickGuardTest(SYSTIMER_COUNTER_OS_TICK, 1LL << 41);
+      if (len == 1 && first == 'k') tickGuardTest(SYSTIMER_COUNTER_OS_TICK, -16000LL * 5000);
+      if (len == 1 && first == 'h') tickGuardTest(TIMER_COUNTER, 1LL << 41);
+      if (len == 1) toggleTest(first);
       len = 0;
     } else {
       if (len == 0) first = c;
@@ -187,7 +222,10 @@ void feedbackUpdate() {
   static uint32_t lastLed = 0;
   if (now - lastLed < LED_INTERVAL_MS) return;
   lastLed = now;
-  if (fbState == FB_IDLE) {
+  markStep(STEP_LED);
+  if (saved.testRingOff) {
+    pixels.clear();
+  } else if (fbState == FB_IDLE) {
     // 等手指放好：彩虹慢慢轉，比較暗
     showRainbow(now % IDLE_TURN_MS, IDLE_TURN_MS, IDLE_LEVEL);
   } else if (fbState == FB_WELCOME) {
@@ -359,6 +397,18 @@ void setup() {
   Serial.begin(115200);
   delay(300);
   Serial.println("# Magic Transformer boot");
+  setCpuFrequencyMhz(CPU_MHZ);
+  if (crashGuardBegin() && saved.gsrSlow > 0) {
+    // 當機重開：接著用原本的狀態，手指不用拿下來重戴，也不會再震一次歡迎
+    uint32_t now = millis();
+    wear.restore(saved.active, saved.gsrOn, saved.ppgOn, saved.gsrSlow, saved.gsrRef, saved.gsrBase, now);
+    if (saved.bpm > 0) heartRate.restore(saved.bpm, now);
+    gsrBaseline = saved.baseline;
+    if (saved.active && wear.worn()) fbState = FB_ACTIVE;
+    Serial.printf("# state restored: GSR %s, PPG %s, bpm %.0f\n", saved.gsrOn ? "on" : "off", saved.ppgOn ? "on" : "off", saved.bpm);
+  }
+
+  tickGuardBegin();
 
   analogReadResolution(12);
   analogSetPinAttenuation(PIN_PPG_ADC, ADC_11db);
@@ -379,19 +429,27 @@ void setup() {
 
   setupWifi();
   setupServer();
+  applyTests();
 }
 
 void loop() {
   uint32_t now = millis();
+  // 計數器跳掉的瞬間 millis() 會是錯的，等 tick_guard 修好（約 1 ms）再繼續
+  static uint32_t lastNow = 0;
+  bool jumped = lastNow && now - lastNow > 5000;
+  lastNow = now;
+  if (jumped) { delay(3); return; }
 
   // --- 50 Hz 取樣 ---
   if (now - lastSample >= SAMPLE_INTERVAL_MS) {
     lastSample = now;
+    markStep(STEP_ADC);
     ppgMv = analogReadMilliVolts(PIN_PPG_ADC);
     float gsrAdcMv = analogReadMilliVolts(PIN_GSR_ADC);
     gsrV = gsrAdcMv / 1000.0f * GSR_DIVIDER;               // 還原 GSR_OUT 電壓
     gsrSmooth = gsrSmooth < 0 ? gsrV : gsrSmooth * 0.9f + gsrV * 0.1f;
     pulseLevel = digitalRead(PIN_PULSE);
+    markStep(STEP_DETECT);
     wear.onGsr(gsrV);
     wear.update(now);
 
@@ -403,10 +461,10 @@ void loop() {
       lastBeatSeen = b0;
       wear.onBeat(b0);
       heartRate.onBeat(b0);
-      feedbackBeat();
+      if (wear.beatOk()) feedbackBeat();
     }
     heartRate.update(now, wear.gsrOn() ? HR_HOLD_WORN_MS : HR_HOLD_MS);
-    bpm = heartRate.bpm();
+    bpm = wear.worn() ? heartRate.bpm() : 0;   // 還沒戴好時的脈衝多半是雜訊，不顯示
 
     // 基準
     if (collecting) {
@@ -419,7 +477,19 @@ void loop() {
       }
     }
 
+    // 存起來，當機重開後接著用
+    saved.uptimeMs = now;
+    saved.gsrOn = wear.gsrOn();
+    saved.ppgOn = wear.ppgOn();
+    saved.active = fbState == FB_ACTIVE;
+    saved.gsrSlow = wear.gsrSlow();
+    saved.gsrRef = wear.gsrRef();
+    saved.gsrBase = wear.gsrBase();
+    saved.bpm = bpm;
+    saved.baseline = gsrBaseline;
+
 #if SERIAL_PLOTTER
+    markStep(STEP_SERIAL);
     // 與 STEP 10 測試程式相同的格式，可直接用 Serial Plotter 看
     Serial.printf("PPG:%.1f\tGSR:%.1f\tPULSE:%d\tBPM:%.1f\n", ppgMv, gsrAdcMv, pulseLevel * 1000, bpm);
 #endif
@@ -428,6 +498,7 @@ void loop() {
   // --- 25 Hz 傳給網頁 ---
   if (now - lastSend >= WS_INTERVAL_MS) {
     lastSend = now;
+    markStep(STEP_WS);
     if (ws.count() > 0 && ws.availableForWriteAll()) {
       char buf[160];
       snprintf(buf, sizeof(buf),
@@ -439,10 +510,14 @@ void loop() {
 
   if (now - lastClean >= 1000) {
     lastClean = now;
+    markStep(STEP_CLEAN);
     ws.cleanupClients();
   }
 
   pollSerialTest();
+  tickGuardReport();
 
+  markStep(STEP_MOTOR);
   feedbackUpdate();
+  markStep(STEP_IDLE);
 }

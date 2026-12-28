@@ -3,6 +3,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <functional>
+#include <vector>
 #include "heart_rate.h"
 #include "trace.h"
 #include "wear_detect.h"
@@ -21,6 +22,7 @@ struct Sim {
   float v = 3.30f;
   int starts = 0;      // 進入「戴好」的次數
   uint32_t firstAt = 0;
+  std::vector<uint32_t> beats, buzzes;   // 重播時：所有脈衝、會跟著震的脈衝
   bool was = false;
   float loBpm = 0, hiBpm = 0;
   int wornN = 0, shownN = 0;
@@ -46,22 +48,22 @@ struct Sim {
 };
 
 // 重播實機讀值，經過和韌體相同的 PulseFilter 與不應期
-void replayTrace(Sim& s) {
-  const int nE = sizeof(TRACE_EDGES) / sizeof(Edge), nG = sizeof(TRACE_GSR) / sizeof(GsrPoint);
+template <int nE, int nG>
+void replayTrace(Sim& s, const Edge (&edges)[nE], const GsrPoint (&gsr)[nG]) {
   PulseFilter f;
   uint32_t lastBeat = 0;
   int e = 0, g = 0;
   for (uint32_t ms = 20000; ms < 298000; ms++) {
-    while (e < nE && ms >= TRACE_EDGES[e].t + TRACE_EDGES[e].width) e++;
-    bool high = e < nE && ms >= TRACE_EDGES[e].t;
-    if (f.sample(high) && ms - lastBeat >= BEAT_REFRACTORY_MS) { lastBeat = ms; s.w.onBeat(ms); s.hr.onBeat(ms); }
+    while (e < nE && ms >= edges[e].t + edges[e].width) e++;
+    bool high = e < nE && ms >= edges[e].t;
+    if (f.sample(high) && ms - lastBeat >= BEAT_REFRACTORY_MS) { lastBeat = ms; s.w.onBeat(ms); s.hr.onBeat(ms); s.beats.push_back(ms); if (s.w.beatOk()) s.buzzes.push_back(ms); }
     if (ms % SAMPLE_INTERVAL_MS) continue;
-    while (g < nG - 2 && ms / 1000.0f >= TRACE_GSR[g + 1].t) g++;
-    float k = (ms / 1000.0f - TRACE_GSR[g].t) / (TRACE_GSR[g + 1].t - TRACE_GSR[g].t);
+    while (g < nG - 2 && ms / 1000.0f >= gsr[g + 1].t) g++;
+    float k = (ms / 1000.0f - gsr[g].t) / (gsr[g + 1].t - gsr[g].t);
     if (k > 1) k = 1;
     s.t = ms;
     bool before = s.was;
-    s.step((TRACE_GSR[g].mv + k * (TRACE_GSR[g + 1].mv - TRACE_GSR[g].mv)) / 1000.0f * GSR_DIVIDER);
+    s.step((gsr[g].mv + k * (gsr[g + 1].mv - gsr[g].mv)) / 1000.0f * GSR_DIVIDER);
     s.hr.update(ms, s.w.gsrOn() ? HR_HOLD_WORN_MS : HR_HOLD_MS);
     float b = s.hr.bpm();
     if (b > 0 && (b < s.loBpm || !s.loBpm)) s.loBpm = b;
@@ -84,6 +86,8 @@ int main() {
   { int n = 0; for (int i = 0; i < 100; i++) { Sim s; s.run(300000, DRIFT, noise); n += s.starts; }
     check(n == 0, "沒戴、PPG 亂跳 5 分鐘 ×100：不觸發"); }
   { Sim s; s.run(300000, DRIFT, heart); check(s.starts == 0, "只放 PPG 手指：不觸發"); }
+  { int n = 0; for (int i = 0; i < 100; i++) { Sim s; s.run(60000, DRIFT, noise); for (int k = 0; k < 6; k++) { s.run(30000 + rand() % 40000, DRIFT, heart); s.run(8000, DRIFT, none); } n += s.starts; }
+    check(n == 0, "PPG 手指一直放上又拿開、沒套指套 ×100：不觸發"); }
   { Sim s; s.run(5000, 0, none); s.run(60000, WEAR, none); check(s.starts == 0, "只套 GSR 指套：不觸發"); }
   { Sim s; s.run(5000, 0, none); s.run(60000, WEAR, hum); check(s.starts == 0, "套了指套、PPG 是規律干擾：不觸發"); }
   { Sim s; s.run(5000, 0, none); s.run(12000, WEAR, heart); check(s.w.worn(), "兩個都好：12 秒內觸發");
@@ -94,9 +98,34 @@ int main() {
   { int slow = 0; for (int i = 0; i < 100; i++) { Sim s; s.run(5000, 0, none); s.run(20000, WEAR, missing); slow += !s.starts; }
     printf("INFO 四成漏拍：100 次中有 %d 次超過 20 秒才觸發\n", slow); check(slow <= 10, "四成漏拍也能觸發"); }
   { Sim s; s.run(30000, WEAR, heart); check(s.starts == 1, "開機時已經戴著：也能觸發"); }
-  { Sim s; replayTrace(s); check(s.starts && s.firstAt > 70000 && s.firstAt < 100000, "實機讀值：70 秒開始戴，100 秒前觸發");
+  { Sim s; replayTrace(s, TRACE_EDGES, TRACE_GSR); check(s.starts && s.firstAt > 70000 && s.firstAt < 100000, "實機讀值：70 秒開始戴，100 秒前觸發");
     check(s.loBpm > 58 && s.hiBpm < 76, "實機讀值：心率沒有怪數字");
     printf("INFO 實機讀值：顯示的心率 %.0f～%.0f，戴著時有數字的時間 %.0f%%\n", s.loBpm, s.hiBpm, 100.0f * s.shownN / s.wornN); }
+  { Sim s; replayTrace(s, TRACE2_EDGES, TRACE2_GSR);
+    printf("INFO 第二份實機讀值：顯示的心率 %.0f～%.0f\n", s.loBpm, s.hiBpm);
+    check(s.starts, "第二份實機讀值：會觸發");
+    check(s.hiBpm > 0 && s.loBpm > 58 && s.hiBpm < 95, "第二份實機讀值：剛戴上時不會顯示 132"); }
+  { Sim s; replayTrace(s, TRACE3_EDGES, TRACE3_GSR);
+    printf("INFO 第三份實機讀值：觸發 %d 次，第一次 %.1f 秒，心率 %.0f～%.0f\n", s.starts, s.firstAt / 1000.0f, s.loBpm, s.hiBpm);
+    check(s.starts == 1 && s.firstAt < 95000, "第三份實機讀值：只觸發一次，之後的雜訊不會再觸發"); }
+  { Sim s; replayTrace(s, TRACE4_EDGES, TRACE4_GSR);
+    check(!s.w.gsrOn(), "碰到感測器後放開：GSR 會回到沒戴"); }
+  { Sim s; replayTrace(s, TRACE5_EDGES, TRACE5_GSR);
+    printf("INFO 第五份實機讀值：觸發 %d 次，第一次 %.1f 秒，心率 %.0f～%.0f\n", s.starts, s.firstAt / 1000.0f, s.loBpm, s.hiBpm);
+    check(s.starts == 1 && s.firstAt > 225000 && s.firstAt < 260000, "第五份實機讀值：指套變化小也會觸發"); }
+  { Sim s; replayTrace(s, TRACE6_EDGES, TRACE6_GSR);
+    printf("INFO 第六份實機讀值：觸發 %d 次，第一次 %.1f 秒\n", s.starts, s.firstAt / 1000.0f);
+    check(s.starts == 0, "第六份實機讀值：拿下指套時不會觸發");
+    auto count = [](const std::vector<uint32_t>& v, uint32_t a, uint32_t b) { int n = 0; for (uint32_t t : v) n += t >= a && t < b; return n; };
+    int wornAll = count(s.beats, 22000, 94000), wornBuzz = count(s.buzzes, 22000, 94000);
+    int offAll = count(s.beats, 94000, 166000), offBuzz = count(s.buzzes, 94000, 166000);
+    printf("INFO 第六份實機讀值：戴著時 %d 下震 %d 下，拿下後 %d 下震 %d 下\n", wornAll, wornBuzz, offAll, offBuzz);
+    check(wornBuzz >= wornAll - 2 && offBuzz * 3 < offAll, "第六份實機讀值：心跳都會震，拿下後的亂跳大多不震"); }
+  { Sim s; replayTrace(s, TRACE7_EDGES, TRACE7_GSR);
+    printf("INFO 第七份實機讀值：觸發 %d 次，第一次 %.1f 秒\n", s.starts, s.firstAt / 1000.0f);
+    check(s.starts == 1 && s.firstAt > 160000 && s.firstAt < 200000, "第七份實機讀值：指套慢慢下降也會觸發"); }
+  { Sim s; replayTrace(s, TRACE8_EDGES, TRACE8_GSR); int n = 0; for (uint32_t t : s.buzzes) n += t > 34100;
+    printf("INFO 第八份實機讀值：拿下時會多震 %d 下\n", n); check(n <= 1, "第八份實機讀值：拿下時不會一直震"); }
   // 心率：f 產生間隔，跑 60 秒，回傳前 20 秒之後的最大誤差與顯示比例
   auto rate = [](float truth, std::function<uint32_t()> gap, float& worst, float& shown) {
     HeartRate h; worst = 0; int n = 0, on = 0;
@@ -118,6 +147,11 @@ int main() {
     float w = 0; for (int i = 0; i < 100; i++) { rate(68.2f, extra, worst, shown); if (worst > w) w = worst; }
     printf("INFO 68 BPM 偶爾多觸發 ×100：誤差最多 %.1f\n", w); check(w < 8, "偶爾多觸發：數字不亂跳"); }
   rate(0, hum, worst, shown); check(shown == 0, "規律干擾：不顯示心率");
+  { auto moving = [] { return 300u + rand() % 220; };   // 剛戴上、手在動：間隔多在 300～520 ms
+    float s = 0; for (int i = 0; i < 100; i++) { rate(0, moving, worst, shown); s += shown; }
+    printf("INFO 手在動 ×100：平均 %.1f%% 的時間會有數字\n", s / 100); check(s / 100 < 1, "手在動：不會誤顯示 132"); }
+  { WearDetector w; w.restore(true, true, true, 2.97f, 2.95f, 3.21f, 0); for (uint32_t t = 0; t < 10000; t += 20) { w.onGsr(2.97f); if (t % 800 == 0) w.onBeat(t); w.update(t); }
+    check(w.worn(), "戴著時當機重開：狀態接續"); }
   { float s = 0; for (int i = 0; i < 100; i++) { rate(0, noise, worst, shown); s += shown; } printf("INFO 完全是雜訊 ×100：平均 %.0f%% 的時間會有數字\n", s / 100); }
   { PulseFilter f; int n = 0; for (int i = 0; i < 100000; i++) n += f.sample(rand() % 2);
     printf("INFO 抖動輸入 100 秒：算成 %d 個脈衝\n", n); }

@@ -36,6 +36,10 @@
 #define MOTOR_PWM_MAX 153  // 60%，約 3 V，不可再調高
 #define MOTOR_BUZZ_MS 150  // 每次心跳震動時間
 
+// ---------- 卡住時的處理（crash_guard.h） ----------
+#define WDT_TIMEOUT_MS 2000    // 看門狗時間（預設 5 秒）；真的卡死時約 4 秒重開，原本約 14 秒
+#define CPU_MHZ 160            // 預設 240；降低尖峰耗電，減少供電不穩的機會
+
 // ---------- Wi-Fi ----------
 // WIFI_MODE_AP：ESP32 自己開熱點，手機／電腦連上後開 http://192.168.4.1（不需要網路，Demo 最穩）
 // WIFI_MODE_STA：連到現有 Wi-Fi（例如手機熱點），IP 會印在 Serial Monitor，也可用 http://magic.local
@@ -61,15 +65,17 @@
 
 // ---------- 心跳偵測 ----------
 #define BEAT_REFRACTORY_MS 300  // 兩次心跳最短間隔，避免重複觸發
-#define PULSE_STABLE_MS 20      // 脈衝要維持這麼久才算心跳（實測心跳脈衝約 150 ms 以上），濾掉雜訊
+#define PULSE_STABLE_MS 20      // 脈衝要維持這麼久才算心跳，濾掉突波；調到 40～60 重播實機讀值沒有比較好
 
 // ---------- 心率顯示值（heart_rate.h） ----------
 #define HR_WINDOW_MS 12000     // 看最近多久的脈衝
-#define HR_IBI_MIN_MS 450      // 心跳週期下限（約 133 BPM）
+#define HR_IBI_MIN_MS 500      // 心跳週期下限（120 BPM）
 #define HR_IBI_MAX_MS 1400     // 心跳週期上限（約 43 BPM）
 #define HR_MATCHES 4           // 至少幾個間隔符合同一個週期
 #define HR_MATCH_RATIO 0.7f    // 而且要占全部間隔的比例
 #define HR_TOLERANCE 0.15f     // 間隔和週期的容許誤差
+#define HR_SHORT_RATIO 0.3f    // 比週期下限還短的間隔超過這個比例 = 手在動或雜訊，不採用
+#define HR_FIRST_CONFIRM 3     // 第一個數字要連續幾次都差不多才顯示
 #define HR_JUMP_RATIO 0.15f    // 和目前數字差超過這個比例，要連續確認才換
 #define HR_JUMP_CONFIRM 4
 #define HR_HOLD_WORN_MS 30000  // 戴著 GSR 指套、訊號不穩時，上一個可靠的數字最多保留多久
@@ -86,8 +92,12 @@
 // 開機後只亮彩色燈、不震動；GSR 指套套好、PPG 手指也放好，才震兩下，再開始心跳回饋
 // 數值依 2026-12-27 在實機錄的讀值調整（firmware/tests/wear_detect 有同一段讀值的測試）
 #define GSR_WEAR_TAU_S 2.0f           // 判斷用的平滑時間（秒）
-#define GSR_WORN_DROP 0.020f          // 比沒戴時低這麼多（V）就算戴好；沒戴就觸發就調大
+#define GSR_WORN_DROP 0.014f          // 比沒戴時低這麼多（V）就算戴好（實測 0.012～0.020 都不會誤觸發）；沒戴就觸發就調大
 #define GSR_DRIFT_V_PER_S 0.0002f     // 沒戴時允許的緩慢下降（實測開機後約 0.01 V／分鐘）
+#define GSR_HOLD_S 120.0f             // 脈衝規律時，和這麼多秒以內剛開始有脈衝時的電壓比
+#define GSR_HOLD_MARGIN 0.006f        // 這樣比的時候，扣掉飄移後還要低這麼多（V）；太小的話，只放手指也會觸發
+#define GSR_HOLD_GAP_S 5.0f           // 停了這麼多秒以上才又有脈衝，算是重新開始
+#define GSR_BACK_MARGIN 0.006f        // 回到離「戴上前的電壓」這麼近（V）就算拿下來
 #define GSR_REMOVE_RISE 0.040f        // 戴著時快速回升這麼多（V）就算拿下來
 #define GSR_WORN_DRIFT_V_PER_S 0.001f // 戴著時允許的緩慢回升
 #define WEAR_WINDOW_MS 10000   // 看最近多久的脈衝
@@ -96,7 +106,11 @@
 #define WEAR_TOLERANCE 0.15f   // 間隔和週期的容許誤差
 #define WEAR_IBI_MIN_MS 500    // 心跳週期下限（120 BPM）
 #define WEAR_IBI_MAX_MS 1300   // 心跳週期上限（約 46 BPM）
-#define WEAR_LOST_MS 20000     // 超過這段時間沒有像心跳的脈衝 → 手指離開，回到彩色燈、停震動，等下一次戴好
+#define WEAR_STEADY_BEATS 3    // 觸發的當下，最近這麼多個間隔都不能短於心跳週期下限
+#define WEAR_STEADY_MS 2500    // 最後一次規律的脈衝要在這麼久以內
+#define WEAR_BEAT_IBIS 3       // 戴著時，最近這麼多個間隔都不短才跟著震動、閃燈
+#define WEAR_LOST_CUFF_MS 180000   // 指套還在時放寬到這麼久：實測手指沒動，脈衝也會變弱、變亂
+#define WEAR_LOST_MS 45000     // 超過這段時間沒有像心跳的脈衝 → 手指離開，回到彩色燈、停震動，等下一次戴好
 
 // 手指還沒放好時的彩色燈
 #define IDLE_LEVEL 140         // 亮度 0～255（再乘上 WS2812_BRIGHT），0 = 不亮

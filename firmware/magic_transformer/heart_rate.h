@@ -30,6 +30,9 @@ class HeartRate {
     if (bpm_ > 0 && age > HR_FORGET_MS) { bpm_ = 0; pendingN_ = 0; }
   }
 
+  // 看門狗重開後接續使用
+  void restore(float bpm, uint32_t now) { bpm_ = bpm; goodAt_ = now; }
+
   float bpm() const { return shown_ ? bpm_ : 0; }   // 0 = 還沒有可靠的數字
 
  private:
@@ -42,8 +45,10 @@ class HeartRate {
 
   // 找最多間隔符合的週期，回傳 BPM；不夠可靠回傳 0
   float estimate() const {
-    int n = n_ - 1, bestMatch = 0;
+    int n = n_ - 1, bestMatch = 0, shorts = 0;
     float bestErr = 0, best = 0;
+    for (int i = 0; i < n; i++) shorts += beats_[i + 1] - beats_[i] < HR_IBI_MIN_MS;
+    if (shorts > HR_SHORT_RATIO * n) return 0;
     for (int c = 0; c < n; c++) {
       float p = beats_[c + 1] - beats_[c];
       if (p < HR_IBI_MIN_MS || p > HR_IBI_MAX_MS) continue;
@@ -68,14 +73,12 @@ class HeartRate {
 
   // 和目前數字接近就平滑更新；差很多要連續 HR_JUMP_CONFIRM 次都這樣才換
   void accept(float est, uint32_t t) {
-    if (bpm_ <= 0) {
-      bpm_ = est;
-    } else if (fabsf(est - bpm_) <= HR_JUMP_RATIO * bpm_) {
+    if (bpm_ > 0 && fabsf(est - bpm_) <= HR_JUMP_RATIO * bpm_) {
       bpm_ += (est - bpm_) * 0.3f;
     } else {
       pendingN_ = (pendingN_ && fabsf(est - pending_) <= HR_JUMP_RATIO * pending_) ? pendingN_ + 1 : 1;
       pending_ = est;
-      if (pendingN_ < HR_JUMP_CONFIRM) return;
+      if (pendingN_ < (bpm_ > 0 ? HR_JUMP_CONFIRM : HR_FIRST_CONFIRM)) return;
       bpm_ = est;
     }
     pendingN_ = 0;
