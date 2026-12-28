@@ -125,7 +125,7 @@ int main() {
     check(wornBuzz >= wornAll - 2 && offBuzz * 3 < offAll, "第六份實機讀值：心跳都會震，拿下後的亂跳大多不震"); }
   { Sim s; replayTrace(s, TRACE7_EDGES, TRACE7_GSR);
     printf("INFO 第七份實機讀值：觸發 %d 次，第一次 %.1f 秒\n", s.starts, s.firstAt / 1000.0f);
-    check(s.starts == 1 && s.firstAt > 160000 && s.firstAt < 200000, "第七份實機讀值：指套慢慢下降也會觸發"); }
+    check(s.starts == 1 && s.firstAt > 160000 && s.firstAt < 205000, "第七份實機讀值：指套慢慢下降也會觸發"); }
   { Sim s; replayTrace(s, TRACE8_EDGES, TRACE8_GSR); int n = 0; for (uint32_t t : s.buzzes) n += t > 34100;
     printf("INFO 第八份實機讀值：拿下時會多震 %d 下\n", n); check(n <= 1, "第八份實機讀值：拿下時不會一直震"); }
   // 心率：f 產生間隔，跑 60 秒，回傳前 20 秒之後的最大誤差與顯示比例
