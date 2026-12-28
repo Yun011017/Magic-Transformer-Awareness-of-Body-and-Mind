@@ -8,6 +8,7 @@
 // 這段時間（cold）只看脈衝：連續 WEAR_COLD_BEATS 個間隔都像心跳就算戴好
 // 只有純計算、不碰硬體，方便在電腦上測試（firmware/tests/wear_detect）
 #pragma once
+#include <math.h>
 #include <stdint.h>
 #include "config.h"
 
@@ -50,7 +51,10 @@ class WearDetector {
     if (cold_) {
       coldAge_ += dt;
       if ((coldStep_ += dt) >= GSR_COLD_STEP_S) {   // 每隔幾秒看升了多少，不太升了就算穩定
-        if (slow_ - coldFrom_ < GSR_COLD_RISE || coldAge_ > GSR_COLD_MAX_S) cold_ = false;
+        if (slow_ - coldFrom_ > GSR_COLD_FAST) powerUp_ = true;   // 升這麼快一定是剛通電
+        // 確定是剛通電就至少等 GSR_COLD_MIN_S，不然中途戴上指套，電壓不升了，會太早當成穩定
+        bool flat = slow_ - coldFrom_ < GSR_COLD_RISE && (!powerUp_ || coldAge_ >= GSR_COLD_MIN_S);
+        if (flat || coldAge_ > GSR_COLD_MAX_S) cold_ = false;
         coldStep_ = 0;
         coldFrom_ = slow_;
       }
@@ -119,11 +123,13 @@ class WearDetector {
   }
 
   // 看門狗重開後接續使用，不然會把「已經戴著」的電壓當成沒戴
-  void restore(bool worn, bool gsrOn, bool ppgOn, float slow, float ref, float base, uint32_t now) {
+  void restore(bool worn, bool gsrOn, bool ppgOn, float slow, float ref, float base, float coldAge, uint32_t now) {
     worn_ = worn && gsrOn && ppgOn; gsrOn_ = gsrOn; ppgOn_ = ppgOn; slow_ = slow; ref_ = ref; base_ = base;
     lastGood_ = now;
     warmup_ = GSR_WARMUP_S;
-    cold_ = false;
+    cold_ = powerUp_ = coldAge > 0;   // 第一分鐘內重設：電壓還在升，要接著等
+    coldAge_ = coldAge > 0 ? coldAge : 0;
+    coldFrom_ = slow;
     coldOn_ = gsrOn && base > 50;
   }
 
@@ -133,6 +139,13 @@ class WearDetector {
   // 剛才那一下像不像心跳：手指離開時會亂跳，不要跟著震
   bool beatOk() const { return noShortIbi(WEAR_BEAT_IBIS); }
   bool cold() const { return cold_; }
+  // 指套電壓大概還要幾秒才穩定，給網頁倒數；0 = 已經穩定
+  int settleSeconds() const {
+    if (!cold_) return 0;
+    int left = (int)ceilf((powerUp_ || coldAge_ < GSR_COLD_STEP_S ? GSR_COLD_MIN_S : 0) - coldAge_);
+    return left > 1 ? left : 1;
+  }
+  float coldAge() const { return cold_ && powerUp_ ? coldAge_ : 0; }   // 0 = 不是剛通電
   float gsrSlow() const { return slow_; }
   float gsrRef() const { return ref_; }
   float gsrBase() const { return base_; }
@@ -203,7 +216,7 @@ class WearDetector {
   float beatAge_ = 100, holdAge_ = 100;   // 距離上一個脈衝、記下 hold_ 多久了（秒）
   float base_ = 100;   // 戴上前的電壓
   float coldAge_ = 0, coldStep_ = 0, coldFrom_ = 0;
-  bool cold_ = true, coldOn_ = false;   // 剛通電、指套電壓還在升；這段時間只靠脈衝判斷戴好
+  bool cold_ = true, powerUp_ = false, coldOn_ = false;   // 剛通電、指套電壓還在升；這段時間只靠脈衝判斷戴好
   bool gsrOn_ = false, ppgOn_ = false, worn_ = false, steady_ = false;
   uint32_t lastGood_ = 0, steadyAt_ = 0;
   uint32_t beats_[MAX_BEATS] = {0};

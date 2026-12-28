@@ -95,6 +95,7 @@ export function parseLine(line) {
         pulse: o.pulse ? 1 : 0,
         bpm: typeof o.bpm === 'number' ? o.bpm : undefined,
         beats: typeof o.beats === 'number' ? o.beats : undefined,
+        settle: typeof o.settle === 'number' ? o.settle : 0,   // 剛開機，指套還要幾秒才穩定
       };
     } catch { return null; }
   }

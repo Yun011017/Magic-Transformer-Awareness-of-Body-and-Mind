@@ -164,6 +164,7 @@ async function connect() {
   } else {
     source = new SerialSource(onFrame, setStatus);
   }
+  state.settle = 0;
   wsScreen = null;
   wsWaiting = kind === 'ws';
   if (wsWaiting) { look.newDevice(); renderLook(); }   // 可能換了一塊板子
@@ -206,10 +207,19 @@ function setPhase(p) {
 document.querySelectorAll('.phase').forEach((b) => b.addEventListener('click', () => setPhase(b.dataset.phase)));
 
 // ---------- 1. 建立基準 ----------
+// 剛開機約 1 分鐘內，指套的電壓還在往上升，這時建立的基準不準，所以先停用並倒數
+let baselineText = '開始建立基準（10 秒）';
+function renderBaselineBtn() {
+  const left = state.collecting ? 0 : state.settle;
+  $('baselineBtn').disabled = !!state.collecting || left > 0;
+  $('baselineBtn').textContent = left > 1 ? `指套暖機中，還有 ${left} 秒` : left ? '指套暖機中，快好了…' : baselineText;
+  $('warmupNote').classList.toggle('hidden', !left);
+}
 $('baselineBtn').addEventListener('click', () => {
+  if (state.settle > 0) return;
   state.startBaseline();
   source?.send?.({ cmd: 'baseline' });
-  $('baselineBtn').disabled = true;
+  renderBaselineBtn();
   $('baselineInfo').textContent = '記錄中，請保持放鬆…';
 });
 
@@ -303,6 +313,7 @@ function petLine() {
   if (!source) return '按右上角「連線」開始。';
   if (!state.fingerOn()) return rotate(L.sleep);
   if (state.collecting) return '正在認識你…保持放鬆 ✨';
+  if (!state.baseline && state.settle > 0) return '指套正在暖機，等倒數完就能建立基準喔！';
   if (!state.baseline) return '共鳴連結成功！按「開始建立基準」吧。';
   if (scenarioRun) return SCENARIOS[scenarioRun.key].name + '中…我在感受你的身體訊號';
   return rotate([L.calm, L.alert, L.comfort][state.level()]);
@@ -314,8 +325,7 @@ function tick() {
   if (state.updateBaseline()) {
     const b = state.baseline;
     $('baselineInfo').textContent = `基準完成：心率 ${fmtBpm(b.bpm)} BPM、GSR ${b.gsr.toFixed(2)} V`;
-    $('baselineBtn').disabled = false;
-    $('baselineBtn').textContent = '重新建立基準';
+    baselineText = '重新建立基準';
     document.querySelector('[data-phase=baseline]').classList.add('done');
     setTimeout(() => setPhase('perception'), 800);
     pet.celebrate();
@@ -333,6 +343,7 @@ function tick() {
 
   if (now - lastUi > 200) {
     lastUi = now;
+    renderBaselineBtn();
     $('hudBpm').textContent = fmtBpm(state.bpm);
     $('hudGsr').textContent = state.gsrNow !== null ? state.gsrNow.toFixed(2) : '--';
     $('hudLevel').textContent = state.baseline ? LEVEL_TEXT[state.level()] : '--';

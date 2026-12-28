@@ -56,8 +56,10 @@ python tools/build_web_data.py
 WebSocket `/ws` 每 40 ms 送一筆：
 
 ```json
-{"t":123456,"ppg":422.5,"gsr":0.9821,"pulse":1,"bpm":72.1,"beats":57,"level":0}
+{"t":123456,"ppg":422.5,"gsr":0.9821,"pulse":1,"bpm":72.1,"beats":57,"level":0,"settle":0}
 ```
+
+`settle`：剛通電時，指套電壓還要幾秒才穩定；0 = 已穩定。大於 0 時先不要建立基準。
 
 | 欄位 | 意義 |
 | --- | --- |

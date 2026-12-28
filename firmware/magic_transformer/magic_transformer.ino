@@ -95,7 +95,11 @@ int gsrLevel() {
   return 0;
 }
 
+bool baselinePending = false;   // 指套電壓還沒穩定就收到「建立基準」，等穩定後再開始
+
 void startBaseline() {
+  if (wear.cold()) { baselinePending = true; return; }
+  baselinePending = false;
   collecting = true;
   baselineStart = millis();
   baselineSum = 0;
@@ -406,7 +410,7 @@ void setup() {
   if (crashGuardBegin() && saved.gsrSlow > 0) {
     // 當機重開：接著用原本的狀態，手指不用拿下來重戴，也不會再震一次歡迎
     uint32_t now = millis();
-    wear.restore(saved.active, saved.gsrOn, saved.ppgOn, saved.gsrSlow, saved.gsrRef, saved.gsrBase, now);
+    wear.restore(saved.active, saved.gsrOn, saved.ppgOn, saved.gsrSlow, saved.gsrRef, saved.gsrBase, saved.coldAge, now);
     if (saved.bpm > 0) heartRate.restore(saved.bpm, now);
     gsrBaseline = saved.baseline;
     if (saved.active && wear.worn()) fbState = FB_ACTIVE;
@@ -472,6 +476,7 @@ void loop() {
     bpm = wear.worn() ? heartRate.bpm() : 0;   // 還沒戴好時的脈衝多半是雜訊，不顯示
 
     // 基準
+    if (baselinePending && !wear.cold()) startBaseline();
     if (collecting) {
       baselineSum += gsrSmooth;
       baselineN++;
@@ -490,6 +495,7 @@ void loop() {
     saved.gsrSlow = wear.gsrSlow();
     saved.gsrRef = wear.gsrRef();
     saved.gsrBase = wear.gsrBase();
+    saved.coldAge = wear.coldAge();
     saved.bpm = bpm;
     saved.baseline = gsrBaseline;
 
@@ -507,8 +513,8 @@ void loop() {
     if (ws.count() > 0 && ws.availableForWriteAll()) {
       char buf[160];
       snprintf(buf, sizeof(buf),
-               "{\"t\":%lu,\"ppg\":%.1f,\"gsr\":%.4f,\"pulse\":%d,\"bpm\":%.1f,\"beats\":%lu,\"level\":%d}",
-               (unsigned long)now, ppgMv, gsrV, pulseLevel, bpm, (unsigned long)beatCount, gsrLevel());
+               "{\"t\":%lu,\"ppg\":%.1f,\"gsr\":%.4f,\"pulse\":%d,\"bpm\":%.1f,\"beats\":%lu,\"level\":%d,\"settle\":%d}",
+               (unsigned long)now, ppgMv, gsrV, pulseLevel, bpm, (unsigned long)beatCount, gsrLevel(), wear.settleSeconds());
       ws.textAll(buf);
     }
   }

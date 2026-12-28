@@ -29,6 +29,7 @@ h3 { font-size: .95rem; color: var(--muted); }
 h3 small { font-weight: 400; }
 p { margin: .35rem 0 .7rem; }
 .muted { color: var(--muted); font-size: .9rem; }
+.warmup { margin: 0 0 12px; padding: 10px 12px; border: 1px solid rgba(255, 211, 110, .35); border-radius: 12px; background: rgba(255, 211, 110, .1); color: var(--gold); font-size: .9rem; line-height: 1.6; }
 .hidden { display: none !important; }
 
 /* 頂部整條固定，內容往下捲時從它下面經過；高度由 main.js 寫進 --top-h */

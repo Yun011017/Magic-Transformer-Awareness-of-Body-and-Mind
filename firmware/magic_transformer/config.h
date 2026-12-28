@@ -113,6 +113,8 @@
 #define WEAR_COLD_BEATS 8      // 剛通電、指套電壓還沒穩定時，連續這麼多個間隔都像心跳就算戴好
 #define GSR_COLD_STEP_S 5.0f   // 每隔這麼多秒看指套電壓升了多少
 #define GSR_COLD_RISE 0.008f   // 升不到這麼多（V）就算穩定（實測通電後約 1 分鐘）
+#define GSR_COLD_FAST 0.05f    // 升超過這麼多（V）就確定是剛通電
+#define GSR_COLD_MIN_S 75.0f   // 確定是剛通電時至少等這麼久，網頁也用這個倒數
 #define GSR_COLD_MAX_S 90.0f   // 最多這麼久就回到平常的判斷
 #define WEAR_LOST_CUFF_MS 180000   // 指套還在時放寬到這麼久：實測手指沒動，脈衝也會變弱、變亂
 #define WEAR_LOST_MS 45000     // 超過這段時間沒有像心跳的脈衝 → 手指離開，回到彩色燈、停震動，等下一次戴好

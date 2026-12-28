@@ -148,6 +148,13 @@ int main() {
     printf("INFO 剛通電、PPG 亂跳 75 秒 ×1000：觸發 %d 次\n", n); check(n <= 2, "剛通電、PPG 亂跳：幾乎不觸發"); }
   { int n = 0; for (int i = 0; i < 100; i++) { Sim s; cold(s, 100000, 3.245f, none); cold(s, 120000, 3.245f, heart); n += s.starts; }
     check(n == 0, "穩定之後只放手指：不觸發"); }
+  { int ok[3] = {0}; int at[3] = {20000, 45000, 58000};   // 通電後過一陣子才戴
+    for (int k = 0; k < 3; k++) for (int i = 0; i < 50; i++) { Sim s; cold(s, at[k], 3.245f, none); cold(s, 20000, 3.20f, heart); ok[k] += s.starts == 1; }
+    printf("INFO 通電 20、45、58 秒後戴 ×50：20 秒內觸發 %d、%d、%d 次\n", ok[0], ok[1], ok[2]);
+    check(ok[0] >= 48 && ok[1] >= 48 && ok[2] >= 45, "通電後 20～58 秒才戴：也會觸發"); }
+  { Sim s; cold(s, 20000, 3.245f, none); float v = s.v; float age = s.w.coldAge(); Sim r; r.t = s.t; r.v = v;
+    r.w.restore(false, false, false, s.w.gsrSlow(), s.w.gsrRef(), s.w.gsrBase(), age, r.t); cold(r, 20000, 3.20f, heart);
+    check(age > 15 && r.starts == 1 && r.w.settleSeconds() > 20, "通電後第一分鐘內重設：接著等，也會觸發"); }
   // 心率：f 產生間隔，跑 60 秒，回傳前 20 秒之後的最大誤差與顯示比例
   auto rate = [](float truth, std::function<uint32_t()> gap, float& worst, float& shown) {
     HeartRate h; worst = 0; int n = 0, on = 0;
@@ -180,7 +187,7 @@ int main() {
   { auto moving = [] { return 300u + rand() % 220; };   // 剛戴上、手在動：間隔多在 300～520 ms
     float s = 0; for (int i = 0; i < 100; i++) { rate(0, moving, worst, shown); s += shown; }
     printf("INFO 手在動 ×100：平均 %.1f%% 的時間會有數字\n", s / 100); check(s / 100 < 1, "手在動：不會誤顯示 132"); }
-  { WearDetector w; w.restore(true, true, true, 2.97f, 2.95f, 3.21f, 0); for (uint32_t t = 0; t < 10000; t += 20) { w.onGsr(2.97f); if (t % 800 == 0) w.onBeat(t); w.update(t); }
+  { WearDetector w; w.restore(true, true, true, 2.97f, 2.95f, 3.21f, 0, 0); for (uint32_t t = 0; t < 10000; t += 20) { w.onGsr(2.97f); if (t % 800 == 0) w.onBeat(t); w.update(t); }
     check(w.worn(), "戴著時當機重開：狀態接續"); }
   { float s = 0; for (int i = 0; i < 100; i++) { rate(0, noise, worst, shown); s += shown; } printf("INFO 完全是雜訊 ×100：平均 %.0f%% 的時間會有數字\n", s / 100); }
   { PulseFilter f; int n = 0; for (int i = 0; i < 100000; i++) n += f.sample(rand() % 2);

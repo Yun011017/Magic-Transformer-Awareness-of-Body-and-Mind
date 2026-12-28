@@ -23,6 +23,7 @@ export class SignalState {
     this.lastBeatAt = 0;
     this.bpm = null;
     this.gsrNow = null;
+    this.settle = 0;        // 剛開機時，指套電壓還要幾秒才穩定（0 = 已穩定）
     this.baseline = null;   // {bpm, gsr}
     this.collecting = null; // 建立基準中：{start, bpm:[], gsr:[]}
     this.scenario = null;
@@ -62,6 +63,8 @@ export class SignalState {
     // 感測器板有傳心率就直接用（板子已濾掉雜訊和漏拍），手機和圓形螢幕才會是同一個數字；0 = 還沒有可靠的數字
     this.boardBpm = f.bpm !== undefined;
     if (this.boardBpm) this.bpm = f.bpm > 0 ? f.bpm : null;
+
+    this.settle = f.settle || 0;
 
     // --- 緩衝區 ---
     this.ppg.push({ t, v: f.ppg, pulse: f.pulse });
