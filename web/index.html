@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>魔法變身器｜身體與心靈的覺察</title>
-  <link rel="stylesheet" href="style.css?v=10">
+  <link rel="stylesheet" href="style.css?v=11">
   <link rel="stylesheet" href="outfit.css?v=2">
   <link rel="stylesheet" href="favorites.css">
   <link rel="stylesheet" href="bgfx.css?v=1">
@@ -53,7 +53,7 @@
       <span class="logo">✦</span>
       <div>
         <h1>魔法變身器</h1>
-        <p>Awareness of Body and Mind · <a href="pets.html" style="color:inherit">九款魔法生物角色</a></p>
+        <p><span class="tagline">Awareness of Body and Mind · </span><a href="pets.html" style="color:inherit">九款魔法生物角色</a></p>
       </div>
     </div>
 
@@ -75,14 +75,14 @@
   </div>
   </div>
 
-  <nav class="phases" id="phases" data-main>
-    <button data-phase="baseline" class="phase active"><b>1</b> 建立基準<small>Baseline</small></button>
-    <button data-phase="perception" class="phase"><b>2</b> 即時感知<small>Perception</small></button>
-    <button data-phase="exploration" class="phase"><b>3</b> 情境探索<small>Exploration</small></button>
-    <button data-phase="reflection" class="phase"><b>4</b> 結果回顧<small>Reflection</small></button>
-  </nav>
-
   <main class="layout" data-main>
+    <nav class="phases" id="phases">
+      <button data-phase="baseline" class="phase active"><b>1</b> 建立基準<small>Baseline</small></button>
+      <button data-phase="perception" class="phase"><b>2</b> 即時感知<small>Perception</small></button>
+      <button data-phase="exploration" class="phase"><b>3</b> 情境探索<small>Exploration</small></button>
+      <button data-phase="reflection" class="phase"><b>4</b> 結果回顧<small>Reflection</small></button>
+    </nav>
+
     <section class="stage card">
       <div id="petCanvas" class="pet-canvas"></div>
       <!-- 左上角：選擇夥伴＋配件（套裝區／單品背包）；右上角：背景。點按鈕展開 -->
@@ -119,8 +119,11 @@
           <button id="lookSync" class="btn primary sync-btn">同步到變身器螢幕</button>
           <div class="progress hidden" id="lookProgress"><div></div></div>
           <p id="lookMsg" class="sync-msg" role="status"></p>
-          <p class="link-hint" data-link-hint></p>
-          <p class="muted small">上次同步：<span id="lookTime">從未同步</span></p>
+          <details class="hint-box" data-fold>
+            <summary>還沒連上螢幕，看怎麼連</summary>
+            <p class="link-hint" data-link-hint></p>
+          </details>
+          <p class="muted small last-sync">上次同步：<span id="lookTime">從未同步</span></p>
           <button id="lookReset" class="link-btn" title="螢幕換回原本會動的貝貝；網頁的搭配和收藏不會動到">讓螢幕恢復預設貝貝</button>
         </div>
       </div>
@@ -168,20 +171,21 @@
         <button id="exportBtn" class="btn">下載本次紀錄（CSV）</button>
       </div>
 
-      <div class="card">
+      <div class="card fav-card">
         <h3>我的收藏</h3>
         <div id="favs" class="dark"></div>
       </div>
 
-      <div class="card">
+      <details class="card fold charts-card" data-fold>
+        <summary>訊號波形</summary>
         <h3>心跳節奏 <small id="ppgMeta"></small></h3>
         <canvas id="ppgChart" class="chart"></canvas>
         <h3>GSR 皮膚電趨勢 <small>（近 60 秒，虛線為基準）</small></h3>
         <canvas id="gsrChart" class="chart"></canvas>
-      </div>
+      </details>
 
-      <div class="card sim-panel" id="simPanel">
-        <h3>模擬訊號（對應 ADALM2000 設定）</h3>
+      <details class="card fold sim-panel" id="simPanel" data-fold>
+        <summary>模擬訊號<small>（對應 ADALM2000 設定）</small></summary>
         <label>W1 頻率（PPG）<output id="w1Out">1.20 Hz ≈ 72 BPM</output>
           <input id="w1Freq" type="range" min="0.6" max="2.5" step="0.05" value="1.2">
         </label>
@@ -200,7 +204,7 @@
         </div>
         <label class="inline"><input id="simShape" type="checkbox"> 使用擬真 PPG 波形（預設為正弦波，同 ADALM2000）</label>
         <label class="inline"><input id="simFinger" type="checkbox" checked> 手指放在感測區</label>
-      </div>
+      </details>
     </section>
   </main>
 
@@ -213,7 +217,7 @@
       <div class="chips preview-level" data-levels></div>
       <button type="button" class="btn live-btn" data-live>▶ 看會動的樣子</button>
       <p class="muted small live-note" data-live-note role="status"></p>
-      <p class="muted small center">預覽是網頁現在的搭配和設定，按「套用設定」或「同步」才會送到螢幕。</p>
+      <p class="muted small center preview-note">預覽是網頁現在的搭配和設定，按「套用設定」或「同步」才會送到螢幕。</p>
       <p class="look-line">穿搭：<span id="lookState2" class="status off">尚未同步</span> <button id="goMain" class="link-btn">到主畫面換裝和同步</button></p>
 
       <div class="sync-box">
@@ -231,45 +235,45 @@
     <section class="card screen-form">
       <h2>螢幕設定</h2>
       <form id="screenForm" autocomplete="off">
-        <fieldset>
-          <legend>顯示效果</legend>
+        <details class="group" data-fold="first">
+          <summary>顯示效果</summary>
           <p class="field">光環與文字顏色</p>
           <div class="options swatches" data-name="palette"></div>
           <label>亮度 <output id="brightOut"></output>
             <input type="range" name="bright" min="5" max="100" step="1"></label>
           <label class="inline"><input type="checkbox" name="flip"> <span>USB 朝下時畫面為正（取消 = USB 朝上）</span></label>
-        </fieldset>
-        <fieldset>
-          <legend>電源管理</legend>
+        </details>
+        <details class="group" data-fold>
+          <summary>電源管理</summary>
           <label class="inline"><input type="checkbox" name="eco"> 省電模式</label>
           <p class="muted small">開啟時背景暫時變純黑、亮度最多 30%；關掉就恢復你選的背景和亮度。</p>
           <p id="ecoNote" class="note"></p>
           <label class="inline"><input type="checkbox" name="dim"> 1 分鐘沒碰、也沒放手指就自動變暗</label>
-        </fieldset>
-        <fieldset>
-          <legend>關懷提醒</legend>
+        </details>
+        <details class="group" data-fold>
+          <summary>關懷提醒</summary>
           <label class="inline"><input type="checkbox" name="careBreath"> 緊繃時邀請一起深呼吸</label>
           <label class="inline"><input type="checkbox" name="careBpm"> 心率偏快時提醒休息，超過
             <input type="number" name="bpmHigh" min="60" max="180" step="1"> BPM</label>
           <label class="inline"><input type="checkbox" name="careStretch"> 每
             <input type="number" name="stretchMin" min="1" max="120" step="1"> 分鐘提醒起來伸展</label>
           <label class="inline"><input type="checkbox" name="careIdle"> <span>平常台詞（關掉時沒事就不顯示對話框）</span></label>
-        </fieldset>
-        <fieldset>
-          <legend>呼吸引導</legend>
+        </details>
+        <details class="group" data-fold>
+          <summary>呼吸引導</summary>
           <div class="options" data-name="breath"></div>
           <label class="inline">做
             <input type="number" name="rounds" min="1" max="10" step="1"> 輪</label>
-        </fieldset>
-        <fieldset>
-          <legend>個人化</legend>
+        </details>
+        <details class="group" data-fold>
+          <summary>個人化</summary>
           <label>暱稱（選填）
             <input type="text" name="nick" maxlength="8" placeholder="例如：小明"></label>
           <p class="muted small">部分台詞前會叫你的暱稱。螢幕只內建常用的字，沒有的字網頁會提醒。</p>
           <p id="nickErr" class="err"></p>
-        </fieldset>
-        <fieldset>
-          <legend>裝置管理</legend>
+        </details>
+        <details class="group" data-fold>
+          <summary>裝置管理</summary>
           <ul class="sync-status">
             <li><span>螢幕連線</span><b id="linkDetail">未連線</b></li>
             <li><span>螢幕程式版本</span><b id="fwVer">--</b></li>
@@ -280,7 +284,7 @@
           </div>
           <p id="usbMsg" class="sync-msg" role="status"></p>
           <p class="muted small">「恢復預設設定」只改這一頁的選項，按「套用設定」才會送到螢幕；角色、配件、背景和收藏不變。</p>
-        </fieldset>
+        </details>
       </form>
     </section>
   </main>
@@ -290,6 +294,6 @@
     ・ 115-1 類比電子學實務 第一組
   </footer>
 
-  <script type="module" src="js/main.js?v=7"></script>
+  <script type="module" src="js/main.js?v=8"></script>
 </body>
 </html>

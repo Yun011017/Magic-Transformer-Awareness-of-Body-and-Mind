@@ -362,6 +362,14 @@ function tick() {
   requestAnimationFrame(tick);
 }
 
+// ---------- 手機版：次要的區塊先收起來，點標題才展開；電腦版全部展開 ----------
+const phone = matchMedia('(max-width: 900px)');
+function foldAll() {
+  document.querySelectorAll('[data-fold]').forEach((d) => { d.open = !phone.matches || d.dataset.fold === 'first'; });
+}
+phone.addEventListener('change', foldAll);
+foldAll();
+
 // ---------- 圓形螢幕：頁面切換與目前搭配預覽 ----------
 let screenSettings = loadSettings();
 const form = $('screenForm');
@@ -462,7 +470,7 @@ function renderLink() {
   $('usbBtn').textContent = usb.connected ? '中斷 USB 連線' : '用 USB 連接螢幕';
   $('usbBtn').disabled = !usbSupported() || !!usb.opening;
   const hint = linkHint();
-  document.querySelectorAll('[data-link-hint]').forEach((el) => { el.textContent = hint; });
+  document.querySelectorAll('[data-link-hint]').forEach((el) => { el.textContent = hint; el.closest('.hint-box')?.classList.toggle('hidden', !hint); });
   renderEco();
 }
 
@@ -689,6 +697,7 @@ function refreshForm() {
   const s = readForm();
   const errs = validate(s);
   $('nickErr').textContent = errs.join('；');
+  if (errs.length) $('nickErr').closest('details').open = true;   // 手機上這一組可能收著
   $('brightOut').textContent = s.eco && s.bright > ECO_BRIGHT ? `${s.bright}%（省電中最多 ${ECO_BRIGHT}%）` : `${s.bright}%`;
   form.querySelector('[name=bpmHigh]').disabled = !s.careBpm;
   form.querySelector('[name=stretchMin]').disabled = !s.careStretch;
