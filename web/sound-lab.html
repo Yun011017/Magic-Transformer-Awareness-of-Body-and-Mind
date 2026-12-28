@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>九隻角色聲音試聽室</title>
+  <meta name="claude:search" content="魔法變身器九隻魔法生物的聲音試聽室。可以逐隻比較兩款叫聲和一款動作音，看 3D 角色搭配聲音演出，比較同一動作換角色、同一角色換表情，做隨機盲聽測驗，再把選好的版本匯出成 JSON。淡紫色頁面，附第一版的 18 個音效。" />
+  <link rel="stylesheet" href="sound-lab.css" />
+  <!-- 模組版本號要和 pets.html 一致，瀏覽器才不會拿到暫存的舊檔 -->
+  <script type="importmap">
+    { "imports": { "three": "./vendor/three.module.min.js", "three/addons/": "./vendor/addons/",
+        "./js/backgrounds.js": "./js/backgrounds.js?v=2",
+        "./js/pets/core.js": "./js/pets/core.js?v=6",
+        "./js/pets/accessories.js": "./js/pets/accessories.js?v=9",
+        "./js/pets/fantasy.js": "./js/pets/fantasy.js?v=4",
+        "./js/pets/layers.js": "./js/pets/layers.js?v=2",
+        "./js/pets/fit.js": "./js/pets/fit.js?v=7",
+        "./js/pets/refit.js": "./js/pets/refit.js?v=3",
+        "./js/pets/species/axolotl.js": "./js/pets/species/axolotl.js?v=3",
+        "./js/pets/species/dragon.js": "./js/pets/species/dragon.js?v=3",
+        "./js/pets/species/jelly.js": "./js/pets/species/jelly.js?v=4",
+        "./js/pets/species/moth.js": "./js/pets/species/moth.js?v=2",
+        "./js/pets/species/rabbit.js": "./js/pets/species/rabbit.js?v=2",
+        "./js/pets/species/shell.js": "./js/pets/species/shell.js?v=2",
+        "./js/pets/species/snail.js": "./js/pets/species/snail.js?v=3",
+        "./js/pets/species/sprout.js": "./js/pets/species/sprout.js?v=2",
+        "./js/pets/favorites.js": "./js/pets/favorites.js?v=2",
+        "./js/pets/stage.js": "./js/pets/stage.js?v=8",
+        "./js/pets/meshio.js": "./js/pets/meshio.js?v=2",
+        "./js/pets/stp.js": "./js/pets/stp.js?v=2",
+        "./js/pets/species/ray.js": "./js/pets/species/ray.js?v=7",
+        "./js/pets/species/ray_shape.js": "./js/pets/species/ray_shape.js?v=2" } }
+  </script>
+</head>
+<body>
+  <header>
+    <h1>九隻角色聲音試聽室</h1>
+    <div class="master">
+      <label for="volume">音量</label><input type="range" id="volume" min="0" max="100" /><output id="volumeOut"></output>
+      <button id="stopAll">全部停止</button>
+    </div>
+    <nav id="tabs" aria-label="試聽方式">
+      <button data-tab="pick">逐隻選聲</button>
+      <button data-tab="compare">換角色、換表情</button>
+      <button data-tab="blind">盲聽</button>
+      <button data-tab="result">選版清單</button>
+      <button data-tab="classic">第一版 18 個音效</button>
+    </nav>
+  </header>
+
+  <main id="main">
+    <section class="show" id="show">
+      <div class="stage" id="stage"><p id="stageMsg">3D 角色載入中，聲音可以先聽</p></div>
+      <div class="show-bar"><button class="primary" id="showBtn">播放完整演出</button><span id="showNote">叫聲和動作音會對著動畫播放</span></div>
+    </section>
+
+    <section data-page="pick">
+      <div class="pets" id="pets"></div>
+      <div id="petHead"></div>
+      <div class="cards" id="cards"></div>
+      <label class="note">備註（像不像牠、太尖、太低、太密…）<textarea id="note" rows="2"></textarea></label>
+    </section>
+
+    <section data-page="compare" hidden>
+      <p>橫著聽是同一隻換表情，直著聽是同一個動作換角色。已選定的角色播你選的版本，還沒選的先播叫聲 A。</p>
+      <div class="scroll"><table id="matrix"></table></div>
+    </section>
+
+    <section data-page="blind" hidden><div id="blind"></div></section>
+
+    <section data-page="result" hidden>
+      <div id="summary"></div>
+      <div class="row">
+        <button class="primary" id="exportBtn">下載 JSON</button>
+        <button id="copyBtn">複製 JSON</button>
+        <label class="file" for="importFile">匯入檔案</label><input type="file" id="importFile" accept=".json,application/json" />
+        <button id="resetBtn">清除全部選擇</button>
+      </div>
+      <p id="ioMsg" role="status"></p>
+      <label class="note">或把 JSON 貼在這裡再匯入<textarea id="paste" rows="3"></textarea></label>
+      <button id="pasteBtn">匯入貼上的內容</button>
+    </section>
+
+    <section data-page="classic" hidden>
+      <p>這是你原本 sound-preview.html 裡的 18 個音效，合成方式沒有改。提示音、心跳、呼吸之後由九隻角色共用。</p>
+      <div id="classic"></div>
+    </section>
+  </main>
+  <script type="module" src="js/sound/lab.js"></script>
+</body>
+</html>
