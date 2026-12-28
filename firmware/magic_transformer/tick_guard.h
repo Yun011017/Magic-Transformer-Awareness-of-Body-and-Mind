@@ -9,6 +9,8 @@
 //   計數器 1 跳掉 → 用計數器 0 算回來，再重設兩個核心的鬧鐘
 //   計數器 0 跳掉 → 用計數器 1 算回來
 //   某個核心的 tick 停了 → 另一個核心幫它重設鬧鐘
+//   兩個核心的 tick 都停了（計數器 1 倒退，鬧鐘要等很久才響）→ 用 TIMG 硬體計時器每 10 ms 檢查，
+//   它不屬於 SYSTIMER，不會一起停。要在 300 ms 內救回來，不然中斷看門狗會重開
 // 主迴圈把發生過的事印成「# tick glitch」。寫法對照 ESP-IDF v5.5 的 components/freertos/port_systick.c
 #pragma once
 #include <Arduino.h>
@@ -31,7 +33,7 @@ extern "C" BaseType_t xPortSysTickHandler(void);
 struct TickGuard {
   portMUX_TYPE mux;
   systimer_hal_context_t hal;       // 只用到 dev
-  uint32_t handled[2];              // 各核心處理到第幾個 tick
+  volatile uint32_t handled[2];     // 各核心處理到第幾個 tick
   int64_t offset;                   // 計數器 0 減計數器 1
   volatile bool ready[2];
   volatile uint32_t osJumps, timerJumps, stalls;
@@ -72,31 +74,57 @@ static inline __attribute__((always_inline)) uint32_t tgDiff(uint64_t counter1, 
   return (uint32_t)(counter1 / TICK_COUNTS) - tg.handled[cpu];
 }
 
+// 計數器 1 不合理就修好，回傳有沒有修。呼叫前要先拿到 tg.mux
+static bool IRAM_ATTR tgFixOs() {
+  // 以走得比較前面的核心為準
+  uint32_t last = (int32_t)(tg.handled[0] - tg.handled[1]) > 0 ? tg.handled[0] : tg.handled[1];
+  uint64_t base = (uint64_t)last * TICK_COUNTS;
+  const uint64_t limit = (uint64_t)TICK_MAX_CATCHUP * TICK_COUNTS;
+  uint64_t c1 = tgRead(SYSTIMER_COUNTER_OS_TICK);
+  if (c1 - base <= limit) return false;   // 倒退時相減會變成很大的數，也會往下走
+  uint64_t good = tgRead(TIMER_COUNTER) - tg.offset;
+  if (good - base > limit) good = base + TICK_COUNTS;   // 兩個都壞了，接著上一個 tick
+  tgWrite(SYSTIMER_COUNTER_OS_TICK, good);
+  tgRearm(0);
+  tgRearm(1);
+  tg.lastBad = c1;
+  tg.lastGood = good;
+  tg.osJumps = tg.osJumps + 1;
+  return true;
+}
+
+// 每 10 ms 由 TIMG 計時器呼叫，不靠 tick
+static void IRAM_ATTR tgRescueIsr() {
+  static DRAM_ATTR uint32_t seen[2] = {0, 0};
+  static DRAM_ATTR uint8_t still[2] = {0, 0};
+  bool stopped = false;
+  for (int i = 0; i < 2; i++) {
+    if (tg.handled[i] == seen[i]) { if (still[i] < 255) still[i]++; } else still[i] = 0;
+    seen[i] = tg.handled[i];
+    if (tg.ready[i] && still[i] >= 2) stopped = true;
+  }
+  if (!stopped) return;
+  portENTER_CRITICAL_ISR(&tg.mux);
+  if (!tgFixOs()) {
+    // 計數器正常，只是鬧鐘停了
+    for (int i = 0; i < 2; i++) if (tg.ready[i] && still[i] >= 2) tgRearm(i);
+    tg.stalls = tg.stalls + 1;
+  }
+  portEXIT_CRITICAL_ISR(&tg.mux);
+  still[0] = still[1] = 0;
+}
+
 // 檢查並修好兩個計數器，回傳這個核心還沒處理的 tick 數
 static uint32_t IRAM_ATTR tgCheck(uint32_t cpu) {
   uint64_t c1 = tgRead(SYSTIMER_COUNTER_OS_TICK);
-  uint32_t diff = tgDiff(c1, cpu);
-  bool high = c1 >> 32 != (uint64_t)tg.handled[cpu] * TICK_COUNTS >> 32;   // tick 數只有 32 位元，高位元另外看
-  if (diff > TICK_MAX_CATCHUP || (high && c1 - (uint64_t)tg.handled[cpu] * TICK_COUNTS > (uint64_t)TICK_MAX_CATCHUP * TICK_COUNTS)) {
+  if (c1 - (uint64_t)tg.handled[cpu] * TICK_COUNTS > (uint64_t)TICK_MAX_CATCHUP * TICK_COUNTS) {
     portENTER_CRITICAL_ISR(&tg.mux);
-    c1 = tgRead(SYSTIMER_COUNTER_OS_TICK);   // 另一個核心可能已經修好
-    diff = tgDiff(c1, cpu);
-    uint64_t base = (uint64_t)tg.handled[cpu] * TICK_COUNTS;
-    if (c1 - base > (uint64_t)TICK_MAX_CATCHUP * TICK_COUNTS) {
-      uint64_t good = tgRead(TIMER_COUNTER) - tg.offset;
-      if (good - base > (uint64_t)TICK_MAX_CATCHUP * TICK_COUNTS) good = base + TICK_COUNTS;   // 兩個都壞了，接著上一個 tick
-      tgWrite(SYSTIMER_COUNTER_OS_TICK, good);
-      tgRearm(0);
-      tgRearm(1);
-      tg.lastBad = c1;
-      tg.lastGood = good;
-      tg.osJumps = tg.osJumps + 1;
-      c1 = tgRead(SYSTIMER_COUNTER_OS_TICK);
-      diff = tgDiff(c1, cpu);
-    }
+    tgFixOs();                               // 另一個核心可能已經修好，裡面會重讀
+    c1 = tgRead(SYSTIMER_COUNTER_OS_TICK);
     portEXIT_CRITICAL_ISR(&tg.mux);
-    if (diff > TICK_MAX_CATCHUP) diff = 0;
   }
+  uint32_t diff = tgDiff(c1, cpu);
+  if (diff > TICK_MAX_CATCHUP) diff = 0;
 
   int64_t d = (int64_t)(tgRead(TIMER_COUNTER) - c1) - tg.offset;
   if (d > 2 * TICK_COUNTS || d < -2 * TICK_COUNTS) {
@@ -138,7 +166,7 @@ static void IRAM_ATTR tickGuardIsr(void*) {
   do {
     tg.hal.dev->int_clr.val = 1 << alarm;
     uint32_t diff = tgCheck(cpu);
-    tg.handled[cpu] += diff;
+    tg.handled[cpu] = tg.handled[cpu] + diff;
     while (diff--) xPortSysTickHandler();
   } while (systimer_ll_is_alarm_int_fired(tg.hal.dev, alarm));
 }
@@ -164,7 +192,12 @@ inline void tickGuardBegin() {
   tg.offset = (int64_t)(tgRead(TIMER_COUNTER) - tgRead(SYSTIMER_COUNTER_OS_TICK));
   esp_ipc_call_blocking(0, tickGuardInstall, nullptr);
   esp_ipc_call_blocking(1, tickGuardInstall, nullptr);
-  Serial.printf("# tick guard: core0 %s, core1 %s\n", tg.ready[0] ? "on" : "off", tg.ready[1] ? "on" : "off");
+  hw_timer_t* rescue = timerBegin(1000000);
+  if (rescue) {
+    timerAttachInterrupt(rescue, tgRescueIsr);
+    timerAlarm(rescue, 10000, true, 0);
+  }
+  Serial.printf("# tick guard: core0 %s, core1 %s, rescue %s\n", tg.ready[0] ? "on" : "off", tg.ready[1] ? "on" : "off", rescue ? "on" : "off");
 }
 
 // 主迴圈呼叫，有新的紀錄就印出來

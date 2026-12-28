@@ -30,7 +30,7 @@ inline void markStep(LoopStep s) { saved.step = s; }
 inline bool crashGuardBegin() {
   esp_reset_reason_t why = esp_reset_reason();
   bool crashed = why == ESP_RST_PANIC || why == ESP_RST_INT_WDT || why == ESP_RST_TASK_WDT ||
-                 why == ESP_RST_WDT || why == ESP_RST_BROWNOUT;
+                 why == ESP_RST_WDT || why == ESP_RST_BROWNOUT || why == ESP_RST_UNKNOWN;
   bool valid = saved.magic == SAVED_MAGIC && isfinite(saved.gsrSlow) && isfinite(saved.gsrRef) && isfinite(saved.gsrBase) &&
                isfinite(saved.bpm) && isfinite(saved.baseline);
   if (!valid || why == ESP_RST_POWERON) {
