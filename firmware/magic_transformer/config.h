@@ -112,6 +112,7 @@
 #define WEAR_IBI_MIN_MS 500    // 心跳週期下限（120 BPM）
 #define WEAR_IBI_MAX_MS 1300   // 心跳週期上限（約 46 BPM）
 #define WEAR_STEADY_BEATS 3    // 觸發的當下，最近這麼多個間隔都不能短於心跳週期下限
+#define WEAR_START_SINGLES 3   // 觸發的當下，至少這麼多個間隔剛好是一個心跳週期（沒漏拍）
 #define WEAR_STEADY_MS 2500    // 最後一次規律的脈衝要在這麼久以內
 #define WEAR_BEAT_IBIS 3       // 戴著時，最近這麼多個間隔都不短才跟著震動、閃燈
 #define WEAR_COLD_BEATS 8      // 剛通電、指套電壓還沒穩定時，連續這麼多個間隔都像心跳就算戴好

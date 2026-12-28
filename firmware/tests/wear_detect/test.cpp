@@ -167,6 +167,8 @@ int main() {
         v += (3.20f - v) * 200 / 13000.0f; s.w.onGsr(v + noiseV(), 200); s.w.update(s.t); s.t += 200; }
       ok += s.w.worn(); }
     check(ok >= 98, "主迴圈變慢 10 倍：40 秒內還是會觸發"); }
+  { Sim s; s.w.restore(false, true, false, 3.110f, 3.110f, 3.248f, 0, 20000); replayTrace(s, TRACE11_EDGES, TRACE11_GSR);
+    printf("INFO 第十一份實機讀值：觸發 %d 次\n", s.starts); check(s.starts == 0, "第十一份實機讀值：手指拿開時不會誤觸發"); }
   { BeatFill f; int real = 0, felt = 0, tooClose = 0; uint32_t last = 0, next = 1000;   // 78 BPM，兩成漏拍，60 秒
     for (uint32_t t = 0; t < 61000; t += 20) { bool b = false;
       if (t >= next) { next += 770 + rand() % 101 - 50; if (rand() % 5) { b = f.onBeat(t, true); real++; } }

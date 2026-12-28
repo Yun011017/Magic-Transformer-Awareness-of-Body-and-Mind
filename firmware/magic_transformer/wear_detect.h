@@ -112,6 +112,8 @@ class WearDetector {
         steadyAt_ = t;
         steady_ = true;
       }
+      // 手指拿開時的亂脈衝，常剛好像「漏了幾拍的心跳」，所以觸發的當下不能漏太多拍
+      if (steady_ && looksLikeHeart(t, WEAR_START_SINGLES)) { startAt_ = t; start_ = true; }
       if (cold_ && coldAge_ >= GSR_COLD_STEP_S && !gsrOn_ && (regular(WEAR_COLD_BEATS, 1, 2) || regular(WEAR_COLD_BEATS_LONG, WEAR_COLD_MISSES, 3))) {
         gsrOn_ = coldOn_ = true;
         base_ = 100;   // 不知道沒戴時的電壓，之後只靠快速回升或脈衝消失判斷拿下來
@@ -129,8 +131,9 @@ class WearDetector {
       if (coldOn_) { gsrOn_ = coldOn_ = false; ref_ = slow_; }
     }
     if (steady_ && now - steadyAt_ > WEAR_STEADY_MS) steady_ = false;
+    if (start_ && now - startAt_ > WEAR_STEADY_MS) start_ = false;
     if (!gsrOn_ || !ppgOn_) worn_ = false;
-    else if (steady_) worn_ = true;
+    else if (steady_ && start_) worn_ = true;
   }
 
   // 看門狗重開後接續使用，不然會把「已經戴著」的電壓當成沒戴
@@ -173,7 +176,7 @@ class WearDetector {
 
   // 最近 WEAR_WINDOW_MS 的間隔裡，大多數是否符合同一個心跳週期。
   // 比較器偶爾會漏拍，所以間隔是週期的 2、3 倍也算符合。
-  bool looksLikeHeart(uint32_t now) {
+  bool looksLikeHeart(uint32_t now, int minSingle = 2) {
     uint8_t old = 0;
     while (old < nBeats_ && now - beats_[old] > WEAR_WINDOW_MS) old++;
     if (old) drop(old);
@@ -191,7 +194,7 @@ class WearDetector {
           if (diff <= WEAR_TOLERANCE * period) { match++; if (k == 1) single++; break; }
         }
       }
-      if (single >= 2 && match >= WEAR_MATCHES && match >= WEAR_MATCH_RATIO * n) return true;
+      if (single >= minSingle && match >= WEAR_MATCHES && match >= WEAR_MATCH_RATIO * n) return true;
     }
     return false;
   }
@@ -231,6 +234,8 @@ class WearDetector {
   float coldAge_ = 0, coldStep_ = 0, coldFrom_ = 0;
   bool cold_ = true, powerUp_ = false, coldOn_ = false;   // 剛通電、指套電壓還在升；這段時間只靠脈衝判斷戴好
   bool gsrOn_ = false, ppgOn_ = false, worn_ = false, steady_ = false;
+  bool start_ = false;   // 脈衝夠規律，可以觸發
+  uint32_t startAt_ = 0;
   uint32_t lastGood_ = 0, steadyAt_ = 0;
   uint32_t beats_[MAX_BEATS] = {0};
   uint8_t nBeats_ = 0;
