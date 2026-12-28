@@ -156,7 +156,7 @@ void showRainbow(uint32_t el, uint32_t turnMs, uint8_t level) {
 }
 #endif
 
-// Serial Monitor 送出單獨一行 t：試播一次歡迎效果；j、k：故意讓系統計時往後、往前跳一小時；
+// Serial Monitor 送出單獨一行 t：試播一次歡迎效果；j、k：故意讓 tick 計數器多 2^41、倒退 5 秒；h：millis() 的計數器多 2^41；
 // m、l：心跳回饋時關掉／打開馬達、燈環，用來比較它們會不會干擾 PPG（網頁用 USB 送來的 JSON 不會誤觸）
 void pollSerialTest() {
   static char first = 0;
@@ -166,8 +166,9 @@ void pollSerialTest() {
     if (c == '\r') continue;
     if (c == '\n') {
       if (len == 1 && first == 't' && fbState == FB_IDLE) setFeedbackState(FB_WELCOME);
-      if (len == 1 && first == 'j') tickGuardTest(3600000);
-      if (len == 1 && first == 'k') tickGuardTest(-3600000);
+      if (len == 1 && first == 'j') tickGuardTest(SYSTIMER_COUNTER_OS_TICK, 1LL << 41);
+      if (len == 1 && first == 'k') tickGuardTest(SYSTIMER_COUNTER_OS_TICK, -16000LL * 5000);
+      if (len == 1 && first == 'h') tickGuardTest(TIMER_COUNTER, 1LL << 41);
       if (len == 1 && first == 'm') testMotorOff = !testMotorOff;
       if (len == 1 && first == 'l') testRingOff = !testRingOff;
       if (len == 1 && (first == 'm' || first == 'l'))
@@ -408,6 +409,11 @@ void setup() {
 
 void loop() {
   uint32_t now = millis();
+  // 計數器跳掉的瞬間 millis() 會是錯的，等 tick_guard 修好（約 1 ms）再繼續
+  static uint32_t lastNow = 0;
+  bool jumped = lastNow && now - lastNow > 5000;
+  lastNow = now;
+  if (jumped) { delay(3); return; }
 
   // --- 50 Hz 取樣 ---
   if (now - lastSample >= SAMPLE_INTERVAL_MS) {
@@ -433,7 +439,7 @@ void loop() {
       feedbackBeat();
     }
     heartRate.update(now, wear.gsrOn() ? HR_HOLD_WORN_MS : HR_HOLD_MS);
-    bpm = heartRate.bpm();
+    bpm = wear.gsrOn() ? heartRate.bpm() : 0;   // 沒套指套時的脈衝多半是雜訊，不顯示
 
     // 基準
     if (collecting) {

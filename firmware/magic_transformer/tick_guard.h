@@ -1,9 +1,15 @@
-// ===== 防止系統計時跳掉而整個卡住 =====
-// 五次停住，看門狗記下的位置大多在系統每 1 ms 的計時中斷裡（SysTickIsrHandler 往下）。
-// 原廠的做法是「少算幾毫秒就補跑幾次」。如果計時器的數值突然跳掉，會變成補跑幾十億次，
-// 兩個核心都出不來，直到看門狗重開。推測就是這樣停住的，還沒有直接證據。
-// 這裡換成自己的中斷函式：差太多就先重讀一次，還是不對就對齊目前的數值，不補跑，並留下紀錄。
-// 紀錄由主迴圈印成「# tick glitch」。寫法對照 ESP-IDF v5.5 的 components/freertos/port_systick.c
+// ===== 防止系統計時跳掉而卡住、重開 =====
+// 晶片裡的 SYSTIMER 有兩個計數器，每 1 ms 走 16000：
+//   計數器 0：esp_timer、millis()、Wi-Fi 的計時
+//   計數器 1：FreeRTOS 每 1 ms 的 tick（兩個核心各有一個週期鬧鐘）
+// 實機 2026-12-28 錄到計數器 1 突然多了剛好 2^41（或 2^41 + 2^33），像是高位元自己翻轉，原因不明。
+// 原廠的 tick 中斷遇到這種情況會補跑上億次 tick，兩個核心都出不來，直到看門狗重開。
+//
+// 這裡換成自己的 tick 中斷函式。兩個計數器平常差距固定，可以互相對照：
+//   計數器 1 跳掉 → 用計數器 0 算回來，再重設兩個核心的鬧鐘
+//   計數器 0 跳掉 → 用計數器 1 算回來
+//   某個核心的 tick 停了 → 另一個核心幫它重設鬧鐘
+// 主迴圈把發生過的事印成「# tick glitch」。寫法對照 ESP-IDF v5.5 的 components/freertos/port_systick.c
 #pragma once
 #include <Arduino.h>
 #include <esp_cpu.h>
@@ -16,88 +22,168 @@
 
 extern "C" BaseType_t xPortSysTickHandler(void);
 
-#define TICK_MAX_CATCHUP 1000   // 最多補跑幾個 tick（ms）；正常最多晚幾十 ms
+#define TICK_COUNTS 16000           // 1 ms 的計數
+#define TICK_MAX_CATCHUP 1000       // 差超過這麼多 tick 就當作計數器跳掉；正常最多晚幾十 ms
+#define TICK_STALL 50               // 另一個核心落後這麼多 tick 就幫它重設鬧鐘
+#define TIMER_COUNTER 0             // esp_timer 用的計數器
+#define TIMER_ALARM 2               // esp_timer 用的鬧鐘
 
 struct TickGuard {
-  uint32_t handled[2];            // 各核心處理到第幾個 tick
-  volatile uint32_t misreads;     // 重讀一次就正常的次數
-  volatile uint32_t jumps;        // 真的跳掉的次數
-  volatile int32_t lastDiff;      // 最近一次差多少 tick
+  portMUX_TYPE mux;
+  systimer_hal_context_t hal;       // 只用到 dev
+  uint32_t handled[2];              // 各核心處理到第幾個 tick
+  int64_t offset;                   // 計數器 0 減計數器 1
   volatile bool ready[2];
+  volatile uint32_t osJumps, timerJumps, stalls;
+  volatile uint64_t lastBad, lastGood;   // 最近一次跳掉時的錯誤值和算回來的值
 };
-static DRAM_ATTR TickGuard tickGuard;
+static DRAM_ATTR TickGuard tg = {portMUX_INITIALIZER_UNLOCKED};
 
-static inline __attribute__((always_inline)) uint32_t tickNow(systimer_hal_context_t* hal, uint32_t alarm) {
-  return systimer_hal_get_counter_value(hal, SYSTIMER_COUNTER_OS_TICK) / systimer_ll_get_alarm_period(hal->dev, alarm);
+static inline __attribute__((always_inline)) uint64_t tgRead(uint32_t counter) {
+  return systimer_hal_get_counter_value(&tg.hal, counter);
 }
 
-static void IRAM_ATTR tickGuardIsr(void* arg) {
-  systimer_hal_context_t* hal = (systimer_hal_context_t*)arg;
+static inline __attribute__((always_inline)) void tgWrite(uint32_t counter, uint64_t v) {
+  systimer_ll_set_counter_value(tg.hal.dev, counter, v);
+  systimer_ll_apply_counter_value(tg.hal.dev, counter);
+  // 寫入要一點時間才生效，等到讀回來是對的
+  for (int i = 0; i < 100; i++) {
+    int64_t d = (int64_t)(tgRead(counter) - v);
+    if (d >= 0 && d < TICK_COUNTS) break;
+  }
+}
+
+// 重設一個核心的週期鬧鐘。週期模式要先清掉再設，新的起點才會生效（TRM 的設定步驟）
+// 兩個核心的開關在同一個暫存器，呼叫前要先拿到 tg.mux
+static inline __attribute__((always_inline)) void tgRearm(uint32_t cpu) {
+  uint32_t alarm = SYSTIMER_ALARM_OS_TICK_CORE0 + cpu;
+  systimer_dev_t* dev = tg.hal.dev;
+  systimer_ll_enable_alarm(dev, alarm, false);
+  systimer_ll_connect_alarm_counter(dev, alarm, SYSTIMER_COUNTER_OS_TICK);
+  systimer_ll_enable_alarm_oneshot(dev, alarm);
+  systimer_ll_set_alarm_period(dev, alarm, TICK_COUNTS);
+  systimer_ll_apply_alarm_value(dev, alarm);
+  systimer_ll_enable_alarm_period(dev, alarm);
+  systimer_ll_enable_alarm(dev, alarm, true);
+  systimer_ll_enable_alarm_int(dev, alarm, true);
+}
+
+static inline __attribute__((always_inline)) uint32_t tgDiff(uint64_t counter1, uint32_t cpu) {
+  return (uint32_t)(counter1 / TICK_COUNTS) - tg.handled[cpu];
+}
+
+// 檢查並修好兩個計數器，回傳這個核心還沒處理的 tick 數
+static uint32_t IRAM_ATTR tgCheck(uint32_t cpu) {
+  uint64_t c1 = tgRead(SYSTIMER_COUNTER_OS_TICK);
+  uint32_t diff = tgDiff(c1, cpu);
+  bool high = c1 >> 32 != (uint64_t)tg.handled[cpu] * TICK_COUNTS >> 32;   // tick 數只有 32 位元，高位元另外看
+  if (diff > TICK_MAX_CATCHUP || (high && c1 - (uint64_t)tg.handled[cpu] * TICK_COUNTS > (uint64_t)TICK_MAX_CATCHUP * TICK_COUNTS)) {
+    portENTER_CRITICAL_ISR(&tg.mux);
+    c1 = tgRead(SYSTIMER_COUNTER_OS_TICK);   // 另一個核心可能已經修好
+    diff = tgDiff(c1, cpu);
+    uint64_t base = (uint64_t)tg.handled[cpu] * TICK_COUNTS;
+    if (c1 - base > (uint64_t)TICK_MAX_CATCHUP * TICK_COUNTS) {
+      uint64_t good = tgRead(TIMER_COUNTER) - tg.offset;
+      if (good - base > (uint64_t)TICK_MAX_CATCHUP * TICK_COUNTS) good = base + TICK_COUNTS;   // 兩個都壞了，接著上一個 tick
+      tgWrite(SYSTIMER_COUNTER_OS_TICK, good);
+      tgRearm(0);
+      tgRearm(1);
+      tg.lastBad = c1;
+      tg.lastGood = good;
+      tg.osJumps = tg.osJumps + 1;
+      c1 = tgRead(SYSTIMER_COUNTER_OS_TICK);
+      diff = tgDiff(c1, cpu);
+    }
+    portEXIT_CRITICAL_ISR(&tg.mux);
+    if (diff > TICK_MAX_CATCHUP) diff = 0;
+  }
+
+  int64_t d = (int64_t)(tgRead(TIMER_COUNTER) - c1) - tg.offset;
+  if (d > 2 * TICK_COUNTS || d < -2 * TICK_COUNTS) {
+    portENTER_CRITICAL_ISR(&tg.mux);
+    c1 = tgRead(SYSTIMER_COUNTER_OS_TICK);
+    uint64_t c0 = tgRead(TIMER_COUNTER);
+    d = (int64_t)(c0 - c1) - tg.offset;
+    if (tgDiff(c1, cpu) > TICK_MAX_CATCHUP) {
+      // 計數器 1 剛好又跳掉，下一個 tick 再處理
+    } else if (d > (int64_t)TICK_MAX_CATCHUP * TICK_COUNTS || d < -(int64_t)TICK_MAX_CATCHUP * TICK_COUNTS) {
+      tg.lastBad = c0;
+      tg.lastGood = c1 + tg.offset;
+      tgWrite(TIMER_COUNTER, c1 + tg.offset);
+      systimer_ll_apply_alarm_value(tg.hal.dev, TIMER_ALARM);   // 已經過期的鬧鐘會馬上響
+      tg.timerJumps = tg.timerJumps + 1;
+    } else if (d > 2 * TICK_COUNTS || d < -2 * TICK_COUNTS) {
+      tg.offset += d;   // 差距不到 1 秒，影響不大，改用新的差距
+    }
+    portEXIT_CRITICAL_ISR(&tg.mux);
+  }
+
+  // 另一個核心的 tick 停了
+  uint32_t other = cpu ^ 1;
+  if (tg.ready[other]) {
+    int32_t behind = (int32_t)(tg.handled[cpu] + diff - tg.handled[other]);
+    if (behind > TICK_STALL && behind % TICK_STALL == 0) {
+      portENTER_CRITICAL_ISR(&tg.mux);
+      tgRearm(other);
+      tg.stalls = tg.stalls + 1;
+      portEXIT_CRITICAL_ISR(&tg.mux);
+    }
+  }
+  return diff;
+}
+
+static void IRAM_ATTR tickGuardIsr(void*) {
   uint32_t cpu = xPortGetCoreID();
   uint32_t alarm = SYSTIMER_ALARM_OS_TICK_CORE0 + cpu;
   do {
-    systimer_ll_clear_alarm_int(hal->dev, alarm);
-    uint32_t diff = tickNow(hal, alarm) - tickGuard.handled[cpu];
-    if (diff > TICK_MAX_CATCHUP) {
-      tickGuard.lastDiff = (int32_t)diff;
-      uint32_t now = tickNow(hal, alarm);
-      diff = now - tickGuard.handled[cpu];
-      if (diff <= TICK_MAX_CATCHUP) {
-        tickGuard.misreads = tickGuard.misreads + 1;
-      } else {
-        tickGuard.jumps = tickGuard.jumps + 1;
-        tickGuard.handled[cpu] = now - 1;
-        diff = 1;
-        // 鬧鐘從目前的數值重新開始，不然往回跳之後會很久都不響
-        uint32_t period = systimer_ll_get_alarm_period(hal->dev, alarm);
-        systimer_ll_enable_alarm(hal->dev, alarm, false);
-        systimer_ll_set_alarm_period(hal->dev, alarm, period);
-        systimer_ll_apply_alarm_value(hal->dev, alarm);
-        systimer_ll_enable_alarm(hal->dev, alarm, true);
-      }
-    }
-    tickGuard.handled[cpu] += diff;
+    tg.hal.dev->int_clr.val = 1 << alarm;
+    uint32_t diff = tgCheck(cpu);
+    tg.handled[cpu] += diff;
     while (diff--) xPortSysTickHandler();
-  } while (systimer_ll_is_alarm_int_fired(hal->dev, alarm));
+  } while (systimer_ll_is_alarm_int_fired(tg.hal.dev, alarm));
 }
 
-// 換掉目前這個核心的計時中斷函式
+// 換掉目前這個核心的 tick 中斷函式
 static void tickGuardInstall(void*) {
   uint32_t cpu = xPortGetCoreID();
   int intr = REG_READ(cpu ? INTERRUPT_CORE1_SYSTIMER_TARGET1_INT_MAP_REG : INTERRUPT_CORE0_SYSTIMER_TARGET0_INT_MAP_REG) & 0x1F;
-  if (!esp_cpu_intr_has_handler(intr)) return;
-  static DRAM_ATTR systimer_hal_context_t halCtx;   // 中斷函式只用到 dev
-  halCtx.dev = &SYSTIMER;
-  systimer_hal_context_t* hal = &halCtx;
+  // 不是預期的設定就不動它
+  if (!esp_cpu_intr_has_handler(intr) ||
+      systimer_ll_get_alarm_period(tg.hal.dev, SYSTIMER_ALARM_OS_TICK_CORE0 + cpu) != TICK_COUNTS) return;
   portDISABLE_INTERRUPTS();
-  tickGuard.handled[cpu] = tickNow(hal, SYSTIMER_ALARM_OS_TICK_CORE0 + cpu);
+  tg.handled[cpu] = tgRead(SYSTIMER_COUNTER_OS_TICK) / TICK_COUNTS;
   // 剛好有一個還沒處理的 tick，就留給新的函式補
-  if (systimer_ll_is_alarm_int_fired(hal->dev, SYSTIMER_ALARM_OS_TICK_CORE0 + cpu)) tickGuard.handled[cpu]--;
-  esp_cpu_intr_set_handler(intr, tickGuardIsr, hal);
+  if (systimer_ll_is_alarm_int_fired(tg.hal.dev, SYSTIMER_ALARM_OS_TICK_CORE0 + cpu)) tg.handled[cpu]--;
+  esp_cpu_intr_set_handler(intr, tickGuardIsr, nullptr);
   portENABLE_INTERRUPTS();
-  tickGuard.ready[cpu] = true;
+  tg.ready[cpu] = true;
 }
 
 inline void tickGuardBegin() {
+  tg.hal.dev = &SYSTIMER;
+  tg.offset = (int64_t)(tgRead(TIMER_COUNTER) - tgRead(SYSTIMER_COUNTER_OS_TICK));
   esp_ipc_call_blocking(0, tickGuardInstall, nullptr);
   esp_ipc_call_blocking(1, tickGuardInstall, nullptr);
-  Serial.printf("# tick guard: core0 %s, core1 %s\n", tickGuard.ready[0] ? "on" : "off", tickGuard.ready[1] ? "on" : "off");
+  Serial.printf("# tick guard: core0 %s, core1 %s\n", tg.ready[0] ? "on" : "off", tg.ready[1] ? "on" : "off");
 }
 
 // 主迴圈呼叫，有新的紀錄就印出來
 inline void tickGuardReport() {
   static uint32_t seen = 0;
-  uint32_t n = tickGuard.misreads + tickGuard.jumps;
+  uint32_t n = tg.osJumps + tg.timerJumps + tg.stalls;
   if (n == seen) return;
   seen = n;
-  Serial.printf("# tick glitch: jumps %u, misreads %u, last diff %d ms\n", (unsigned)tickGuard.jumps, (unsigned)tickGuard.misreads, (int)tickGuard.lastDiff);
+  portENTER_CRITICAL(&tg.mux);
+  uint64_t bad = tg.lastBad, good = tg.lastGood;
+  portEXIT_CRITICAL(&tg.mux);
+  Serial.printf("# tick glitch: os %u, timer %u, stalls %u, got %llx, expected %llx\n", (unsigned)tg.osJumps,
+                (unsigned)tg.timerJumps, (unsigned)tg.stalls, (unsigned long long)bad, (unsigned long long)good);
 }
 
-// 測試用：故意讓計時器跳掉（ms，可為負），看會不會停住
-inline void tickGuardTest(int32_t ms) {
-  systimer_hal_context_t hal = {};
-  hal.dev = &SYSTIMER;
-  uint64_t v = systimer_hal_get_counter_value(&hal, SYSTIMER_COUNTER_OS_TICK) + (int64_t)ms * 16000;
-  systimer_ll_set_counter_value(hal.dev, SYSTIMER_COUNTER_OS_TICK, v);
-  systimer_ll_apply_counter_value(hal.dev, SYSTIMER_COUNTER_OS_TICK);
+// 測試用：故意讓計數器跳掉，看會不會停住
+inline void tickGuardTest(uint32_t counter, int64_t counts) {
+  portENTER_CRITICAL(&tg.mux);
+  systimer_ll_set_counter_value(tg.hal.dev, counter, tgRead(counter) + counts);
+  systimer_ll_apply_counter_value(tg.hal.dev, counter);
+  portEXIT_CRITICAL(&tg.mux);
 }
