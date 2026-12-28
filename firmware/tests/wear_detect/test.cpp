@@ -155,6 +155,11 @@ int main() {
   { Sim s; replayTrace(s, TRACE10_EDGES, TRACE10_GSR);
     printf("INFO 第十份實機讀值：觸發 %d 次，第一次 %.1f 秒，心率 %.0f～%.0f\n", s.starts, s.firstAt / 1000.0f, s.loBpm, s.hiBpm);
     check(s.starts == 1 && s.firstAt < 40000 && s.loBpm > 65 && s.hiBpm < 90, "第十份實機讀值：開機後沒看到指套下降也會觸發"); }
+  { int ok = 0; for (int i = 0; i < 100; i++) { Sim s; uint32_t next = 300; float v = 0.54f;   // 主迴圈很慢，每 200 ms 才取樣一次
+      while (s.t < 40000) { if (s.t >= next) { s.w.onBeat(next); next += heart(); }
+        v += (3.20f - v) * 200 / 13000.0f; s.w.onGsr(v + noiseV(), 200); s.w.update(s.t); s.t += 200; }
+      ok += s.w.worn(); }
+    check(ok >= 98, "主迴圈變慢 10 倍：40 秒內還是會觸發"); }
   // 脈衝常黏在一起，第一分鐘湊不到連續規律的間隔；之後不用拿下來也要能觸發
   auto sticky = [] { static int k = 0; k++; return (k % 4 == 0 ? 3u : 1u) * (780u + rand() % 81 - 40) + (k % 7 == 0 ? 400u : 0u); };
   { int ok = 0; uint32_t slowest = 0; for (int i = 0; i < 100; i++) { Sim s; cold(s, 120000, 3.20f, sticky); ok += s.starts == 1; if (s.firstAt > slowest) slowest = s.firstAt; }

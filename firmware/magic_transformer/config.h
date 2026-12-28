@@ -92,6 +92,7 @@
 // 開機後只亮彩色燈、不震動；GSR 指套套好、PPG 手指也放好，才震兩下，再開始心跳回饋
 // 數值依 2026-12-27 在實機錄的讀值調整（firmware/tests/wear_detect 有同一段讀值的測試）
 #define GSR_WEAR_TAU_S 2.0f           // 判斷用的平滑時間（秒）
+#define GSR_MAX_STEP_MS 500           // 兩次取樣之間最多算過了這麼久
 #define GSR_WARMUP_S 1.0f             // 開機後先取平均這麼多秒，這段時間還不能戴
 #define GSR_WORN_DROP 0.014f          // 比沒戴時低這麼多（V）就算戴好（實測 0.012～0.020 都不會誤觸發）；沒戴就觸發就調大
 #define GSR_DRIFT_V_PER_S 0.0002f     // 沒戴時允許的緩慢下降（實測開機後約 0.01 V／分鐘）

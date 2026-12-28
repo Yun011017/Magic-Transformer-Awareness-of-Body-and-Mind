@@ -403,7 +403,10 @@ void setupServer() {
 
 // ---------- setup / loop ----------
 void setup() {
+  // USB 接著電腦、但沒有程式在讀時，預設每行最久會卡住約 2 秒，偵測跟著停；改成送不出去就丟掉
+  Serial.setTxBufferSize(1024);
   Serial.begin(115200);
+  Serial.setTxTimeoutMs(0);
   delay(300);
   Serial.println("# Magic Transformer boot");
   setCpuFrequencyMhz(CPU_MHZ);
@@ -451,6 +454,7 @@ void loop() {
 
   // --- 50 Hz 取樣 ---
   if (now - lastSample >= SAMPLE_INTERVAL_MS) {
+    uint32_t elapsed = now - lastSample;
     lastSample = now;
     markStep(STEP_ADC);
     ppgMv = analogReadMilliVolts(PIN_PPG_ADC);
@@ -459,7 +463,7 @@ void loop() {
     gsrSmooth = gsrSmooth < 0 ? gsrV : gsrSmooth * 0.9f + gsrV * 0.1f;
     pulseLevel = digitalRead(PIN_PULSE);
     markStep(STEP_DETECT);
-    wear.onGsr(gsrV);
+    wear.onGsr(gsrV, elapsed);
     wear.update(now);
 
     // 新的心跳 → 更新 BPM
@@ -502,7 +506,8 @@ void loop() {
 #if SERIAL_PLOTTER
     markStep(STEP_SERIAL);
     // 與 STEP 10 測試程式相同的格式，可直接用 Serial Plotter 看
-    Serial.printf("PPG:%.1f\tGSR:%.1f\tPULSE:%d\tBPM:%.1f\n", ppgMv, gsrAdcMv, pulseLevel * 1000, bpm);
+    // 緩衝區快滿就跳過這行，留位置給 # 開頭的訊息
+    if (Serial.availableForWrite() > 256) Serial.printf("PPG:%.1f\tGSR:%.1f\tPULSE:%d\tBPM:%.1f\n", ppgMv, gsrAdcMv, pulseLevel * 1000, bpm);
 #endif
   }
 

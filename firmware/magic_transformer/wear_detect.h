@@ -35,9 +35,9 @@ class PulseFilter {
 
 class WearDetector {
  public:
-  // 每次取樣（SAMPLE_INTERVAL_MS）呼叫一次；gsr 是 GSR_OUT（V）
-  void onGsr(float gsr) {
-    const float dt = SAMPLE_INTERVAL_MS / 1000.0f;
+  // 每次取樣呼叫一次；gsr 是 GSR_OUT（V），ms 是距離上次取樣實際過了多久，主迴圈變慢時計時才不會跟著慢
+  void onGsr(float gsr, uint32_t ms = SAMPLE_INTERVAL_MS) {
+    const float dt = (ms < GSR_MAX_STEP_MS ? ms : GSR_MAX_STEP_MS) / 1000.0f;
     if (slow_ < 0) { slow_ = ref_ = gsr; return; }
     if (!warm()) {   // 剛開機先取平均，當作沒戴時的電壓
       warmup_ += dt;
