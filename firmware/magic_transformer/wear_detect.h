@@ -150,8 +150,8 @@ class WearDetector {
   bool gsrOn() const { return gsrOn_; }
   bool ppgOn() const { return ppgOn_; }
   bool worn() const { return worn_; }
-  // 剛才那一下像不像心跳：手指離開時會亂跳，不要跟著震
-  bool beatOk() const { return noShortIbi(WEAR_BEAT_IBIS); }
+  // 剛才那一下像不像心跳：手指離開時會亂跳、指套正在拿下時電壓會回升，都不要跟著震
+  bool beatOk() const { return noShortIbi(WEAR_BEAT_IBIS) && !(gsrOn_ && !coldOn_ && slow_ - ref_ > GSR_MUTE_RISE); }
   bool cold() const { return cold_; }
   // 指套電壓大概還要幾秒才穩定，給網頁倒數；0 = 已經穩定
   int settleSeconds() const {

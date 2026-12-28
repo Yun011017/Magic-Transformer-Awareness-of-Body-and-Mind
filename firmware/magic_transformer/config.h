@@ -80,6 +80,7 @@
 #define HR_JUMP_CONFIRM 4
 #define HR_HOLD_WORN_MS 30000  // 戴著 GSR 指套、訊號不穩時，上一個可靠的數字最多保留多久
 #define HR_HOLD_MS 8000        // 沒戴指套時最多保留多久
+#define BEAT_FRESH_MS 8000     // 這麼久以內量到過可靠的心率，才跟著震
 #define BEAT_FILL_MAX 2        // 漏拍時最多連續補震幾下，0 = 不補
 #define BEAT_FILL_LATE 1.2f    // 超過心跳週期這麼多倍還沒有脈衝，就當作漏拍
 #define BEAT_FILL_MERGE 0.4f   // 補完這麼多個週期內又來真的脈衝，算同一拍，不再震
@@ -104,6 +105,7 @@
 #define GSR_HOLD_GAP_S 5.0f           // 停了這麼多秒以上才又有脈衝，算是重新開始
 #define GSR_BACK_MARGIN 0.006f        // 回到離「戴上前的電壓」這麼近（V）就算拿下來
 #define GSR_REMOVE_RISE 0.040f        // 戴著時快速回升這麼多（V）就算拿下來
+#define GSR_MUTE_RISE 0.015f          // 回升這麼多（V）就先不跟著震，可能正在拿下來
 #define GSR_WORN_DRIFT_V_PER_S 0.001f // 戴著時允許的緩慢回升
 #define WEAR_WINDOW_MS 10000   // 看最近多久的脈衝
 #define WEAR_MATCHES 4         // 至少幾個間隔符合同一個心跳週期

@@ -476,11 +476,11 @@ void loop() {
       lastBeatSeen = b0;
       wear.onBeat(b0);
       heartRate.onBeat(b0);
-      if (beatFill.onBeat(b0, wear.beatOk())) feedbackBeat();
+      if (beatFill.onBeat(b0, wear.beatOk(), wear.worn() ? heartRate.steadyBpm(now) : 0)) feedbackBeat();
     }
     heartRate.update(now, wear.gsrOn() ? HR_HOLD_WORN_MS : HR_HOLD_MS);
     bpm = wear.worn() ? heartRate.bpm() : 0;   // 還沒戴好時的脈衝多半是雜訊，不顯示
-    if (beatFill.update(now, bpm)) { fillAt = now; feedbackBeat(); }   // 漏拍：照目前的節奏補震
+    if (beatFill.update(now, wear.worn() ? heartRate.steadyBpm(now) : 0)) { fillAt = now; feedbackBeat(); }   // 漏拍：照目前的節奏補震
 
     // 基準
     if (baselinePending && !wear.cold()) startBaseline();
