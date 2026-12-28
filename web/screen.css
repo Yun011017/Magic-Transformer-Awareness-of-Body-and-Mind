@@ -1,0 +1,35 @@
+/* 圓形螢幕動作預覽（screen.html） */
+:root { color-scheme: light dark; --bg: #cfc0f5; --ink: #231a45; --card: #efe8ff; --on: #231a45; --onink: #fff; --hot: #c7285f; }
+@media (prefers-color-scheme: dark) { :root { --bg: #231a45; --ink: #f1ebff; --card: #33285f; --on: #f1ebff; --onink: #231a45; --hot: #ff8fb0; } }
+* { box-sizing: border-box; min-width: 0; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.55 "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", system-ui, sans-serif; overflow-x: clip; }
+main { max-width: 1180px; margin: auto; padding: 16px 16px 48px; }
+nav { display: flex; flex-wrap: wrap; gap: 0 20px; margin-bottom: 8px; }
+nav a { color: inherit; font-weight: 500; min-height: 44px; display: inline-flex; align-items: center; }
+h1 { font-size: clamp(28px, 4.6vw, 42px); line-height: 1.15; font-weight: 900; margin: 0 0 8px; }
+h2 { font-size: 18px; font-weight: 700; margin: 26px 0 10px; }
+p { margin: 0 0 8px; max-width: 62ch; }
+
+.screens { display: grid; grid-template-columns: repeat(2, minmax(0, 440px)); gap: clamp(10px, 3vw, 48px); justify-content: center; margin: 24px 0 0; }
+.solo .screens { grid-template-columns: minmax(0, 466px); }
+.solo #right { display: none; }
+figure { margin: 0; text-align: center; }
+figcaption { margin-top: 14px; font-weight: 700; }
+figcaption span { display: block; font-weight: 400; font-size: 14px; }
+.device { position: relative; aspect-ratio: 1; border-radius: 50%; padding: 3.2%; background: #15102b; box-shadow: 0 14px 0 -6px rgba(35, 26, 69, .22); }
+.device canvas { display: block; width: 100%; height: 100%; border-radius: 50%; background: #000; }
+#a { cursor: grab; touch-action: none; }
+#a:active { cursor: grabbing; }
+#load { position: absolute; inset: 0; display: grid; place-items: center; padding: 18%; color: #fff; background: rgba(21, 16, 43, .72); border-radius: 50%; pointer-events: none; }
+#load[hidden] { display: none; }
+#state { min-height: 52px; margin: 18px auto 0; text-align: center; }
+
+.cols { display: grid; gap: 0 48px; }
+.row { display: flex; flex-wrap: wrap; gap: 8px; }
+button { font: inherit; font-weight: 500; color: var(--ink); background: var(--card); border: 0; border-radius: 22px; min-height: 44px; padding: 8px 16px; cursor: pointer; }
+button[aria-pressed=true] { background: var(--on); color: var(--onink); }
+button:focus-visible, canvas:focus-visible, nav a:focus-visible { outline: 3px solid var(--hot); outline-offset: 2px; }
+ul { margin: 0; padding-left: 1.2em; max-width: 62ch; }
+li { margin: 4px 0; }
+.note { margin-top: 14px; font-size: 14px; }
+@media (min-width: 900px) { .cols { grid-template-columns: 1fr 1fr; } }
