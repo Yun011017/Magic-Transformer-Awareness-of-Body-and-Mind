@@ -17,10 +17,11 @@ struct SavedState {
   uint32_t step, uptimeMs, pulseMs;   // 停住前的步驟、主迴圈和讀脈衝工作最後活著的時間
   uint32_t gsrOn, ppgOn, active;
   float gsrSlow, gsrRef, gsrBase, bpm, baseline;
+  uint32_t testMotorOff, testRingOff, testWifiOff, testCpuMhz;   // Serial 測試開關，重開後保留，斷電才清掉
   uint32_t restarts;                  // 通電後自己重開的次數
   uint32_t crashReason, crashStep, crashUptimeMs, crashPulseMs;   // 最近一次停住的紀錄，每次開機都會印
 };
-#define SAVED_MAGIC 0x4D475434
+#define SAVED_MAGIC 0x4D475435
 
 RTC_NOINIT_ATTR SavedState saved;
 

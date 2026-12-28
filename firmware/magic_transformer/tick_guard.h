@@ -42,14 +42,27 @@ struct TickGuard {
 static DRAM_ATTR TickGuard tg = {portMUX_INITIALIZER_UNLOCKED};
 
 static inline __attribute__((always_inline)) uint64_t tgRead(uint32_t counter) {
-  return systimer_hal_get_counter_value(&tg.hal, counter);
+  // 和 systimer_hal_get_counter_value() 相同，但計數器沒回應時不會一直等（實機曾卡在這裡）
+  systimer_dev_t* dev = tg.hal.dev;
+  systimer_ll_counter_snapshot(dev, counter);
+  for (int i = 0; !systimer_ll_is_counter_value_valid(dev, counter); i++) {
+    if (i > 200) return ~0ULL;   // 會被當成跳掉
+  }
+  uint32_t lo, hi, again = systimer_ll_get_counter_value_low(dev, counter);
+  int tries = 0;
+  do {
+    lo = again;
+    hi = systimer_ll_get_counter_value_high(dev, counter);
+    again = systimer_ll_get_counter_value_low(dev, counter);
+  } while (again != lo && ++tries < 10);
+  return (uint64_t)hi << 32 | lo;
 }
 
 static inline __attribute__((always_inline)) void tgWrite(uint32_t counter, uint64_t v) {
   systimer_ll_set_counter_value(tg.hal.dev, counter, v);
   systimer_ll_apply_counter_value(tg.hal.dev, counter);
   // 寫入要一點時間才生效，等到讀回來是對的
-  for (int i = 0; i < 100; i++) {
+  for (int i = 0; i < 20; i++) {
     int64_t d = (int64_t)(tgRead(counter) - v);
     if (d >= 0 && d < TICK_COUNTS) break;
   }
@@ -202,10 +215,11 @@ inline void tickGuardBegin() {
 
 // 主迴圈呼叫，有新的紀錄就印出來
 inline void tickGuardReport() {
-  static uint32_t seen = 0;
+  static uint32_t seen = 0, printedAt = 0;
   uint32_t n = tg.osJumps + tg.timerJumps + tg.stalls;
-  if (n == seen) return;
+  if (n == seen || millis() - printedAt < 100) return;   // 連續跳掉時不要洗版
   seen = n;
+  printedAt = millis();
   portENTER_CRITICAL(&tg.mux);
   uint64_t bad = tg.lastBad, good = tg.lastGood;
   portEXIT_CRITICAL(&tg.mux);

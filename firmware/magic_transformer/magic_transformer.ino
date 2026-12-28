@@ -24,6 +24,7 @@
 
 #include <Arduino.h>
 #include <WiFi.h>
+#include <esp_wifi.h>
 #include <ESPmDNS.h>
 #include <LittleFS.h>
 #include <AsyncTCP.h>
@@ -102,15 +103,13 @@ void startBaseline() {
   Serial.println("# baseline start");
 }
 
-bool testMotorOff = false, testRingOff = false;   // 測試用：心跳回饋時關掉馬達／燈環
-
 // ---------- 回饋（STEP 11～13） ----------
 void feedbackBeat() {
   if (fbState != FB_ACTIVE) return;   // 還沒放好手指、或正在播歡迎效果時不反應
 #if ENABLE_MOTOR
   // 強度依 GSR 分級：40%／50%／60%，上限 60%（馬達平均約 3 V）
   static const int pwm[3] = {MOTOR_PWM_MIN, (MOTOR_PWM_MIN + MOTOR_PWM_MAX) / 2, MOTOR_PWM_MAX};
-  analogWrite(PIN_MOTOR, testMotorOff ? 0 : pwm[gsrLevel()]);
+  analogWrite(PIN_MOTOR, saved.testMotorOff ? 0 : pwm[gsrLevel()]);
   motorOffAt = millis() + MOTOR_BUZZ_MS;   // 非阻塞，時間到在 feedbackUpdate() 關掉
 #endif
 #if ENABLE_SPEAKER
@@ -156,8 +155,34 @@ void showRainbow(uint32_t el, uint32_t turnMs, uint8_t level) {
 }
 #endif
 
+// 測試開關存在 saved，當機重開後會照舊
+void applyTests() {
+  if (saved.testCpuMhz) setCpuFrequencyMhz(saved.testCpuMhz);
+  if (saved.testWifiOff) esp_wifi_stop();
+  if (saved.testMotorOff || saved.testRingOff || saved.testWifiOff || saved.testCpuMhz) printTests();
+}
+
+void printTests() {
+  Serial.printf("# test: motor %s, ring %s, wifi %s, cpu %u MHz\n", saved.testMotorOff ? "off" : "on",
+                saved.testRingOff ? "off" : "on", saved.testWifiOff ? "off" : "on", (unsigned)getCpuFrequencyMhz());
+}
+
+void toggleTest(char c) {
+  if (c == 'm') saved.testMotorOff = !saved.testMotorOff;
+  else if (c == 'l') saved.testRingOff = !saved.testRingOff;
+  else if (c == 'w') {
+    saved.testWifiOff = !saved.testWifiOff;
+    if (saved.testWifiOff) esp_wifi_stop(); else esp_wifi_start();
+  } else if (c == 'c') {
+    uint32_t mhz = getCpuFrequencyMhz();
+    saved.testCpuMhz = mhz == 160 ? 240 : mhz == 240 ? 80 : 160;
+    setCpuFrequencyMhz(saved.testCpuMhz);
+  } else return;
+  printTests();
+}
+
 // Serial Monitor 送出單獨一行 t：試播一次歡迎效果；j、k：故意讓 tick 計數器多 2^41、倒退 5 秒；h：millis() 的計數器多 2^41；
-// m、l：心跳回饋時關掉／打開馬達、燈環，用來比較它們會不會干擾 PPG（網頁用 USB 送來的 JSON 不會誤觸）
+// m、l、w：關掉／打開回饋馬達、燈環、Wi-Fi，c：切換 CPU 頻率，用來比較干擾和穩定度（網頁用 USB 送來的 JSON 不會誤觸）
 void pollSerialTest() {
   static char first = 0;
   static uint8_t len = 0;
@@ -169,10 +194,7 @@ void pollSerialTest() {
       if (len == 1 && first == 'j') tickGuardTest(SYSTIMER_COUNTER_OS_TICK, 1LL << 41);
       if (len == 1 && first == 'k') tickGuardTest(SYSTIMER_COUNTER_OS_TICK, -16000LL * 5000);
       if (len == 1 && first == 'h') tickGuardTest(TIMER_COUNTER, 1LL << 41);
-      if (len == 1 && first == 'm') testMotorOff = !testMotorOff;
-      if (len == 1 && first == 'l') testRingOff = !testRingOff;
-      if (len == 1 && (first == 'm' || first == 'l'))
-        Serial.printf("# test: motor %s, ring %s\n", testMotorOff ? "off" : "on", testRingOff ? "off" : "on");
+      if (len == 1) toggleTest(first);
       len = 0;
     } else {
       if (len == 0) first = c;
@@ -201,7 +223,9 @@ void feedbackUpdate() {
   if (now - lastLed < LED_INTERVAL_MS) return;
   lastLed = now;
   markStep(STEP_LED);
-  if (fbState == FB_IDLE) {
+  if (saved.testRingOff) {
+    pixels.clear();
+  } else if (fbState == FB_IDLE) {
     // 等手指放好：彩虹慢慢轉，比較暗
     showRainbow(now % IDLE_TURN_MS, IDLE_TURN_MS, IDLE_LEVEL);
   } else if (fbState == FB_WELCOME) {
@@ -213,7 +237,7 @@ void feedbackUpdate() {
     static const uint8_t colors[3][3] = {{40, 220, 200}, {255, 110, 190}, {170, 110, 255}};
     uint32_t since = now - beatAt;
     float glow = since < 400 ? 1.0f - since / 400.0f : 0.0f;
-    float k = testRingOff ? 0 : 0.15f + 0.85f * glow;
+    float k = 0.15f + 0.85f * glow;
     const uint8_t* c = colors[gsrLevel()];
     for (int i = 0; i < WS2812_COUNT; i++) pixels.setPixelColor(i, pixels.Color(c[0] * k, c[1] * k, c[2] * k));
   }
@@ -405,6 +429,7 @@ void setup() {
 
   setupWifi();
   setupServer();
+  applyTests();
 }
 
 void loop() {
