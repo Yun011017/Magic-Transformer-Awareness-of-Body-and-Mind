@@ -152,6 +152,16 @@ int main() {
     for (int k = 0; k < 3; k++) for (int i = 0; i < 50; i++) { Sim s; cold(s, at[k], 3.245f, none); cold(s, 20000, 3.20f, heart); ok[k] += s.starts == 1; }
     printf("INFO 通電 20、45、58 秒後戴 ×50：20 秒內觸發 %d、%d、%d 次\n", ok[0], ok[1], ok[2]);
     check(ok[0] >= 48 && ok[1] >= 48 && ok[2] >= 45, "通電後 20～58 秒才戴：也會觸發"); }
+  { Sim s; replayTrace(s, TRACE10_EDGES, TRACE10_GSR);
+    printf("INFO 第十份實機讀值：觸發 %d 次，第一次 %.1f 秒，心率 %.0f～%.0f\n", s.starts, s.firstAt / 1000.0f, s.loBpm, s.hiBpm);
+    check(s.starts == 1 && s.firstAt < 40000 && s.loBpm > 65 && s.hiBpm < 90, "第十份實機讀值：開機後沒看到指套下降也會觸發"); }
+  // 脈衝常黏在一起，第一分鐘湊不到連續規律的間隔；之後不用拿下來也要能觸發
+  auto sticky = [] { static int k = 0; k++; return (k % 4 == 0 ? 3u : 1u) * (780u + rand() % 81 - 40) + (k % 7 == 0 ? 400u : 0u); };
+  { int ok = 0; uint32_t slowest = 0; for (int i = 0; i < 100; i++) { Sim s; cold(s, 120000, 3.20f, sticky); ok += s.starts == 1; if (s.firstAt > slowest) slowest = s.firstAt; }
+    printf("INFO 通電時就戴著、脈衝不規律 ×100：觸發 %d 次，最慢 %.0f 秒\n", ok, slowest / 1000.0f); check(ok >= 98, "第一分鐘沒觸發：穩定後不用拿下來也會觸發"); }
+  { int ok = 0, off = 0; for (int i = 0; i < 100; i++) { Sim s; s.v = 3.20f; s.w.restore(false, false, false, 2.888f, 2.888f, 100, 0, 0);
+      s.run(30000, 0, heart); ok += s.starts == 1; s.run(2000, 0.0225f, none); s.run(10000, 0, none); off += !s.w.gsrOn(); }
+    printf("INFO 戴著時重設 ×100：觸發 %d 次，拿下後回到沒戴 %d 次\n", ok, off); check(ok >= 98 && off >= 98, "戴著時重設、電壓紀錄不對：也會觸發"); }
   { Sim s; cold(s, 20000, 3.245f, none); float v = s.v; float age = s.w.coldAge(); Sim r; r.t = s.t; r.v = v;
     r.w.restore(false, false, false, s.w.gsrSlow(), s.w.gsrRef(), s.w.gsrBase(), age, r.t); cold(r, 20000, 3.20f, heart);
     check(age > 15 && r.starts == 1 && r.w.settleSeconds() > 20, "通電後第一分鐘內重設：接著等，也會觸發"); }
