@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>魔法變身器｜身體與心靈的覺察</title>
-  <link rel="stylesheet" href="style.css?v=14">
+  <link rel="stylesheet" href="style.css?v=15">
   <link rel="stylesheet" href="outfit.css?v=2">
   <link rel="stylesheet" href="favorites.css?v=2">
   <link rel="stylesheet" href="bgfx.css?v=1">
@@ -200,28 +200,6 @@
         <h3>GSR 皮膚電趨勢 <small>（近 60 秒，虛線為基準）</small></h3>
         <canvas id="gsrChart" class="chart"></canvas>
       </details>
-
-      <details class="card fold sim-panel" id="simPanel" data-fold>
-        <summary>模擬訊號<small>（對應 ADALM2000 設定）</small></summary>
-        <label>W1 頻率（PPG）<output id="w1Out">1.20 Hz ≈ 72 BPM</output>
-          <input id="w1Freq" type="range" min="0.6" max="2.5" step="0.05" value="1.2">
-        </label>
-        <div class="chips">
-          <button class="chip" data-w1="1">1 Hz / 60</button>
-          <button class="chip" data-w1="1.2">1.2 Hz / 72</button>
-          <button class="chip" data-w1="2">2 Hz / 120</button>
-        </div>
-        <label>W2 電壓（GSR）<output id="w2Out">0.50 V</output>
-          <input id="w2Volt" type="range" min="0" max="2.5" step="0.05" value="0.5">
-        </label>
-        <div class="chips">
-          <button class="chip" data-w2="0.5">0.5 V</button>
-          <button class="chip" data-w2="1">1 V</button>
-          <button class="chip" data-w2="2">2 V</button>
-        </div>
-        <label class="inline"><input id="simShape" type="checkbox"> 使用擬真 PPG 波形（預設為正弦波，同 ADALM2000）</label>
-        <label class="inline"><input id="simFinger" type="checkbox" checked> 手指放在感測區</label>
-      </details>
     </section>
   </main>
 
@@ -403,6 +381,6 @@
     ・ 115-1 類比電子學實務 第一組
   </footer>
 
-  <script type="module" src="js/main.js?v=13"></script>
+  <script type="module" src="js/main.js?v=14"></script>
 </body>
 </html>
