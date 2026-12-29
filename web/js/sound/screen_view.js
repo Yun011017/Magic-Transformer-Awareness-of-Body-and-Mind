@@ -47,7 +47,7 @@ export class ScreenView {
     this.ready = false; this.id = id; this.demo = null;
     if (!this.sim) {
       this.booting ||= (async () => {
-        await script('js/screen_sim.js?v=1');
+        await script('js/screen_sim.js?v=2');
         const s = await window.makeSim();
         s._sim_boot();
         return s;

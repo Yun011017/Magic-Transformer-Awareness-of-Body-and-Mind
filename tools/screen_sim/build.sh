@@ -2,7 +2,7 @@
 # 把 firmware/amoled_beibei 編成網頁用的 web/js/screen_sim.js（主頁「看會動的樣子」跑的就是螢幕那份程式）。
 # 改了螢幕韌體之後要重跑一次，網頁預覽才會一樣。
 #
-# 需要：Emscripten（emcc）、arduino-cli（裝好 esp32 核心和螢幕韌體用到的程式庫）
+# 需要：Emscripten（emcc，3.1.64 試過）、arduino-cli（裝好 esp32 核心和螢幕韌體用到的程式庫）
 # 用法：tools/screen_sim/build.sh
 #   ARDUINO_ARGS 可以加 arduino-cli 的參數，例如 --libraries 路徑
 set -euo pipefail
@@ -26,7 +26,7 @@ api=boot,step,rgba,touch,board,frame,serial,load,bright,out,skip,move,state
 list=_malloc,_free; for f in ${api//,/ }; do list+=",_sim_$f"; done
 emcc -O2 -w -c "$here/miniz/miniz.c" -o "$tmp/miniz.o"
 em++ -O3 -w -I"$tmp" -I"$here" -I"$here/miniz" -I"$fw" "$here/sim.cpp" "$tmp/miniz.o" -o "$tmp/screen_sim.js" \
-  -sWASM=0 -sMODULARIZE -sEXPORT_NAME=makeSim -sINITIAL_MEMORY=25165824 -sTOTAL_STACK=262144 -sENVIRONMENT=web -sFILESYSTEM=0 \
-  -sEXPORTED_FUNCTIONS=$list -sEXPORTED_RUNTIME_METHODS=ccall,UTF8ToString,HEAPU8 --memory-init-file 0
+  -sWASM=0 -sMODULARIZE -sEXPORT_NAME=makeSim -sINITIAL_MEMORY=25165824 -sSTACK_SIZE=262144 -sENVIRONMENT=web -sFILESYSTEM=0 \
+  -sEXPORTED_FUNCTIONS=$list -sEXPORTED_RUNTIME_METHODS=ccall,UTF8ToString,HEAPU8
 { echo '// 自動產生，不要直接改：來源是 firmware/amoled_beibei，用 tools/screen_sim/build.sh 重新產生'; cat "$tmp/screen_sim.js"; } > "$root/web/js/screen_sim.js"
 ls -l "$root/web/js/screen_sim.js"

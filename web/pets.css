@@ -63,6 +63,9 @@ button.on { background: var(--accent); color: #fff; border-color: var(--accent);
 .note { color: var(--muted); font-size: .78rem; margin: .3rem 0 0; line-height: 1.5; }
 
 /* 展示模式：只留角色與狀態文字 */
+/* 聲音開關：在「展示模式」上面 */
+.sound-box { position: absolute; bottom: 60px; right: 14px; z-index: 3; display: flex; align-items: center; gap: 6px; }
+.sound-box button { font-size: .85rem; } .sound-vol { width: 84px; }
 .app.presenting { grid-template-columns: 1fr; }
 .app.presenting .panel, .app.presenting .cam, .app.presenting .states, .app.presenting .dock { display: none; }
 .app.presenting .present { opacity: .35; }
@@ -137,6 +140,7 @@ button.on { background: var(--accent); color: #fff; border-color: var(--accent);
   .status { bottom: 66px; max-width: 70%; padding: .35rem .8rem; }
   .status span { font-size: .82rem; }
   .status small { display: none; }
+  .sound-box { bottom: auto; top: 102px; right: 12px; } .sound-box button { font-size: .78rem; padding: .3rem .7rem; }
   .present { bottom: auto; top: 66px; right: 12px; font-size: .78rem; padding: .3rem .7rem; }
   .cam { bottom: auto; left: auto; right: 12px; top: 50%; transform: translateY(-40%); }
   .cam button { padding: .25rem .55rem; font-size: .78rem; }

@@ -61,8 +61,12 @@ function breathing(set, phase, ms) {
     : [{ type: 'voice', t: 0, d, f0: path(hz(-8), hz(-1)), v: [[0, 'm'], [0.5, up ? 'u' : 'o'], [1, 'm']], a, r, tilt: 1, breath: 0.25, vib: [4.5, 0.12], shift: 1.1, g: 1 }];
 }
 
+// 第一版的「連續指引」（classic.js 的 crystal 1）改寫成圖層，螢幕才能用；衰減時間照原本的包絡換算
+const CLASSIC_GUIDE = [[0, 660, 1, 0.078], [0.17, 660 * 2 ** (4 / 12), 1, 0.078], [0.34, 990, 0.58, 0.073]].map(([t, f, g, dec], i) => ({ type: 'modal', t, m: i === 2 ? [[f, 1, dec], [f * 3, 0.11, dec]] : [[f, 1, dec]], g }));
+
 /** @param {object} o { step 第幾級（心跳、同步中）, phase 'in'／'out', ms 呼吸階段長度 } */
 export function systemLayers(key, set, { step = 0, phase = 'in', ms = 4000 } = {}) {
+  if (key === 'link' && set === 'O') return CLASSIC_GUIDE;
   if (key === 'heart') return heartbeat(set, step);
   if (key === 'breath') return breathing(set, phase, ms);
   const s = SYSTEM[key], one = set === 'A' ? bell : gummy;

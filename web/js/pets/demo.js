@@ -5,6 +5,7 @@ import { mountFavorites } from './favorites.js';
 import { mountTurnHint } from './turn_hint.js';
 import { BACKGROUNDS, bgCss as imageCss } from '../backgrounds.js';
 import { mountBgFx } from '../bgfx.js';
+import { sound, attachPet, mountSoundControl, mountTaps } from '../sound/game.js';
 
 const $ = (id) => document.getElementById(id);
 const STATE_NAME = { calm: '平靜', happy: '開心', comfort: '緊張・需要安撫' };
@@ -16,6 +17,9 @@ const stage = new PetStage($('stage'), { transparent: true, insets: INSETS(), st
 mountTurnHint(stage);
 matchMedia('(max-width: 820px)').addEventListener('change', () => { stage.insets = INSETS(); stage.fit(); });
 window.petStage = stage;
+attachPet(stage);
+mountTaps();
+mountSoundControl($('soundBox'), () => sound.call(stage.def.id, 'greet'));
 // 對外 API（之後接真實感測器時直接呼叫這四個）
 window.petAPI = {
   setPetState: (s) => stage.setPetState(s),
@@ -66,7 +70,11 @@ function setState(s, speak = true) {
   for (const b of $('stateBar').children) b.classList.toggle('on', b.dataset.state === s);
   if (speak) say(s === 'curious' ? 'alert' : s);
 }
-for (const b of $('stateBar').children) b.onclick = () => { $('autoState').checked = false; setState(b.dataset.state); };
+for (const b of $('stateBar').children) b.onclick = () => {
+  const mood = { happy: 'happy', comfort: 'comfort', curious: 'curious', sleep: 'sleepy' }[b.dataset.state];
+  if (mood) sound.call(stage.def.id, mood);
+  $('autoState').checked = false; setState(b.dataset.state);
+};
 stage.on('poke', () => say('poke'));
 
 // ---------- 鏡頭 ----------
