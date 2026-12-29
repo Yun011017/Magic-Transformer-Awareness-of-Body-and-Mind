@@ -223,3 +223,12 @@ python check_step.py  # 匯入 Onshape 前檢查 STEP，最後要印出 ALL OK
 ```
 
 `enclosure.py` 的座標：CAD 的 y 往上（SuperMini USB-C 在 +y），PCB README 的 y 往下，兩邊 y 差一個負號。
+
+## USB 孔修飾片（usb_bezel.stl）
+
+ESP32 燒錄孔修大（約寬 18 × 高 16 mm）時，貼在下殼外面蓋住，只留 Type-C 插孔（12.8 × 8.8，插頭殼 12 × 8 可以整個穿過去）。
+
+- 外框 26 × 24 mm、厚 1.2 mm，背面照下殼外面的曲面做，可以直接貼在表面。
+- 插孔對準 Type-C 母座（原本 13 × 8 孔的中心），不是大孔的中心；外框往右上偏，蓋住修大的那一側。
+- 列印：STL 已經是直立方向（和殼一樣），底邊貼平台，建議加 brim。用 AB 膠或 UHU 這類塑膠膠水黏，先插一條線進去對位再貼。
+- 尺寸要改，改 `usb_bezel.py` 上面的參數，再跑 `python usb_bezel.py`。

@@ -111,7 +111,7 @@ input[type=text] { width: 9.5rem; }
 .status.wait, .status.warn, .status.sim { background: rgba(255, 211, 110, .18); color: var(--gold); }
 .status.eco { background: rgba(140, 230, 140, .18); color: #a6ecab; }
 
-.phases { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(4, 1fr); gap: .6rem; }
+.phases { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(5, 1fr); gap: .6rem; }
 .phase {
   background: var(--card); border: 1px solid var(--line); color: var(--muted);
   border-radius: var(--radius); padding: .6rem; font: inherit; cursor: pointer;
@@ -153,12 +153,13 @@ input[type=text] { width: 9.5rem; }
 .stage-hud {
   position: absolute; left: 0; right: 0; bottom: 0;
   display: grid; grid-template-columns: repeat(3, 1fr); gap: .5rem;
-  padding: .8rem; background: linear-gradient(transparent, rgba(10, 8, 24, .75));
+  padding: .8rem; background: linear-gradient(transparent, rgba(10, 8, 24, .8));
 }
 .hud-item { text-align: center; }
-.hud-item span { display: block; font-size: .75rem; color: var(--muted); }
+.hud-item span { display: block; font-size: .8rem; }
+.hud-item span, .hud-item em { color: #f4f1ff; text-shadow: 0 1px 3px rgba(10, 8, 24, .8); }
 .hud-item strong { font-size: 1.7rem; font-variant-numeric: tabular-nums; }
-.hud-item em { font-style: normal; font-size: .8rem; color: var(--muted); margin-left: .2rem; }
+.hud-item em { font-style: normal; font-size: .8rem; margin-left: .2rem; }
 
 .progress { height: 8px; border-radius: 99px; background: rgba(255, 255, 255, .08); overflow: hidden; margin: .6rem 0; }
 .progress > div { height: 100%; width: 0; background: linear-gradient(90deg, var(--teal), var(--pink)); transition: width .2s linear; }
@@ -180,10 +181,6 @@ input[type=text] { width: 9.5rem; }
 .summary th, .summary td { padding: .35rem .4rem; border-bottom: 1px solid var(--line); text-align: left; }
 .summary th { color: var(--muted); font-weight: 500; }
 
-.sim-panel label { display: block; font-size: .9rem; margin: .5rem 0 .2rem; }
-.sim-panel label.inline { display: flex; align-items: center; gap: .4rem; font-size: .85rem; color: var(--muted); }
-.sim-panel output { float: right; color: var(--gold); font-variant-numeric: tabular-nums; }
-.sim-panel input[type=range] { width: 100%; accent-color: var(--pink); }
 .chips { display: flex; gap: .4rem; flex-wrap: wrap; }
 .chip {
   background: rgba(255, 255, 255, .06); border: 1px solid var(--line); color: var(--muted);
@@ -228,6 +225,19 @@ input[type=text] { width: 9.5rem; }
 }
 .dock.open .dock-list { transform: none; opacity: 1; pointer-events: auto; }
 .dock { max-height: calc(100% - 6rem); }
+/* 右上角的愛心：收藏目前的角色和配件 */
+.dock-right .dock-row { align-items: stretch; }
+.heart-btn {
+  flex: none; width: 48px; display: grid; place-items: center; padding: 0; cursor: pointer; pointer-events: auto;
+  border: none; border-radius: 16px; background: rgba(255, 255, 255, .88); box-shadow: 0 4px 16px rgba(0, 0, 0, .2); transition: transform .12s;
+}
+.heart-btn:hover { transform: translateY(-1px); }
+.heart-btn:active { transform: scale(.92); }
+.heart-btn:focus-visible { outline: 3px solid var(--teal); outline-offset: 2px; }
+.heart-btn svg { width: 26px; height: 26px; fill: none; stroke: #d6478f; stroke-width: 2; stroke-linejoin: round; }
+.heart-btn.on svg { fill: #f0569f; }
+.heart-btn.empty svg { stroke: #9a86a8; }
+.pre { font-style: normal; }
 /* 收起來的清單不擋住旁邊的按鈕 */
 .dock { pointer-events: none; }
 .dock-btn { pointer-events: auto; }
@@ -269,7 +279,7 @@ input[type=text] { width: 9.5rem; }
 .bubble b { display: block; font-size: .75rem; color: #b0569a; letter-spacing: .05em; }
 
 /* 舞台固定高度、捲動時跟著畫面，角色大小不會因為右側內容變長而改變 */
-.stage { position: sticky; top: calc(var(--top-h, 70px) + 14px); align-self: start; height: min(calc(100vh - var(--top-h, 70px) - 30px), 720px); min-height: 480px; }
+.stage { position: sticky; top: calc(var(--top-h, 70px) + 14px); align-self: start; height: min(calc(100vh - var(--top-h, 70px) - 120px), 720px); min-height: 480px; }   /* 扣掉上面那排階段按鈕，一打開就看得到下方的心率和 GSR */
 @media (max-width: 900px) { .stage { position: relative; top: 0; height: 70vh; } }
 @media (max-width: 640px) { .bubble { top: 4.4rem; max-width: 90%; } }
 
@@ -375,8 +385,10 @@ input[type=text] { width: 9.5rem; }
 .swatch { display: inline-flex; border-radius: 6px; overflow: hidden; border: 1px solid rgba(255, 255, 255, .25); }
 .swatch i { width: 14px; height: 18px; }
 
-/* 手機：選擇夥伴、配件、背景三個按鈕排得下 */
+/* 手機：夥伴、配件、背景、愛心排得下一列 */
 @media (max-width: 640px) {
+  .dock-btn .pre, .dock .dock-btn::after { display: none; }
+  .heart-btn { width: 44px; }
   .dock-btn .lbl small { display: none; }
   .dock-btn .thumb { width: 36px; height: 36px; border-radius: 10px; }
   .dock-btn .thumb.bg { width: 40px; height: 32px; }
@@ -419,7 +431,7 @@ summary::-webkit-details-marker { display: none; }
 }
 
 /* ---------- 手機版 ----------
-   主畫面由上到下：螢幕預覽和同步 → 角色 → 收藏 → 四個階段和內容 → 波形、模擬訊號（收合） */
+   主畫面由上到下：角色和即時數值 → 五個階段和內容 → 波形（收合） */
 @media (max-width: 900px) {
   .topbar { padding: .55rem .8rem; gap: .45rem; }
   .logo { width: 30px; height: 30px; font-size: 1rem; }
@@ -431,16 +443,12 @@ summary::-webkit-details-marker { display: none; }
 
   .layout { display: flex; flex-direction: column; gap: .7rem; padding: .7rem .8rem; }
   .side { display: contents; }
-  .look-card { order: 1; }
-  .stage { order: 2; align-self: stretch; height: clamp(380px, 54vh, 520px); min-height: 0; }
-  .fav-card { order: 3; }
-  .phases { order: 4; gap: .35rem; margin-top: .3rem; }
-  .panel { order: 5; }
-  .charts-card { order: 6; }
-  .sim-panel { order: 7; }
+  .stage { order: 1; align-self: stretch; height: clamp(380px, 54vh, 520px); min-height: 0; }
+  .phases { order: 2; gap: .35rem; margin-top: .3rem; }
+  [data-panel] { order: 3; }
+  .charts-card { order: 4; }
   .card { padding: .8rem .9rem; }
   .stage.card { padding: 0; }
-  .hud-item span, .hud-item em { color: #f4f1ff; text-shadow: 0 1px 3px rgba(10, 8, 24, .8); }
   .phase { flex-direction: column; gap: .2rem; padding: .45rem .2rem; font-size: .8rem; border-radius: 12px; }
   .phase b { width: 1.4rem; height: 1.4rem; font-size: .76rem; }
   .phase small { display: none; }
@@ -510,5 +518,4 @@ summary::-webkit-details-marker { display: none; }
   .look-card .screen-preview, .screen-preview-card .screen-preview { width: 110px; }
   .look-card .sync-btn { font-size: .86rem; }
   .dock-btn { gap: .3rem; padding-right: .5rem; }
-  .dock-btn::after { display: none; }
 }

@@ -157,7 +157,7 @@ outfit = mountOutfitPanel(pet.stage, {
   closeOthers: () => closeDocks('bag'),
 });
 // 收藏：四個網頁共用同一份
-mountFavorites({ stage: pet.stage, host: $('favs'), pets: PETS, apply(id, items) { closeDocks(); pet.stage.outfit = [...items]; choosePet(id); pet.stage.changed(); } });
+mountFavorites({ stage: pet.stage, host: $('favs'), pets: PETS, heart: $('favHeart'), toast: outfit.toast, apply(id, items) { closeDocks(); pet.stage.outfit = [...items]; choosePet(id); pet.stage.changed(); } });
 
 
 // 點角色：開心跳起來，說一句話
@@ -166,10 +166,8 @@ pet.onPoke = () => holdLine(pick(pet.character.lines.poke), 3000);
 async function connect() {
   if (source) await source.stop();
   const kind = $('sourceSelect').value;
-  $('simPanel').classList.toggle('hidden', kind !== 'sim');
   if (kind === 'sim') {
     source = new SimSource(onFrame, setStatus);
-    applySim();
   } else if (kind === 'ws') {
     const host = $('wsHost').value.trim() || '192.168.4.1';
     localStorage.setItem('wsHost', host);
@@ -198,28 +196,17 @@ $('wsHost').value = servedByEsp ? location.host : (localStorage.getItem('wsHost'
 $('sourceSelect').value = servedByEsp ? 'ws' : 'sim';
 $('wsHost').classList.toggle('hidden', $('sourceSelect').value !== 'ws');
 
-// ---------- 模擬控制 ----------
-function applySim() {
-  if (!(source instanceof SimSource)) return;
-  source.freq = parseFloat($('w1Freq').value);
-  source.w2 = parseFloat($('w2Volt').value);
-  source.realistic = $('simShape').checked;
-  source.finger = $('simFinger').checked;
-  $('w1Out').textContent = `${source.freq.toFixed(2)} Hz ≈ ${Math.round(source.freq * 60)} BPM`;
-  $('w2Out').textContent = `${source.w2.toFixed(2)} V`;
-}
-for (const id of ['w1Freq', 'w2Volt', 'simShape', 'simFinger']) $(id).addEventListener('input', applySim);
-document.querySelectorAll('[data-w1]').forEach((b) => b.addEventListener('click', () => { $('w1Freq').value = b.dataset.w1; applySim(); }));
-document.querySelectorAll('[data-w2]').forEach((b) => b.addEventListener('click', () => { $('w2Volt').value = b.dataset.w2; applySim(); }));
-
-// ---------- 階段切換 ----------
+// ---------- 階段切換：第 0 頁是搭配和同步到螢幕，1～4 是體驗流程 ----------
 function setPhase(p) {
   phase = p;
   document.querySelectorAll('.phase').forEach((b) => b.classList.toggle('active', b.dataset.phase === p));
-  document.querySelectorAll('.panel').forEach((el) => el.classList.toggle('hidden', el.dataset.panel !== p));
+  document.querySelectorAll('[data-panel]').forEach((el) => el.classList.toggle('hidden', el.dataset.panel !== p));
   if (p === 'reflection') renderSummary();
 }
-document.querySelectorAll('.phase').forEach((b) => b.addEventListener('click', () => setPhase(b.dataset.phase)));
+document.querySelectorAll('.phase').forEach((b) => b.addEventListener('click', () => {
+  if (b.dataset.phase !== 'look' && view.live.on) stopLive();   // 離開第 0 頁：看不到的動態預覽不要繼續跑、繼續出聲
+  setPhase(b.dataset.phase);
+}));
 
 // ---------- 1. 建立基準 ----------
 // 剛開機約 1 分鐘內，指套的電壓還在往上升，這時建立的基準不準，所以先停用並倒數
@@ -374,7 +361,7 @@ function tick() {
     $('baselineInfo').textContent = `基準完成：心率 ${fmtBpm(b.bpm)} BPM、GSR ${b.gsr.toFixed(2)} V`;
     baselineText = '重新建立基準';
     document.querySelector('[data-phase=baseline]').classList.add('done');
-    setTimeout(() => setPhase('perception'), 800);
+    setTimeout(() => { if (phase !== 'look') setPhase('perception'); }, 800);   // 正在搭配或同步就不打斷
     pet.celebrate();
     sound.sys('base');
     holdLine('基準建立好了！我記住你了 ✨', 3000);
@@ -428,10 +415,11 @@ function setPage() {
   const [name, extra] = location.hash.slice(1).split('-'), page = PAGES.includes(name) ? name : 'pet';
   document.querySelectorAll('[data-page-of]').forEach((el) => el.classList.toggle('hidden', el.dataset.pageOf !== page));
   document.querySelectorAll('[data-page]').forEach((a) => { if (a.dataset.page === page) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
+  if (page === 'pet' && extra === 'look') setPhase('look');   // #pet-look：直接打開搭配同步
   health.show(page === 'health', extra === 'demo');
   scrollTo(0, 0);
 }
-$('goMain').addEventListener('click', () => { location.hash = '#pet'; });
+$('goMain').addEventListener('click', () => { location.hash = '#pet-look'; });
 
 // 頂部固定的高度（換行時會變高），舞台和預覽黏在它下面
 const setTopHeight = () => {
@@ -635,6 +623,7 @@ const timeText = (at) => new Date(at).toLocaleString('zh-TW', { hour12: false })
 function renderLook() {
   const [kind, text] = LOOK_TEXT[look.of(currentSig())];
   for (const id of ['lookState', 'lookState2']) { $(id).className = `status ${kind}`; $(id).textContent = text; }
+  document.querySelector('[data-phase=look]').classList.toggle('done', look.of(currentSig()) === 'synced');
   $('lookTime').textContent = look.last ? timeText(look.last.at) : '從未同步';
 }
 function setLookMsg(kind, text, percent = null) {
