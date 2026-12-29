@@ -361,7 +361,9 @@ void receiveLook(const char *msg) {
   if (!idKey) return;
   uint32_t id = strtoul(idKey + 5, nullptr, 10);
   long next = -1;
-  if (packStage != PACK_IDLE) {}                  // 上一份還在存：不收新的，回 -1
+  if (packStage != PACK_IDLE) {                   // 上一份還在存：不收新的，回 -1
+    if (id == packDoneId) return;                 // 同一份重送的：存完會回覆
+  }
   else if (strstr(msg, "\"reset\":true")) {            // 恢復預設貝貝：重開機後也維持
     bool gone = !lookStorage || !LittleFS.exists(PET_FILE) || LittleFS.remove(PET_FILE);
     if (gone) {
@@ -377,7 +379,8 @@ void receiveLook(const char *msg) {
       if (!offset) { packId = id; packGot = 0; packTotal = strtoul(totalKey + 8, nullptr, 10); }
       if (packId == id && offset == packGot && packTotal && packTotal <= PACK_MAX) {
         int n = decode64(data + 7, packBuf + packGot, packTotal - packGot);
-        if (n > 0) {
+        const char *lenKey = strstr(msg, "\"n\":");   // 這一塊該有幾個位元組；途中掉了字就不收，網頁會重送同一塊
+        if (n > 0 && (!lenKey || strtoul(lenKey + 4, nullptr, 10) == (unsigned long)n)) {
           packGot += n;
           packAt = millis();
           next = packGot;

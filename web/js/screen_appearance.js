@@ -410,33 +410,63 @@ export async function appearancePixels(stage, bg) {
 // ---------- 傳送 ----------
 const base64 = (bytes) => btoa(String.fromCharCode(...bytes));
 
+const NO_REPLY = '螢幕未回應，請確認兩塊板的連線與韌體後重試';
+const REJECTED = '螢幕無法接收素材，請重試';
+const TRIES = 5;                 // 同一塊最多送幾次
+
 // send(obj)：送一筆訊息（Wi-Fi 或 USB）；listen(fn)：登記接收螢幕回覆的函式
 export async function sendAppearance(send, look, listen, progress) {
   const newId = () => crypto.getRandomValues(new Uint32Array(1))[0] || 1;
-  // 送一塊並等螢幕確認；silent：沒回應時回傳 false（用來辨認舊韌體）
-  const step = (msg, next, ms, silent) => new Promise((resolve, reject) => {
-    const finish = (error, ok = true) => { clearTimeout(timer); listen(null); error ? reject(error) : resolve(ok); };
-    const timer = setTimeout(() => (silent ? finish(null, false) : finish(new Error('螢幕未回應，請確認兩塊板的連線與韌體後重試'))), ms);
+  // 送一筆並等螢幕的下一個回覆；等不到就回傳 null。回覆的 next 小於等於 after 是之前重送留下來的，不算
+  const ask = (msg, ms, after = -1) => new Promise((resolve, reject) => {
+    let timer;
+    const finish = (error, next) => { clearTimeout(timer); listen(null); error ? reject(error) : resolve(next); };
     listen((e) => {
       if (e.evt === 'closed' || (e.evt === 'screen' && !e.online)) finish(new Error('連線中斷，請重新同步'));
-      else if (e.evt === 'lookAck' && e.id === msg.id) {
-        if (e.next === next) finish();
-        else if (silent) finish(null, false);
-        else finish(new Error('螢幕無法接收素材，請重試'));
-      }
+      else if (e.evt === 'lookAck' && e.id === msg.id && (e.next < 0 || e.next > after)) finish(null, e.next);
     });
-    Promise.resolve(send(msg)).catch(() => finish(new Error('傳送失敗，請確認連線後重試')));
+    timer = setTimeout(() => finish(null, null), ms);
+    if (msg.cmd) Promise.resolve(send(msg)).catch(() => finish(new Error('傳送失敗，請確認連線後重試')));
   });
 
-  const { pack: data } = look, id = newId();
-  for (let at = 0; at < data.length;) {
-    const end = Math.min(data.length, at + CHUNK), last = end === data.length;
-    const msg = { cmd: 'look', id, v: 2, total: data.length, offset: at, b64: base64(data.subarray(at, end)) };
-    // 最後一塊：螢幕要存檔和解壓縮，等久一點
-    const ok = await step(msg, end, last ? 25000 : at ? 4500 : 2500, at === 0);
-    if (!ok) return sendLegacy(await look.legacy(), newId(), step, progress);
-    at = end;
-    progress(Math.min(99, Math.floor((100 * at) / data.length)));
+  const { pack: data } = look;
+  // 傳完整份。成功回傳 'ok'；第一塊就不收（舊韌體）回傳 'old'；中途兩邊對不上、要從頭再傳回傳 'again'
+  const sendAll = async () => {
+    const id = newId();
+    let extra = 0;               // 重送過、可能還會晚到的回覆有幾個
+    for (let at = 0; at < data.length;) {
+      const end = Math.min(data.length, at + CHUNK), last = end === data.length;
+      const msg = { cmd: 'look', id, v: 2, total: data.length, offset: at, n: end - at, b64: base64(data.subarray(at, end)) };
+      let got = false, silent = false, refused = 0, sent = 0;
+      while (!got) {
+        if (sent === (at ? TRIES : 3)) { if (!at) return 'old'; throw new Error(NO_REPLY); }
+        sent++; extra++;
+        // 最後一塊：螢幕要存檔和解壓縮，等久一點
+        const ms = last ? 25000 : 2500;
+        let next = await ask(msg, ms, at);
+        while (next === -1 && extra > 1 && sent === 1) { extra--; next = await ask({ id }, ms, at); }   // 上一塊重送的回覆晚到
+        if (next === null) { silent = true; continue; }
+        extra--;
+        if (next === end) got = true;
+        else if (next !== -1) return 'again';                 // 這一塊少了幾個字，螢幕記的位置已經不對
+        else if (silent && at && !last) got = true;           // 其實上次就收到了，只是回覆沒傳回來
+        else if (++refused === 2 || last) return at ? 'again' : 'old';
+      }
+      at = end;
+      progress(Math.min(99, Math.floor((100 * at) / data.length)));
+    }
+    return 'ok';
+  };
+
+  let result = await sendAll();
+  for (let i = 0; i < 3 && result === 'again'; i++) result = await sendAll();
+  if (result === 'again') throw new Error(REJECTED);
+  if (result === 'old') {
+    const step = async (msg, next, ms) => {
+      const got = await ask(msg, ms);
+      if (got !== next) throw new Error(got === null ? NO_REPLY : REJECTED);
+    };
+    return sendLegacy(await look.legacy(), newId(), step, progress);
   }
   progress(100);
 }
