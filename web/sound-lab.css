@@ -82,3 +82,24 @@ table { border-collapse: separate; border-spacing: 4px; font-size: .92rem; }
   .device { width: min(100%, 300px); }
   .pets { grid-template-columns: repeat(5, minmax(0, 1fr)); }
 }
+
+/* 系統音效 */
+.ui { margin: .8rem auto 0; max-width: 520px; padding: 12px 16px; border-radius: 16px; background: var(--card); border: 1px solid var(--line); min-height: 172px; }
+.ui > div:first-child { display: flex; justify-content: space-between; align-items: center; font-size: .92rem; color: var(--muted); }
+.ui > div:first-child i { width: 44px; height: 24px; border-radius: 12px; background: var(--line); position: relative; transition: background .15s; }
+.ui > div:first-child i::after { content: ""; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: #fff; transition: left .15s; }
+.ui > div:first-child i.on { background: var(--accent); } .ui > div:first-child i.on::after { left: 23px; }
+.ui .btn { display: block; text-align: center; margin: 10px 0; padding: .55rem; border-radius: 12px; background: var(--accent); color: #fff; font-weight: 700; transition: transform .1s; } .ui .btn.down { transform: scale(.95); filter: brightness(.85); }
+.ui .bar { margin: 0 0 6px; } .ui p { margin: 0; font-size: .95rem; min-height: 1.6em; }
+.sys { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px 14px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.sys small { display: block; color: var(--muted); font-size: .88rem; line-height: 1.45; }
+.vers { display: flex; flex-wrap: wrap; gap: 6px; } .ver { display: flex; }
+.ver button { padding: .3rem .7rem; font-size: .9rem; } .ver button:first-child { display: flex; align-items: center; gap: 5px; border-radius: 12px 0 0 12px; border-right: 0; } .ver button:last-child { border-radius: 0 12px 12px 0; min-width: 44px; }
+.ver svg { width: 12px; height: 12px; fill: var(--accent); }
+@media (max-width: 1100px) { .sys { grid-template-columns: minmax(0, 1fr); } }
+.system .stage { height: min(46vh, 460px); }
+@media (max-width: 860px) { /* 按鈕很長一排，畫面黏在上面才看得到 */
+  .system .show { position: sticky; top: 0; z-index: 2; margin: 0 -16px; padding: 8px 16px; background: var(--ground); border-bottom: 1px solid var(--line); }
+  .system .stage { height: 130px; min-height: 0; } .system .device { width: 210px; padding: 8px; }
+  .system .ui { min-height: 0; margin-top: 6px; padding: 8px 12px; } .system .ui .btn { margin: 6px 0; padding: .3rem; } .system .now { margin: 4px 0 0; min-height: 1.6em; font-size: 1rem; }
+}

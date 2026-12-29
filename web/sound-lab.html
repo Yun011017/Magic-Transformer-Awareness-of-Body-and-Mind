@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>九隻角色聲音試聽室</title>
-  <meta name="claude:search" content="魔法變身器九隻魔法生物的聲音試聽室。可以逐隻比較兩款叫聲和一款動作音，看 3D 角色搭配聲音演出，比較同一動作換角色、同一角色換表情，做隨機盲聽測驗，再把選好的版本匯出成 JSON。淡紫色頁面，附第一版的 18 個音效。" />
+  <meta name="claude:search" content="魔法變身器九隻魔法生物的聲音試聽室。可以逐隻比較兩款叫聲和一款動作音，看 3D 角色搭配聲音演出，比較同一動作換角色、同一角色換表情，做隨機盲聽測驗，再把選好的版本匯出成 JSON。淡紫色頁面，另有九隻共用的系統音效，附第一版的 18 個音效。" />
   <link rel="stylesheet" href="sound-lab.css" />
   <!-- 模組版本號要和 pets.html 一致，瀏覽器才不會拿到暫存的舊檔 -->
   <script type="importmap">
@@ -42,6 +42,7 @@
     <nav id="tabs" aria-label="試聽方式">
       <button data-tab="web">網頁動作</button>
       <button data-tab="screen">螢幕動作</button>
+      <button data-tab="system">系統音效</button>
       <button data-tab="pick">選叫聲</button>
       <button data-tab="compare">換角色、換表情</button>
       <button data-tab="blind">盲聽</button>
@@ -54,6 +55,12 @@
     <section class="show" id="show">
       <div class="stage" id="stage"><p id="stageMsg">3D 角色載入中，聲音可以先聽</p></div>
       <div class="device" id="device3" hidden><canvas id="screen" width="466" height="466" aria-label="圓形螢幕，可以點、撫摸和拖曳"></canvas><p id="screenMsg" role="status">圓形螢幕載入中…</p></div>
+      <div class="ui" id="ui" hidden aria-label="網頁畫面示範">
+        <div><span id="uiChip"></span><i id="uiSwitch"></i></div>
+        <span class="btn" id="uiBtn"></span>
+        <div class="bar"><i id="uiBar"></i></div>
+        <p id="uiText"></p>
+      </div>
       <p class="now" id="now"></p>
     </section>
 
@@ -66,6 +73,14 @@
       <div class="moves" id="moves"></div>
       <div class="row"><button id="smallBtn">模擬小喇叭</button><span id="smallNote">濾掉低音和最高的聲音，接近小喇叭的感覺。實機要接上喇叭後再調。</span></div>
       <label class="note">備註（哪個動作對不上、哪一聲太大…）<textarea id="note2" rows="2"></textarea></label>
+    </div>
+    <div data-page="system" hidden>
+      <h2>系統音效</h2>
+      <p>九隻角色共用，換角色意思也一樣。按播放會同時演畫面，聽過再選一版。</p>
+      <div class="row" id="sysDev"><button data-dev="web">在網頁上</button><button data-dev="screen">在圓形螢幕上</button></div>
+      <div class="row"><button data-all="A">全部選水晶</button><button data-all="B">全部選軟糖</button><span class="timing" id="sysCount"></span><button id="sysSmall">模擬小喇叭</button></div>
+      <div id="sysList"></div>
+      <label class="note">備註（哪一聲太吵、太像警報…）<textarea id="sysNote" rows="2"></textarea></label>
     </div>
     <div data-page="pick" hidden>
       <div id="petHead"></div>

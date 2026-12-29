@@ -4,6 +4,7 @@ import { VOICES, MOODS, SCHEMA_VERSION, SOUND_PACK, perform, moodLevel } from '.
 import { render } from './synth.js';
 import { play, stop, setVolume, setSmallSpeaker } from './player.js';
 import { ScreenView } from './screen_view.js';
+import { SYSTEM, SETS, GROUPS, versionsOf, systemLayers } from './system.js';
 import { CLASSIC, playClassic, stopClassic } from './classic.js';
 
 const $ = (id) => document.getElementById(id);
@@ -16,7 +17,7 @@ const FMT = { pitch: (v) => `${v > 0 ? '+' : ''}${v} 半音`, speed: (v) => `${M
 const PLAY = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4v16l13-8z"/></svg>';
 
 // ---------- 保存 ----------
-const blank = () => ({ pack: SOUND_PACK, volume: 60, pet: PETS[0].id, picks: {}, tune: {}, favs: [], blind: [], timing: 'peak', small: true });
+const blank = () => ({ pack: SOUND_PACK, volume: 60, pet: PETS[0].id, picks: {}, tune: {}, favs: [], blind: [], timing: 'peak', small: true, sys: {}, sysNote: '' });
 let S = blank();
 try { const d = JSON.parse(localStorage.getItem(KEY)) || {}; S = { ...S, ...clean(d.pack === SOUND_PACK ? d : notesOnly(d)) }; } catch {}
 function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch {} }
@@ -33,6 +34,8 @@ function clean(d) {
   if (Object.hasOwn(VOICES, d.pet)) r.pet = d.pet;
   if (['start', 'peak'].includes(d.timing)) r.timing = d.timing;
   if (typeof d.small === 'boolean') r.small = d.small;
+  if (d.sys) { r.sys = {}; for (const k in SYSTEM) if (versionsOf(k).includes(d.sys[k])) r.sys[k] = d.sys[k]; }
+  if (d.sysNote) r.sysNote = String(d.sysNote).slice(0, 500);
   if (d.picks) {
     r.picks = {};
     for (const id in VOICES) { const p = d.picks[id]; if (p) r.picks[id] = { voice: ['A', 'B'].includes(p.voice) ? p.voice : null, action: ['keep', 'change'].includes(p.action) ? p.action : null, screen: ['keep', 'change'].includes(p.screen) ? p.screen : null, note: String(p.note || '').slice(0, 500) }; }
@@ -52,7 +55,7 @@ const layersOf = (id, slot) => (slot === 'act' ? VOICES[id].action : VOICES[id].
 // ---------- 播放 ----------
 let lit = null;
 function light(btn) { lit?.classList.remove('playing'); lit = btn || null; lit?.classList.add('playing'); }
-function silence() { queue++; show = null; hops = null; stop(); stopClassic(); light(null); }
+function silence() { queue++; show = null; hops = null; stopUi(); stop(); stopClassic(); light(null); }
 function sound(id, slot, { mood = 'greet', aux, level = 1, btn, layers, tag = '' } = {}) {
   const key = `${id}:${slot}`, t = tuneOf(key);
   if (btn) light(btn);
@@ -161,7 +164,7 @@ const SCREEN_MOVES = [
   ['listen', '原地歪頭聆聽', '刻意安靜，像在等你說話'],
 ];
 function screenEvent(e, data) {
-  if (dev !== 'screen') return;
+  if (dev !== 'screen' || tab === 'system') return; // 系統音效頁只聽系統的聲音
   if (e === 'act') beginSign('screen', data.afterTap); // 點一下時已經叫過，招牌動作只留動作音
   else if (e === 'progress') { if (show?.d === 'screen') { progress(data); if (data >= 1) show = null; } }
   else if (e === 'tap') { show = null; if (performance.now() - lastCall > 800) { lastCall = performance.now(); call('happy', '叫聲：被點到，開心'); } }
@@ -174,7 +177,7 @@ function screenEvent(e, data) {
 let lastCall = 0;
 function screenMove(m) { silence(); lastCall = 0; if (view?.ready) view.play(m); }
 async function openScreen() {
-  view ||= new ScreenView($('screen'), screenEvent);
+  view ||= new ScreenView($('screen'), screenEvent, sysEvent);
   if (view.id === S.pet && view.ready) return;
   $('screenMsg').hidden = false; $('screenMsg').textContent = '圓形螢幕載入中…';
   try { if (await view.setPet(S.pet)) $('screenMsg').hidden = true; } catch (err) { console.error(err); view.id = null; $('screenMsg').textContent = '圓形螢幕載入失敗，請重新整理再試'; }
@@ -233,6 +236,91 @@ async function load3D() {
     $('stageMsg').textContent = '這個瀏覽器開不了 3D 畫面，聲音仍可正常試聽';
   }
 }
+
+// ---------- 系統音效：九隻共用。網頁用小面板示範，螢幕讓螢幕程式走到那個狀態 ----------
+let tab = 'web', sysDev = 'web', sysNow = null, uiTimers = [];
+const NUM = SETS, sysPick = (k) => S.sys[k] || null;
+function sysSound(key, o = {}, text = SYSTEM[key].name) {
+  const set = sysNow?.set || 'A', gain = SYSTEM[key].level;
+  if (set === 'O' && SYSTEM[key].old) { const [kind, i] = SYSTEM[key].old; stop(); playClassic(kind, key === 'breath' && o.phase === 'out' ? 1 : i); } else {
+    const v = set === 'O' ? 'A' : set;
+    play(`sys:${v}:${key}:${o.step ?? ''}${o.phase ?? ''}${o.ms ?? ''}`, systemLayers(key, v, o), { gain });
+  }
+  caption(text);
+}
+const PHASE = { in: ['吸氣，漸漸升高', 4000], out: ['吐氣，漸漸降低', 6000] };
+function sysEvent(e, data) {
+  if (tab !== 'system' || dev !== 'screen' || !sysNow) return;
+  const k = sysNow.key;
+  if (e === 'beat') { if (k === 'heart') sysSound('heart', { step: data }, `心跳${['', '，GSR 有變化', '，GSR 變化明顯'][data]}`); return; }
+  if (e === 'hold') { if (k === 'breath') caption('停住，安靜'); return; }
+  if (PHASE[e]) { if (k === 'breath') sysSound('breath', { phase: e, ms: PHASE[e][1] }, PHASE[e][0]); return; }
+  if (e === k || (k === 'breath' && e === 'calm')) sysSound(e);
+}
+// 網頁這邊的畫面示範：文字照主畫面的，不會真的連線或傳資料
+function stopUi() { uiTimers.forEach(clearTimeout); uiTimers = []; sysNow = null; }
+function ui(o) {
+  if ('chip' in o) $('uiChip').textContent = o.chip;
+  if ('btn' in o) $('uiBtn').textContent = o.btn;
+  if ('text' in o) $('uiText').textContent = o.text;
+  if ('bar' in o) $('uiBar').style.width = `${o.bar}%`;
+  if ('on' in o) { $('uiSwitch').classList.toggle('on', o.on); }
+  $('uiBtn').classList.toggle('down', !!o.down);
+}
+const base0 = { chip: '螢幕未連線', btn: '同步到變身器螢幕', text: '', bar: 0, on: false };
+const linked = { ...base0, chip: 'Wi-Fi 已連線' };
+const say = (key, o, text) => () => sysSound(key, o, text);
+const hello = () => face('happy', 1800);
+const other = () => PETS[(PETS.findIndex((p) => p.id === S.pet) + 1) % PETS.length].id;
+const WEB_UI = {
+  tap: [[0, linked], [500, { down: true }, say('tap')], [650, {}]],
+  on: [[0, { ...linked, btn: '模擬小喇叭' }], [500, { on: true }, say('on')]],
+  off: [[0, { ...linked, on: true }], [500, { on: false }, say('off')]],
+  change: [[0, { ...linked, text: '換角色' }, () => stage?.setPet(other())], [900, {}, () => { stage?.setPet(S.pet); hello(); sysSound('change'); }]],
+  link: [[0, { ...base0, chip: '連線中…' }], [1000, { chip: 'Wi-Fi 已連線' }, say('link')]],
+  unlink: [[0, linked], [900, { chip: '螢幕未連線' }, say('unlink')]],
+  send: [[0, { ...linked, btn: '同步中…', text: '準備素材…' }], ...[25, 50, 75].map((n, i) => [700 * (i + 1), { text: `同步中 ${n}%`, bar: n }, say('send', { step: i }, `同步中 ${n}%`)]), [2800, { text: '同步中 99%', bar: 99 }]],
+  done: [[0, { ...linked, btn: '同步中…', text: '同步中 90%', bar: 90 }], [900, { btn: '同步到變身器螢幕', text: '✓ 螢幕已收到這套搭配', bar: 100 }, () => { hello(); sysSound('done'); }]],
+  set: [[0, { ...linked, btn: '套用設定' }], [400, { down: true }], [1000, { text: '✓ 設定已套用' }, say('set')]],
+  fail: [[0, { ...linked, btn: '同步中…', text: '同步中 40%', bar: 40 }], [900, { btn: '重新嘗試', text: '同步失敗。螢幕會維持原本的樣子，這套搭配也還在。', bar: 0 }, say('fail')]],
+  finger: [[0, { ...linked, btn: '開始建立基準（10 秒）', text: '共鳴連結中…請放上手指' }], [900, { text: '✦ 共鳴連結成功！' }, say('finger')]],
+  begin: [[0, { ...linked, btn: '開始建立基準（10 秒）' }], [500, { down: true }], [650, { text: '記錄中，請保持放鬆…' }, say('begin')], ...[1, 2, 3, 4].map((n) => [650 + n * 700, { bar: n * 7 }])],
+  base: [[0, { ...linked, btn: '開始建立基準（10 秒）', text: '記錄中，請保持放鬆…', bar: 85 }], [500, { bar: 93 }], [1000, { btn: '重新建立基準', text: '基準建立好了！我記住你了 ✨', bar: 100 }, () => { hello(); sysSound('base'); }]],
+};
+async function playSys(key, set) {
+  silence();
+  sysNow = { key, set };
+  for (const b of document.querySelectorAll('#sysList [data-ver]')) b.classList.toggle('playing', b.dataset.ver === `${key}:${set}`);
+  if (dev === 'screen') { try { await view?.playSys(key, other()); } catch (err) { console.error(err); $('now').textContent = '這個畫面載入失敗，請再按一次'; } return; }
+  stage?.pet && setFace('calm', null);
+  for (const [t, o, run] of WEB_UI[key]) uiTimers.push(setTimeout(() => { ui(o); run?.(); }, t));
+}
+function choose(key, set) { if (S.sys[key] === set) delete S.sys[key]; else S.sys[key] = set; save(); renderSystem(); }
+function renderSystem() {
+  const list = Object.keys(SYSTEM).filter((k) => SYSTEM[k].on.includes(sysDev)), n = Object.keys(SYSTEM).filter(sysPick).length;
+  for (const b of $('sysDev').children) { b.classList.toggle('on', b.dataset.dev === sysDev); b.setAttribute('aria-pressed', b.dataset.dev === sysDev); }
+  $('sysCount').textContent = `已選 ${n}／${Object.keys(SYSTEM).length}`;
+  $('sysList').replaceChildren(...Object.entries(GROUPS).flatMap(([g, title]) => {
+    const keys = list.filter((k) => SYSTEM[k].group === g);
+    return keys.length ? [el('h3', { className: 'sub', textContent: title }), ...keys.map((k) => {
+      const d = SYSTEM[k], row = el('div', { className: 'vers' });
+      for (const v of versionsOf(k)) {
+        const go = el('button', { innerHTML: PLAY, onclick: () => playSys(k, v) }), pick = el('button', { textContent: NUM[v], className: sysPick(k) === v ? 'on' : '', onclick: () => choose(k, v) });
+        go.append(el('span', { textContent: NUM[v] })); go.dataset.ver = `${k}:${v}`; go.setAttribute('aria-label', `播放${d.name}，${NUM[v]}`);
+        if (sysNow?.key === k && sysNow.set === v) go.classList.add('playing');
+        pick.textContent = sysPick(k) === v ? '已選' : '選'; pick.setAttribute('aria-label', `${d.name}選${NUM[v]}`); pick.setAttribute('aria-pressed', sysPick(k) === v);
+        row.append(el('span', { className: 'ver' }, go, pick));
+      }
+      return el('article', { className: 'sys' }, el('div', {}, el('b', { textContent: d.name }), el('small', { textContent: d.when })), row);
+    })] : [];
+  }));
+  $('sysNote').value = S.sysNote;
+  $('sysSmall').hidden = sysDev !== 'screen'; $('sysSmall').classList.toggle('on', S.small); $('sysSmall').setAttribute('aria-pressed', S.small);
+}
+for (const b of $('sysDev').children) b.onclick = () => { sysDev = b.dataset.dev; openTab('system'); };
+for (const b of document.querySelectorAll('[data-all]')) b.onclick = () => { for (const k in SYSTEM) S.sys[k] = b.dataset.all; save(); renderSystem(); };
+$('sysNote').oninput = (e) => { S.sysNote = e.target.value.slice(0, 500); save(); };
+$('sysSmall').onclick = () => { S.small = !S.small; setSmallSpeaker(S.small); save(); renderSystem(); };
 
 // ---------- 逐隻選聲 ----------
 function choosePet(id, quiet = true) {
@@ -367,15 +455,19 @@ function renderSummary() {
     return el('tr', {}, el('td', {}, el('button', { textContent: p.name, onclick: () => { choosePet(p.id); openTab('pick'); } })), el('td', { textContent: k.voice ? `${k.voice} ${VOICES[p.id].call[k.voice].name}${tuned(`${p.id}:${k.voice}`)}` : '還沒選' }),
       ...['action', 'screen'].map((x) => el('td', { textContent: { keep: '保留', change: '需要修改' }[k[x]] || '還沒選' })), el('td', { textContent: k.note }));
   });
+  const sys = Object.entries(SYSTEM).map(([k, d]) => el('tr', {}, el('td', { textContent: d.name }), el('td', { textContent: d.on.map((x) => ({ web: '網頁', screen: '螢幕' })[x]).join('、') }), el('td', { textContent: SETS[S.sys[k]] || '還沒選' })));
   $('summary').replaceChildren(el('h2', { textContent: `已選定 ${done}／9 隻的叫聲` }), el('p', { textContent: '選完後把 JSON 傳給 Claude，就會照這份接到網站和圓形螢幕。' }),
-    el('table', { className: 'list' }, el('thead', {}, el('tr', {}, ...['角色', '叫聲', '網頁動作音', '螢幕動作音', '備註'].map((t) => el('th', { textContent: t })))), el('tbody', {}, ...rows)));
+    el('table', { className: 'list' }, el('thead', {}, el('tr', {}, ...['角色', '叫聲', '網頁動作音', '螢幕動作音', '備註'].map((t) => el('th', { textContent: t })))), el('tbody', {}, ...rows)),
+    el('h3', { className: 'sub', textContent: '系統音效' }), el('table', { className: 'list' }, el('thead', {}, el('tr', {}, ...['時機', '用在', '選擇'].map((t) => el('th', { textContent: t })))), el('tbody', {}, ...sys)));
+  if (S.sysNote) $('summary').append(el('p', { textContent: `備註：${S.sysNote}` }));
 }
 function exported() {
   const tune = (k) => { const t = tuneOf(k); return { gain: t.gain, pitchSemitones: t.pitch, speed: t.speed }; };
   return JSON.stringify({
     type: 'magic-pet-voice-picks', schemaVersion: SCHEMA_VERSION, soundPackVersion: SOUND_PACK, callTiming: S.timing,
     pets: PETS.map(({ id }) => { const p = pickOf(id); return { petId: id, voiceId: p.voice && `${id}.call.${p.voice}`, ...(p.voice && tune(`${id}:${p.voice}`)), action: { voiceId: `${id}.action`, decision: p.action, ...tune(`${id}:act`) }, screenAction: { voiceId: `${id}.screen`, decision: p.screen }, note: p.note }; }),
-    lab: { picks: S.picks, tune: S.tune, favs: S.favs, blind: S.blind, timing: S.timing },
+    system: { voices: Object.fromEntries(Object.keys(SYSTEM).map((k) => [k, S.sys[k] || null])), sets: SETS, note: S.sysNote },
+    lab: { sys: S.sys, sysNote: S.sysNote, picks: S.picks, tune: S.tune, favs: S.favs, blind: S.blind, timing: S.timing },
   }, null, 2);
 }
 function importText(text) {
@@ -433,8 +525,13 @@ $('classic').append(...CLASSIC.flatMap((c) => [el('h3', { textContent: c.name })
 function openTab(id) {
   silence();
   for (const b of $('tabs').children) { b.classList.toggle('on', b.dataset.tab === id); b.setAttribute('aria-current', b.dataset.tab === id ? 'page' : 'false'); }
-  const moves = id === 'web' || id === 'screen', withPet = moves || id === 'pick' || id === 'compare';
-  dev = id === 'screen' ? 'screen' : 'web';
+  tab = id;
+  const moves = id === 'web' || id === 'screen', withPet = moves || id === 'system' || id === 'pick' || id === 'compare';
+  dev = id === 'screen' || (id === 'system' && sysDev === 'screen') ? 'screen' : 'web';
+  $('main').classList.toggle('system', id === 'system');
+  $('ui').hidden = !(id === 'system' && dev === 'web');
+  if (id === 'system') { ui(base0); renderSystem(); }
+  view?.leaveSys?.();
   for (const s of document.querySelectorAll('[data-page]')) s.hidden = s.dataset.page !== (moves ? 'moves' : id);
   $('show').hidden = document.querySelector('.side').hidden = !withPet; // 盲聽時不能看到角色
   $('main').classList.toggle('solo', !withPet);
