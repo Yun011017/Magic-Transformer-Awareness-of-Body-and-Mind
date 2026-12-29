@@ -35,6 +35,7 @@
 #include "heart_rate.h"
 #include "tick_guard.h"
 #include "wear_detect.h"
+#include "ws_join.h"
 
 #if ENABLE_WS2812
 #include <Adafruit_NeoPixel.h>
@@ -155,6 +156,10 @@ void showRainbow(uint32_t el, uint32_t turnMs, uint8_t level) {
 #endif
 
 // 測試開關存在 saved，當機重開後會照舊
+// 燈環測試：亮度（0～255，-1 = 用 WS2812_BRIGHT）、不跟著心跳閃。重開就恢復
+volatile int testBright = -1;
+volatile bool testSteady = false;
+
 void applyTests() {
   if (saved.testCpuMhz) setCpuFrequencyMhz(saved.testCpuMhz);
   if (saved.testWifiOff) esp_wifi_stop();
@@ -223,6 +228,7 @@ void feedbackUpdate() {
   if (now - lastLed < LED_INTERVAL_MS) return;
   lastLed = now;
   markStep(STEP_LED);
+  pixels.setBrightness(testBright < 0 ? WS2812_BRIGHT : testBright);
   if (saved.testRingOff) {
     pixels.clear();
   } else if (fbState == FB_IDLE) {
@@ -236,11 +242,21 @@ void feedbackUpdate() {
     // 顏色依 GSR 分級：青綠 → 粉紅 → 紫；亮度在心跳後衰減
     static const uint8_t colors[3][3] = {{40, 220, 200}, {255, 110, 190}, {170, 110, 255}};
     uint32_t since = now - feltAt;   // 和馬達同一拍
-    float glow = since < 400 ? 1.0f - since / 400.0f : 0.0f;
-    float k = 0.15f + 0.85f * glow;
+    // 心跳後慢慢亮、慢慢暗；還沒暗完就來下一拍時，從目前的亮度接著變亮
+    static float glow = 0;
+    float target = testSteady ? 0.5f : since < GLOW_RISE_MS ? 1.0f : 0.0f;
+    float step = (float)LED_INTERVAL_MS / (target > glow ? GLOW_RISE_MS : GLOW_FALL_MS);
+    glow = target > glow ? min(target, glow + step) : max(target, glow - step);
+    float k = GLOW_BASE + (1.0f - GLOW_BASE) * glow;
     const uint8_t* c = colors[gsrLevel()];
     for (int i = 0; i < WS2812_COUNT; i++) pixels.setPixelColor(i, pixels.Color(c[0] * k, c[1] * k, c[2] * k));
   }
+  // 顏色沒變就不重送；每秒還是送一次，萬一有一顆收錯會改回來
+  static uint8_t sent[WS2812_COUNT * 3];
+  static uint32_t sentAt = 0;
+  if (memcmp(sent, pixels.getPixels(), sizeof(sent)) == 0 && now - sentAt < 1000) return;
+  memcpy(sent, pixels.getPixels(), sizeof(sent));
+  sentAt = now;
   pixels.show();
 #endif
 }
@@ -287,6 +303,8 @@ String screenStatusJson() {
 }
 
 // ---------- WebSocket ----------
+WsJoin<SETTINGS_MAX_LEN> wsJoin;   // 角色素材一塊約 1440 字，常會分兩個封包到
+
 void onWsEvent(AsyncWebSocket* server, AsyncWebSocketClient* client, AwsEventType type,
                void* arg, uint8_t* data, size_t len) {
   if (type == WS_EVT_CONNECT) {
@@ -300,8 +318,9 @@ void onWsEvent(AsyncWebSocket* server, AsyncWebSocketClient* client, AwsEventTyp
     }
   } else if (type == WS_EVT_DATA) {
     AwsFrameInfo* info = (AwsFrameInfo*)arg;
-    if (info->final && info->index == 0 && info->len == len && info->opcode == WS_TEXT && len <= SETTINGS_MAX_LEN) {
-      String msg((const char*)data, len);
+    const char* whole = info->final && info->opcode == WS_TEXT ? wsJoin.add(client->id(), info->index, info->len, data, len) : nullptr;
+    if (whole) {
+      String msg(whole, (size_t)info->len);
       if (msg.startsWith("{\"cmd\":\"look\",")) {
         lookAt = millis();
         if (screenClientId) ws.text(screenClientId, msg);   // 穿搭素材分塊轉給螢幕
@@ -396,6 +415,18 @@ void setupServer() {
              (unsigned)(saved.crashUptimeMs / 1000), (unsigned)(tg.osJumps + tg.timerJumps + tg.stalls));
     req->send(200, "application/json", buf);
   });
+  // 測試用：/api/test?motor=0&ring=0 關掉馬達、燈環，1 打開；當機重開後保留，斷電才恢復
+  // bright=10 改燈環亮度，steady=1 不跟著心跳閃，重開就恢復
+  server.on("/api/test", HTTP_GET, [](AsyncWebServerRequest* req) {
+    if (req->hasParam("motor")) saved.testMotorOff = req->getParam("motor")->value() == "0";
+    if (req->hasParam("ring")) saved.testRingOff = req->getParam("ring")->value() == "0";
+    if (req->hasParam("bright")) testBright = constrain(req->getParam("bright")->value().toInt(), 0, 50);
+    if (req->hasParam("steady")) testSteady = req->getParam("steady")->value() == "1";
+    char buf[96];
+    snprintf(buf, sizeof(buf), "{\"motor\":%d,\"ring\":%d,\"bright\":%d,\"steady\":%d}", !saved.testMotorOff, !saved.testRingOff,
+             testBright < 0 ? WS2812_BRIGHT : testBright, testSteady);
+    req->send(200, "application/json", buf);
+  });
   server.onNotFound([](AsyncWebServerRequest* req) { req->send(404, "text/plain", "Not found"); });
   server.begin();
 }
@@ -466,6 +497,10 @@ void loop() {
     gsrSmooth = gsrSmooth < 0 ? gsrV : gsrSmooth * 0.9f + gsrV * 0.1f;
     pulseLevel = digitalRead(PIN_PULSE);
     markStep(STEP_DETECT);
+    // 接著電腦才算 USB；電池、行動電源、充電器都算電池。偶爾會瞬間讀錯，所以要連續 3 秒
+    static uint32_t pluggedAt = 0;
+    if (Serial.isPlugged()) pluggedAt = now;
+    wear.setBattery(now - pluggedAt > 3000);
     wear.onGsr(gsrV, elapsed);
     wear.update(now);
 

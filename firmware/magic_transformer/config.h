@@ -29,7 +29,11 @@
 #define ENABLE_SPEAKER 0
 #endif
 #define WS2812_COUNT 16   // 圓形燈環 16 顆
-#define WS2812_BRIGHT 25  // 0～255，與 STEP 11 的 MAX_BRIGHTNESS 相同
+// 0～255。原本和 STEP 11 相同是 25，但用電池時燈環會干擾脈搏訊號（心率停住 20 多秒），所以調暗
+#define WS2812_BRIGHT 10
+#define GLOW_BASE 0.35f     // 兩次心跳之間的亮度（1 = 最亮）
+#define GLOW_RISE_MS 200    // 心跳時慢慢變亮、變暗的時間，不要突然閃，電流才不會跳動
+#define GLOW_FALL_MS 500
 
 // 震動馬達：沒有 3 V 穩壓器，馬達正端接 5 V，以 PWM 限制平均電壓（STEP 12）
 #define MOTOR_PWM_MIN 102  // 40%，約 2 V
@@ -129,6 +133,7 @@
 #define WEAR_COLD_MISSES 3     // 其中最多幾個有漏拍
 #define GSR_SURE_WORN_V 3.225f // 穩定後一直低於這個電壓（V），開機後還沒看過沒戴的電壓時就當作戴著（實測沒戴 3.243～3.256、戴著 3.10～3.23）
 #define GSR_OFF_TYPICAL_V 3.243f // 不知道沒戴時的電壓時，用這個判斷拿下來
+#define GSR_OFF_BATTERY_V 3.37f  // 同上，用電池時（5 V 約高 4%，實測沒戴 3.34～3.39）
 #define GSR_SURE_WORN_S 5.0f   // 要連續低這麼多秒，而且沒有在往上升
 #define GSR_COLD_STEP_S 5.0f   // 每隔這麼多秒看指套電壓升了多少
 #define GSR_COLD_RISE 0.008f   // 升不到這麼多（V）就算穩定（實測通電後約 1 分鐘）
