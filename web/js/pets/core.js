@@ -350,7 +350,7 @@ export class Creature {
     this.blinkAt -= dt;
     let open = 1;
     if (this.blinkAt < 0) { open = 0; if (this.blinkAt < -0.13) this.blinkAt = 2.5 + Math.random() * 3; }
-    const happyEyes = (this.w.happy > 0.5 && t % 2.4 < 1.7) || P.r > 0.35 || (this.singing && t % 3.2 < 2.2);
+    const happyEyes = (this.w.happy > 0.5 && t % 2.4 < 1.7) || P.r > 0.35 || (!!this.singing && t % 3.2 < 2.2);
     // 打瞌睡：多半閉著眼，偶爾撐開一半；好奇：眼睛睜大不眨
     const mood = this.w.calm > 0.6 && !happyEyes ? this.mood : null;
     const drowsy = mood === 'sleep' && t % 6 < 1.6;
@@ -384,7 +384,7 @@ export class Creature {
     const bs = 1 + rosy * 0.3;
     for (const b of F.blush.children) b.scale.set(1.1 * bs, 0.9 * bs, 1);
     F.closed.visible = !open && !smile;
-    F.happy.visible = smile;
+    F.happy.visible = !!smile;
   }
 
   dispose() {

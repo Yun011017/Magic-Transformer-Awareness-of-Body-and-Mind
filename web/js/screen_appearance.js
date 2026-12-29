@@ -42,6 +42,8 @@ const CLIPS = [
   { key: 'act', act: true, state: 'calm', arousal: 0.2, face: {} },
 ];
 const isMove = (c) => c.side || c.act;
+// 加長動作（第二份素材，順序和 CLIP_SHOW、CLIP_TURN 相同）：網頁上的招牌表演（species/*.js 的 P.act）、轉身看造型
+const SHOW_N = 45, TURN_N = 17, TURN = 0.95, TURN_MS = 4200;
 
 // ---------- 拍攝 ----------
 function pose(stage, t, dt, yaw = 0, extra) {
@@ -58,10 +60,10 @@ function pose(stage, t, dt, yaw = 0, extra) {
 
 // 眼睛本來跟著臉的弧度往外偏，拍的時候轉向正前方，兩眼的反光一致才像在看你
 const turn = new Quaternion();
-function lookAhead(m) {
+function lookAhead(m, k = 1) {
   for (const e of m.faceParts?.eyes || []) {
     e.parent.getWorldQuaternion(turn);
-    e.quaternion.slerp(turn.invert(), 0.75);
+    e.quaternion.slerp(turn.invert(), 0.75 * k);
     e.updateMatrixWorld(true);
   }
 }
@@ -134,9 +136,82 @@ function playMove(stage, c, eyes, shot) {
   eyes.forEach(([e, q, p]) => { e.quaternion.copy(q); e.position.copy(p); });
 }
 
+// ---------- 加長動作 ----------
+// 擺出表演進度 k 的姿勢。呼吸和漂浮由螢幕算，所以扣掉同一時刻平常的樣子
+function showPose(stage, k, t, dt) {
+  const m = stage.pet, dur = m.actDur;
+  m.actDur = 1e9; m.blinkAt = 9;
+  m.act = -1; m.update(0, t);
+  const y = m.motion.position.y - m.hover, sc = m.motion.scale.clone();
+  m.act = k; m.update(dt, t);
+  m.actDur = dur;
+  m.motion.position.y -= y; m.motion.scale.divide(sc);
+  m.root.updateMatrixWorld(true);
+  for (const w of stage.worn.values()) { w.obj.userData.sway?.(t, dt); tickDrape(w.obj, t, dt); }
+}
+// 每一格放在哪個進度：動得多的地方拍密一點，轉圈才不會疊影
+function showFrames(m, n) {
+  const N = 240, nodes = [], was = new Map(), sum = [0], v = new Vector3(), q = new Vector3(), size = new Vector3();
+  m.root.traverse((o) => { if (o.isMesh && o.userData.pet) { o.geometry.computeBoundingBox(); nodes.push([o, o.geometry.boundingBox.max.clone(), size.copy(o.geometry.boundingBox.min).clone()]); } });
+  return (go) => {
+    for (let i = 0; i <= N; i++) {
+      go(i / N);
+      let d = 0;
+      for (const [o, a, b] of nodes) for (const [j, p] of [[0, a], [1, b]]) {
+        v.copy(p).applyMatrix4(o.matrixWorld);
+        const key = o.uuid + j, old = was.get(key);
+        if (old) d = Math.max(d, q.copy(v).sub(old).length()), old.copy(v); else was.set(key, v.clone());
+      }
+      if (i) sum.push(sum[i - 1] + Math.min(d, 0.12) + 0.004);
+    }
+    return Array.from({ length: n }, (_, i) => { const want = (sum[N] * i) / (n - 1); let k = 0; while (k < N && sum[k] < want - 1e-9) k++; return k / N; });
+  };
+}
+// 依序擺好加長動作的每一格，呼叫 shot(第幾個動作, i, more)
+function playExtra(stage, shot, plan) {
+  const m = stage.pet, eyes = (m.faceParts?.eyes || []).map((e) => [e, e.quaternion.clone()]), T = 2, front = new Vector3();
+  const root = m.root.rotation.y, soft = [], start = () => {
+    m.w = { calm: 1, happy: 0, comfort: 0 };
+    m.state = 'calm'; m.stateT = 3; m.arousal = m.arousalTarget = 0.2; m.react = m.act = -1; m.glow = 0; m.mood = null; m.singing = null;
+    for (let i = 0; i < 40; i++) showPose(stage, -1, T - 2 + i * 0.05, 0.05);
+  };
+  const eyesAt = () => {
+    eyes.forEach(([e, q]) => e.quaternion.copy(q));
+    m.root.updateMatrixWorld(true);
+    front.setFromMatrixColumn((m.faceParts?.face || m.root).matrixWorld, 2).normalize();
+    lookAhead(m, Math.max(0, Math.min(1, (front.z - 0.6) / 0.35)));
+    for (const x of m.crystals) x.material.emissiveIntensity = 0.24;
+  };
+  // 半透明的泡泡、光環：圖上沒有半透明，拍的時候畫濃一點才留得住
+  for (const { obj } of m.props) obj.traverse((o) => { if (o.material?.transparent && o.material.opacity < 0.6) { soft.push([o.material, o.material.opacity]); o.material.opacity = 0.72; } });
+  start();
+  plan.at ||= showFrames(m, SHOW_N)((k) => showPose(stage, k, T, 0));
+  start();
+  const ms = plan.at.map((k) => Math.round((k * m.actDur * 1000) / 10) * 10);
+  plan.at.forEach((k, i) => {
+    const from = i ? plan.at[i - 1] : 0;
+    for (let j = 1; j <= (i ? 3 : 1); j++) showPose(stage, from + ((k - from) * j) / 3 || 0, T, ((k - from) * m.actDur) / 3);
+    if (k >= 1 || k <= 0) showPose(stage, -1, T, 0);
+    const closed = m.faceParts.happy.visible;
+    eyesAt();
+    shot(0, i, { ms: i < plan.at.length - 1 ? ms[i + 1] - ms[i] : 60, face: closed });
+  });
+  start();
+  for (let i = 0; i < TURN_N; i++) {
+    const to = TURN * ((2 * i) / (TURN_N - 1) - 1), from = i ? to - (TURN * 2) / (TURN_N - 1) : 0;
+    for (let j = 1; j <= (i ? 3 : 12); j++) { m.root.rotation.y = root + from + ((to - from) * j) / (i ? 3 : 12); showPose(stage, -1, T, 0.05); }
+    eyesAt();
+    shot(1, i, { ms: 100 });
+  }
+  m.root.rotation.y = root; m.act = -1;
+  for (const [x, o] of soft) x.opacity = o;
+  eyes.forEach(([e, q]) => e.quaternion.copy(q));
+}
+
 function capture(stage, keys) {
   const m = stage.pet, R = stage.renderer;
   const keep = Object.fromEntries(['state', 'stateT', 'react', 'glow', 'arousal', 'arousalTarget', 'mood', 'blinkAt', 'act'].map((k) => [k, m[k]]));
+  stage.stopMove?.();
   const keepW = { ...m.w }, size = R.getSize(new Vector2()), ratio = R.getPixelRatio();
   const hidden = [stage.fx, stage.shadow, stage.ring, stage.ringGlow].map((o) => [o, o.visible]);
   const cam = stage.camera.clone();
@@ -204,6 +279,39 @@ function capture(stage, keys) {
       shots[c][i] = { rgba: g.getImageData(0, 0, cw, ch).data, gems, ms: more?.ms || 0, cut: more?.cut, track: more?.track || [0, 0, 0, 0] };
     }, keys, !!keys);
     Object.assign(out, { w, h, cw, ch, ox, oy, fx, shots, axis, reach });
+    if (keys) return out;
+
+    // 加長動作：同樣的大小，畫布另外算
+    const wide = { ...b }, plan = {};
+    R.setSize(S, S, false);
+    playExtra(stage, () => {
+      R.render(stage.scene, cam);
+      small.clearRect(0, 0, S, S); small.drawImage(R.domElement, 0, 0);
+      const a = small.getImageData(0, 0, S, S).data;
+      for (let y = 0, q = 3; y < S; y++) for (let x = 0; x < S; x++, q += 4) if (a[q] > 60) { wide.x0 = Math.min(wide.x0, x - 1.5); wide.x1 = Math.max(wide.x1, x + 2.5); wide.y0 = Math.min(wide.y0, y - 1.5); wide.y1 = Math.max(wide.y1, y + 2.5); }
+    }, plan);
+    const X = { ox: Math.round(Math.max(0, (b.x0 - wide.x0) * zoom)), oy: Math.round(Math.max(0, (wide.y1 - b.y1) * zoom)) };
+    let r = Math.round(Math.max(0, (wide.x1 - b.x1) * zoom)), up = Math.round(Math.max(0, (b.y0 - wide.y0) * zoom));
+    // 圓形螢幕看不到的地方不用存；還是太大就從空最多的那邊裁
+    X.ox = Math.min(X.ox, (466 - w) >> 1); r = Math.min(r, (466 - w) >> 1); up = Math.min(up, 358 - h > 0 ? 358 - h : 0);
+    while ((w + X.ox + r) * (h + X.oy + up) > MAX_CANVAS - 2000) { if (X.ox + r > up * 2 + 40) { X.ox = Math.max(0, X.ox - 1); r = Math.max(0, r - 1); } else if (up) up--; else X.oy = Math.max(0, X.oy - 1); }
+    X.cw = (w + X.ox + r + 1) & ~1; X.ch = (h + X.oy + up + 1) & ~1;
+    const xl = b.x0 - X.ox / zoom, xt = b.y1 + X.oy / zoom - X.ch / zoom, g2 = canvas2d(X.cw, X.ch), list = [[], []];
+    g2.imageSmoothingQuality = 'high';
+    R.setSize(full, full, false);
+    playExtra(stage, (c, i, more) => {
+      R.render(stage.scene, cam);
+      g2.clearRect(0, 0, X.cw, X.ch);
+      g2.drawImage(R.domElement, xl * k, xt * k, X.cw / zoom * k, X.ch / zoom * k, 0, 0, X.cw, X.ch);
+      const gems = m.crystals.slice(0, 2).flatMap((x) => {
+        const p = new Box3().setFromObject(x).getCenter(v).project(cam), px = ((p.x + 1) / 2 * S - xl) * zoom, py = ((1 - p.y) / 2 * S - xt) * zoom;
+        return px < 0 || py < 0 || px >= X.cw || py >= X.ch ? [NONE, NONE] : [px >> 1, py >> 1];
+      });
+      while (gems.length < 4) gems.push(NONE);
+      list[c][i] = { rgba: g2.getImageData(0, 0, X.cw, X.ch).data, gems, ms: more.ms, face: more.face, track: [0, 0, 0, 0] };
+    }, plan);
+    list[0].forEach((f, i) => { f.cut = list[0][i + 1] && f.face !== list[0][i + 1].face; });
+    out.extra = { ...X, w, h, shots: list, axis: axis - ox + X.ox, reach, fx: [NONE, NONE, NONE, NONE, NONE, NONE], stars: (m.actStars || [2, 2]).map((x) => Math.round(x * 100)) };
   } finally {
     Object.assign(m, keep); m.w = keepW;
     for (const [o, v] of hidden) o.visible = v;
@@ -299,14 +407,38 @@ function encodeFrames(body, frames, refs, size, palette, index, loose) {
     }
     full[f] = q;
   });
+  return full;
 }
 
-async function pack(stage, bg, petId, floating, { w, h, cw, ch, ox, oy, fx, shots, axis, reach }) {
+// 這一格在螢幕記憶體裡佔多少（算法和韌體的 squeeze() 相同）
+const ARENA = 5200000 - 20000;
+function squeezed(s) {
+  const n = s.length;
+  let o = 0;
+  for (let i = 0; i < n;) {
+    let run = 1;
+    while (run < 128 && i + run < n && s[i + run] === s[i]) run++;
+    if (run >= 3) { o += 2; i += run; continue; }
+    let lit = 0;
+    while (lit < 128 && i + lit < n && !(i + lit + 2 < n && s[i + lit] === s[i + lit + 1] && s[i + lit] === s[i + lit + 2])) lit++;
+    o += lit + 1; i += lit;
+  }
+  return o;
+}
+// 加長動作抽掉幾格，省記憶體：表演平均抽（時間併到前一格），轉身剩一半
+function thin([show, turn], n) {
+  const at = Array.from({ length: n }, (_, i) => Math.round((i * (show.length - 1)) / (n - 1)));
+  const list = at.map((k, i) => { const part = show.slice(k, at[i + 1] ?? k + 1); return { ...show[k], ms: part.reduce((s, f) => s + f.ms, 0), cut: part.some((f) => f.cut) }; });
+  return [list, turn.filter((_, i) => i % 2 === 0)];
+}
+
+async function pack(stage, bg, petId, floating, { w, h, cw, ch, ox, oy, fx, shots, axis, reach, stars }) {
+  const more = !!stars, clips = more ? [{ key: 'show', ms: shots[0].reduce((s, f) => s + f.ms, 0) }, { key: 'turn', ms: TURN_MS, yaw: TURN }] : CLIPS;
   const frames = shots.flat(), size = cw * ch;
   const { palette, index } = buildPalette(shots);
   const start = []; shots.reduce((n, l, i) => (start[i] = n, n + l.length), 0);
   // 每一格只存和參考格不同的地方：參考同動作的前一格，或同姿勢的原表情
-  const refs = CLIPS.flatMap((c, k) => shots[k].map((_, i) => {
+  const refs = clips.flatMap((c, k) => shots[k].map((_, i) => {
     if (c.of) return start[CLIPS.findIndex((x) => x.key === c.of)] + i;
     if (c.blink) return start[k - 1] + LISTEN_HOLD;
     return i ? start[k] + i - 1 : k ? 0 : NONE;
@@ -331,36 +463,38 @@ async function pack(stage, bg, petId, floating, { w, h, cw, ch, ox, oy, fx, shot
   }
 
   // 顏色差一點點的地方沿用參考格，檔案小很多也看不出來；配件多、放不下時再放寬
-  let z;
+  let z, used;
   for (const loose of [10, 16, 24, 34]) {
-    encodeFrames(body, frames, refs, size, palette, index, loose);
+    const full = encodeFrames(body, frames, refs, size, palette, index, loose);
+    used = full.reduce((s, q) => s + squeezed(q), 0);
     z = await deflate(body);
     if (z.length < MAX_PACK - 2048) break;
   }
-  const HEAD = 48, FRAME = 10, at = HEAD + CLIPS.length * 5 + frames.length * FRAME, out = new Uint8Array(at + 512 + z.length), d = new DataView(out.buffer);
-  out.set([80, 69, 84, 65, 2, PETS.findIndex((p) => p.id === petId), floating ? 1 : 0, 0]);
-  [w, h, frames.length, CLIPS.length, side, solid].forEach((v, i) => d.setUint16(8 + i * 2, v, true));
+  const HEAD = 48, FRAME = 10, at = HEAD + clips.length * 5 + frames.length * FRAME, out = new Uint8Array(at + 512 + z.length), d = new DataView(out.buffer);
+  out.set([80, 69, 84, more ? 66 : 65, 2, PETS.findIndex((p) => p.id === petId), floating ? 1 : 0, 0]);
+  [w, h, frames.length, clips.length, side, solid].forEach((v, i) => d.setUint16(8 + i * 2, v, true));
   d.setUint32(20, body.length, true);
   d.setUint32(24, z.length, true);
   d.setUint16(28, Math.max(0, Math.round(axis)), true);
   d.setUint16(30, Math.max(0, Math.round(reach)), true);
   [cw, ch, ox, oy].forEach((v, i) => d.setUint16(32 + i * 2, v, true));
   out.set(fx, 40);
-  CLIPS.forEach((c, i) => {
+  if (more) out.set(stars, 46);
+  clips.forEach((c, i) => {
     const o = HEAD + i * 5, src = c.of ? CLIPS.find((x) => x.key === c.of) : c;
     out[o] = start[i]; out[o + 1] = shots[i].length;
-    d.setUint16(o + 2, Math.round(c.once ? 1300 : isMove(c) ? shots[i].reduce((s, f) => s + f.ms, 0) : src.span * 2000), true);
+    d.setUint16(o + 2, Math.round(c.ms ? c.ms : c.once ? 1300 : isMove(c) ? shots[i].reduce((s, f) => s + f.ms, 0) : src.span * 2000), true);
     out[o + 4] = Math.round((c.yaw || 0) * 100);
   });
   frames.forEach((f, i) => {
-    const o = HEAD + CLIPS.length * 5 + i * FRAME;
+    const o = HEAD + clips.length * 5 + i * FRAME;
     out.set([refs[i], ...f.gems, Math.round(f.ms / 10) | (f.cut ? 128 : 0)], o);
     f.track.forEach((v, j) => d.setInt8(o + 6 + j, Math.max(-127, Math.min(127, Math.round(v)))));
   });
   palette.forEach((c, i) => d.setUint16(at + i * 2, c, true));
   out.set(z, at + 512);
   if (out.length > MAX_PACK) throw new Error(`這套造型的素材太大（${Math.round(out.length / 1024)} KB），請少戴一兩件配件再試`);
-  return out;
+  return { data: out, used };
 }
 
 // 網頁的圓形預覽用：和螢幕同樣取景的去背姿勢圖。
@@ -404,7 +538,16 @@ export async function appearancePixels(stage, bg) {
   // 拍攝是同步完成的：之後使用者換裝也不會影響這次傳送的造型
   const petId = stage.def.id, floating = stage.pet.floating, look = capture(stage);
   bg = { ...bg };
-  return { pack: await pack(stage, bg, petId, floating, look), legacy: () => legacyPixels(bg, look) };
+  const { data: main, used } = await pack(stage, bg, petId, floating, look);
+  // 加長動作放不下時不傳：螢幕改演原本的招牌動作
+  let show = null;
+  for (const n of [0, 45, 36, 28, 22]) {
+    try {
+      const x = await pack(stage, { solid: '#000000' }, petId, floating, n ? { ...look.extra, shots: thin(look.extra.shots, n) } : look.extra);
+      if (used + x.used <= ARENA) { show = x.data; break; }
+    } catch (err) { console.warn('加長動作放不下：', err.message); }
+  }
+  return { pack: main, show, legacy: () => legacyPixels(bg, look) };
 }
 
 // ---------- 傳送 ----------
@@ -413,47 +556,73 @@ const base64 = (bytes) => btoa(String.fromCharCode(...bytes));
 const NO_REPLY = '螢幕未回應，請確認兩塊板的連線與韌體後重試';
 const REJECTED = '螢幕無法接收素材，請重試';
 const TRIES = 5;                 // 同一塊最多送幾次
+const PATIENCE = 45000;          // Wi-Fi 斷線時，最多等多久接著傳
+const LOST = 'lost';
 
 // send(obj)：送一筆訊息（Wi-Fi 或 USB）；listen(fn)：登記接收螢幕回覆的函式
-export async function sendAppearance(send, look, listen, progress) {
+// progress(百分比, 是否在等連線)；resume：斷線後等它自己連回來，從斷掉的那一塊接著傳（Wi-Fi 用）
+export async function sendAppearance(send, look, listen, progress, resume = false) {
+  let extra = false;             // 這塊螢幕收得下加長動作（回覆裡有 show）
   const newId = () => crypto.getRandomValues(new Uint32Array(1))[0] || 1;
   // 送一筆並等螢幕的下一個回覆；等不到就回傳 null。回覆的 next 小於等於 after 是之前重送留下來的，不算
   const ask = (msg, ms, after = -1) => new Promise((resolve, reject) => {
     let timer;
     const finish = (error, next) => { clearTimeout(timer); listen(null); error ? reject(error) : resolve(next); };
     listen((e) => {
-      if (e.evt === 'closed' || (e.evt === 'screen' && !e.online)) finish(new Error('連線中斷，請重新同步'));
-      else if (e.evt === 'lookAck' && e.id === msg.id && (e.next < 0 || e.next > after)) finish(null, e.next);
+      if (e.evt === 'closed' || (e.evt === 'screen' && !e.online)) resume ? finish(null, LOST) : finish(new Error('連線中斷，請重新同步'));
+      else if (e.evt === 'lookAck' && e.id === msg.id && (e.next < 0 || e.next > after)) { extra ||= !!e.show; finish(null, e.next); }
     });
     timer = setTimeout(() => finish(null, null), ms);
-    if (msg.cmd) Promise.resolve(send(msg)).catch(() => finish(new Error('傳送失敗，請確認連線後重試')));
+    if (msg.cmd) Promise.resolve(send(msg)).catch(() => (resume ? finish(null, LOST) : finish(new Error('傳送失敗，請確認連線後重試'))));
+  });
+  // 等手機和螢幕都連回感測器板：每 2 秒問一次螢幕在不在
+  const waitBack = (until) => new Promise((resolve) => {
+    let timer;
+    const finish = (ok) => { clearTimeout(timer); listen(null); resolve(ok); };
+    const poll = () => {
+      if (Date.now() > until) return finish(false);
+      timer = setTimeout(poll, 2000);
+      Promise.resolve(send({ cmd: 'getScreen' })).catch(() => {});
+    };
+    listen((e) => { if (e.evt === 'screen' && e.online) finish(true); });
+    timer = setTimeout(poll, 500);
   });
 
-  const { pack: data } = look;
+  let data = look.pack, done = 0;
+  const whole = () => look.pack.length + (extra && look.show ? look.show.length : 0);
+  const percent = (at) => Math.min(99, Math.floor((100 * (done + at)) / whole()));
   // 傳完整份。成功回傳 'ok'；第一塊就不收（舊韌體）回傳 'old'；中途兩邊對不上、要從頭再傳回傳 'again'
   const sendAll = async () => {
     const id = newId();
-    let extra = 0;               // 重送過、可能還會晚到的回覆有幾個
+    let late = 0;                // 重送過、可能還會晚到的回覆有幾個
     for (let at = 0; at < data.length;) {
       const end = Math.min(data.length, at + CHUNK), last = end === data.length;
       const msg = { cmd: 'look', id, v: 2, total: data.length, offset: at, n: end - at, b64: base64(data.subarray(at, end)) };
       let got = false, silent = false, refused = 0, sent = 0;
+      const until = Date.now() + PATIENCE;
       while (!got) {
-        if (sent === (at ? TRIES : 3)) { if (!at) return 'old'; throw new Error(NO_REPLY); }
-        sent++; extra++;
+        if (sent >= (at ? TRIES : 3) && !(resume && at && Date.now() < until)) { if (!at) return 'old'; throw new Error(NO_REPLY); }
+        sent++; late++;
         // 最後一塊：螢幕要存檔和解壓縮，等久一點
         const ms = last ? 25000 : 2500;
         let next = await ask(msg, ms, at);
-        while (next === -1 && extra > 1 && sent === 1) { extra--; next = await ask({ id }, ms, at); }   // 上一塊重送的回覆晚到
+        while (next === -1 && late > 1 && sent === 1) { late--; next = await ask({ id }, ms, at); }   // 上一塊重送的回覆晚到
+        if (next === LOST) {                                  // 這一塊可能收到了，也可能沒有：連回來再送一次就知道
+          progress(percent(at), true);
+          if (!(await waitBack(until))) throw new Error('連線中斷太久，請確認兩塊板都有電、手機還連著 MagicTransformer');
+          silent = true;
+          if (!at) sent = 0;
+          continue;
+        }
         if (next === null) { silent = true; continue; }
-        extra--;
+        late--;
         if (next === end) got = true;
         else if (next !== -1) return 'again';                 // 這一塊少了幾個字，螢幕記的位置已經不對
         else if (silent && at && !last) got = true;           // 其實上次就收到了，只是回覆沒傳回來
         else if (++refused === 2 || last) return at ? 'again' : 'old';
       }
       at = end;
-      progress(Math.min(99, Math.floor((100 * at) / data.length)));
+      progress(percent(at));
     }
     return 'ok';
   };
@@ -464,9 +633,14 @@ export async function sendAppearance(send, look, listen, progress) {
   if (result === 'old') {
     const step = async (msg, next, ms) => {
       const got = await ask(msg, ms);
-      if (got !== next) throw new Error(got === null ? NO_REPLY : REJECTED);
+      if (got !== next) throw new Error(got === null || got === LOST ? NO_REPLY : REJECTED);
     };
     return sendLegacy(await look.legacy(), newId(), step, progress);
+  }
+  // 角色已經換好了。加長動作另外傳；傳不完也不影響這次同步，螢幕會演原本的招牌動作
+  if (extra && look.show) {
+    done = data.length; data = look.show;
+    try { if ((await sendAll()) !== 'ok') await sendAll(); } catch (err) { console.warn('加長動作沒傳完：', err.message); }
   }
   progress(100);
 }

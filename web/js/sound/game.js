@@ -6,7 +6,7 @@
 import { play, stop, setVolume } from './player.js';
 import { soundOf, PICKS } from './bank.js';
 import { VOICES } from './voices.js';
-import { SONGS, scoreOf, beatAt } from './songs.js';
+import { SONGS, scoreOf, humOf, beatAt } from './songs.js';
 
 const KEY = 'magicSound';
 const S = { on: false, vol: 40 };
@@ -25,7 +25,7 @@ export const sound = {
   play(name, { aux = false, level = 1, onend } = {}) {
     if (!S.on || document.hidden || navigator.userActivation?.hasBeenActive === false) return; // 還沒按過任何東西時瀏覽器不讓出聲
     const { layers, gain, tune } = soundOf(name);
-    play(name, layers, { ...tune, gain: gain * level, aux, song: name.endsWith('.song'), onend });
+    play(name, layers, { ...tune, gain: gain * level, aux, song: /\.(song|hum)$/.test(name), onend });
     return true;
   },
   sys(key) {
@@ -48,15 +48,45 @@ export const sound = {
 /** 讓舞台上的角色出聲 */
 export function attachPet(stage) {
   let show = null, hops = null, state = stage.petState, mood = null, moodAt = -1e9;
-  stage.on('pet', () => { show = hops = null; sound.sys('change'); });
+  // 互動時哼一句自己的歌：點牠輪到、摸久一點、穿上整套新造型。安撫、建立基準、呼吸時不唱
+  let humAt = -1e9;
+  const hush = () => { if (sound.singing === 'hum') { sound.singing = false; stop('song'); } };
+  const hum = (why) => {
+    const id = stage.def.id, s = SONGS[id], part = humOf(id), now = performance.now();
+    if (stage.show || stage.quiet || stage.petState === 'comfort' || (why !== 'tap' && now - humAt < 30000)) return;
+    if (sound.play(`${id}.hum`, { onend: () => { if (sound.singing === 'hum') sound.singing = false; } })) sound.singing = 'hum';
+    else if (why !== 'tap') return;            // 聲音關著：只有點牠時跳舞
+    humAt = now;
+    if (why === 'pet') { stage.moves.swing = (t) => (beatAt(s, (t - now) / 1000) / s.dance.every) * Math.PI * 2; return; }
+    stage.startShow({ ...s.dance, twist: why === 'dressed' ? 0.8 : s.dance.twist, hum: true, beatAt: (t) => beatAt(s, t), seconds: part.seconds + 0.3, mouth: (t) => part.notes.some((n) => n.sung && t >= n.t && t < n.t + n.d * 0.8) });
+  };
+  stage.on('hum', hum);
+  stage.on('dressed', () => { const id = stage.def.id; setTimeout(() => { if (stage.def.id === id && stage.pet.act < 0 && !stage.drag) hum('dressed'); }, 700); });   // 等換裝的音效響完
+  stage.on('show', (on, done) => { if (!on && !done) hush(); });
+  stage.on('state', (s) => { if (s === 'comfort') hush(); });
+  stage.on('pet', () => { hush(); show = hops = null; sound.sys('change'); });
   stage.on('accessories', (e) => { if (!e.petChanged) sound.sys('change'); });
+  // 圓形螢幕上的動作：有人碰牠才出聲，自己動的時候安靜；歪頭聽的時候也安靜
+  stage.on('move', (kind, auto) => {
+    if (auto) return;
+    const id = stage.def.id;
+    if (kind === 'act') {
+      show = { id, last: -1, at: () => stage.moves.at('act'), cues: VOICES[id].screen.cues.map(([at], i) => ({ at, run: () => sound.play(`${id}.act${i}`, { aux: true }) })) };
+      sound.call(id, 'happy');
+    }
+    if (kind === 'hit') sound.play(`${id}.step`, { aux: true });
+    if (kind === 'pout') { hush(); sound.callAt = -1e9; }  // 戳太多下，一定要抗議
+    const mood = { coy: 'cuddle', pet: 'petted', pout: 'protest' }[kind];
+    if (mood) sound.call(id, mood);
+  });
   stage.on('poke', () => {
     const id = stage.def.id;
     if (stage.petState === 'comfort') { sound.call(id, 'comfort'); return; } // 安撫時不鬧牠
+    if (stage.moves?.kind || stage.show) return;             // 由上面的 move 出聲
     if (stage.pet.act < 0) { sound.call(id, 'happy'); return; }
     const v = VOICES[id], first = stage.pet.act < 0.05;
     if (!first) return;                        // 正在表演時再點，不重來
-    show = { id, last: -1, cues: v.action.cues.map(([at], i) => ({ at, run: () => sound.play(`${id}.web${i}`, { aux: true }) })) };
+    show = { id, last: -1, at: () => stage.pet.act, cues: v.action.cues.map(([at], i) => ({ at, run: () => sound.play(`${id}.web${i}`, { aux: true }) })) };
     show.cues.push({ at: PICKS.timing === 'start' ? 0 : v.peak, run: () => sound.call(id, 'happy') });
   });
   // 表情由訊號或按鈕改變時叫一聲；訊號在門檻上下跳時，30 秒內不重複同一種
@@ -68,12 +98,13 @@ export function attachPet(stage) {
     requestAnimationFrame(tick);
     const pet = stage.pet;
     if (show) {
-      if (stage.def.id !== show.id || pet.act < 0) show = null;
-      else { for (const c of show.cues) if (c.at <= pet.act && c.at > show.last) c.run(); show.last = pet.act; }
+      const k = stage.def.id === show.id ? show.at() : -1;
+      if (k < 0) show = null;
+      else { for (const c of show.cues) if (c.at <= k && c.at > show.last) c.run(); show.last = k; }
     }
     if (pet.mood !== mood) { mood = pet.mood; if (mood === 'curious') feel('curious'); if (mood === 'sleep' && performance.now() - loaded > 3000) feel('sleepy'); }
     // 開心時身高是 |sin(4.2t)|（core.js），每過一個半週期落地一次；只有前三下出聲
-    if (stage.petState === 'happy' && pet.act < 0 && seen()) {
+    if (stage.petState === 'happy' && pet.act < 0 && !sound.singing && seen()) {
       const beat = Math.floor(stage.clock.elapsedTime * 4.2 / Math.PI);
       hops ||= { n: 0, beat };
       if (beat !== hops.beat && pet.w.happy > 0.4 && hops.n < 3) sound.play(`${stage.def.id}.step`, { aux: true, level: [0.6, 0.4, 0.25][hops.n++] });
@@ -98,9 +129,9 @@ export function mountTaps() {
  */
 export function mountShow(box, stage, say) {
   const b = Object.assign(document.createElement('button'), { type: 'button', className: 'btn show-btn' });
-  const label = () => { b.textContent = stage.show ? '⏹ 停止表演' : '🎵 才藝表演'; b.setAttribute('aria-pressed', !!stage.show); };
+  const label = () => { const on = stage.show && !stage.show.hum; b.textContent = on ? '⏹ 停止表演' : '🎵 才藝表演'; b.setAttribute('aria-pressed', !!on); };
   b.onclick = () => {
-    if (stage.show) { stage.stopShow(); return; }
+    if (stage.show) { const { hum } = stage.show; stage.stopShow(); if (!hum) return; }
     const id = stage.def.id, s = SONGS[id];
     if (stage.quiet || stage.petState === 'comfort') { say('現在先放鬆，等一下再表演給你看', 3000); return; }
     if (!S.on) soundSwitch?.();                // 按了表演就是想聽，順便把聲音打開
@@ -112,7 +143,7 @@ export function mountShow(box, stage, say) {
   };
   stage.on('show', (on, done) => {
     label();
-    if (on || !sound.singing) return;
+    if (on || sound.singing !== true) return;
     sound.singing = false;
     if (done) sound.call(stage.def.id, 'happy'); // 唱完叫一聲謝幕
     else stop('song');

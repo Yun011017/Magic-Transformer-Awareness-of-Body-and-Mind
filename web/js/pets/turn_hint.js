@@ -7,7 +7,7 @@ export function mountTurnHint(stage) {
   if (seen) return;
   const el = document.createElement('p');
   el.className = 'turn-hint';
-  el.textContent = '點一下看表演・左右拖曳看造型';
+  el.textContent = '點一下看表演・來回摸摸牠・左右拖曳看造型';
   stage.container.appendChild(el);
   let done = false;
   stage.on('turn', () => {
