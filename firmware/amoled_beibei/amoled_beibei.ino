@@ -21,7 +21,8 @@
 //   - 點旁邊：貝貝看向你點的位置；同步的角色會往那一側歪頭聽你說
 //   - 同步的角色還可以撫摸（來回摸）、拖著走、快滑後放開（會碰到圓框彈回來）
 //   - 聲音：角色叫聲、動作音、系統音效從板上的喇叭播放（pet_sound.h），省電模式不出聲
-//   - BOOT 鍵：連線時重新建立基準；沒連線時開關模擬數值（自動 → 平穩 → 有變化 → 變化明顯 → 關）
+//   - BOOT 鍵：短按、按兩下、長按的功能在網頁「螢幕設定」選（預設：聲音開關、深呼吸、重新建立基準）
+//     「重新建立基準」在沒連感測器時改成切換模擬數值（自動 → 平穩 → 有變化 → 變化明顯 → 關）
 //
 // 需要的函式庫：GFX Library for Arduino（Moon On Our Nation）、WebSockets（Markus Sattler）
 // 開發板設定：ESP32S3 Dev Module、Flash 8MB、PSRAM OPI PSRAM、USB CDC On Boot Enabled、
@@ -35,11 +36,12 @@
 #include <WebSocketsClient.h>
 #include <Preferences.h>
 #include <algorithm>
+#include <string>
 #include "config.h"
 #include "beibei_font.h"
 #include "pet_lines.h"
 
-#define FW_VERSION "1.5"
+#define FW_VERSION "1.6"
 
 #define SCR 466
 #define CX  (SCR / 2)
@@ -87,6 +89,9 @@ enum { BG_STARS, BG_OCEAN, BG_GRADIENT, BG_BLACK };
 const char *CHARACTER_KEYS[] = {"beibei"};   // 之後加角色：在這裡和 drawCharacter() 各加一項
 enum { CH_BEIBEI };
 const char *BREATH_KEYS[] = {"426", "4444"};
+// BOOT 鍵可以選的功能（和網頁 web/js/screen_settings.js 的 BUTTONS 相同）
+const char *BTN_KEYS[] = {"none", "sound", "vol", "bright", "breath", "base", "eco"};
+enum { BTN_NONE, BTN_SOUND, BTN_VOL, BTN_BRIGHT, BTN_BREATH, BTN_BASE, BTN_ECO, BTN_COUNT };
 // 呼吸節奏（毫秒）：吸氣、停住、吐氣、停住
 const uint16_t BREATH_PATTERNS[][4] = { {4000, 2000, 6000, 0}, {4000, 4000, 4000, 4000} };
 
@@ -135,6 +140,7 @@ struct Settings {
   bool sound = true;                         // 聲音總開關
   uint8_t vol = 60;                          // 音量 %
   bool sndPet = true, sndSys = true, sndHeart = false;   // 角色聲音、提示與引導、心跳聲
+  uint8_t btnTap = BTN_SOUND, btnDbl = BTN_BREATH, btnHold = BTN_BASE;   // BOOT 鍵：短按、按兩下、長按
   char nick[40] = "";
 };
 Settings S;
@@ -228,6 +234,9 @@ Settings parseSettings(const char *j) {
   x.sndPet = jsonBool(j, "\"sndPet\":", x.sndPet);
   x.sndSys = jsonBool(j, "\"sndSys\":", x.sndSys);
   x.sndHeart = jsonBool(j, "\"sndHeart\":", x.sndHeart);
+  if (jsonStr(j, "\"btnTap\":\"", v, sizeof(v))) x.btnTap = keyIndex(v, BTN_KEYS, BTN_COUNT, x.btnTap);
+  if (jsonStr(j, "\"btnDbl\":\"", v, sizeof(v))) x.btnDbl = keyIndex(v, BTN_KEYS, BTN_COUNT, x.btnDbl);
+  if (jsonStr(j, "\"btnHold\":\"", v, sizeof(v))) x.btnHold = keyIndex(v, BTN_KEYS, BTN_COUNT, x.btnHold);
   if (jsonStr(j, "\"nick\":\"", x.nick, sizeof(x.nick)) && !nickSupported(x.nick)) {
     Serial.printf("# nick \"%s\" has glyphs not in font, using default\n", x.nick);
     x.nick[0] = 0;
@@ -333,7 +342,8 @@ int wrapText(const BbFont &f, const char *s, int maxW, const char *starts[3], co
 }
 
 // ============================
-// 訊號狀態（和網頁 signal.js 相同的判斷）
+// 訊號狀態。戴好、基準、分級由感測器板判斷（board），螢幕只照著顯示；
+// 模擬數值和舊版感測器板沒有這些欄位，才用這裡自己的判斷
 // ============================
 struct Signal {
   float bpm = 0;
@@ -347,6 +357,11 @@ struct Signal {
   double sum = 0;
   uint32_t n = 0;
   uint32_t fingerSince = 0;
+  bool board = false;        // 感測器板有送判斷結果
+  bool worn = false;         // 指套和手指都戴好
+  uint8_t base = 0;          // 0 沒有基準、1 等穩定、2 正在記錄、3 完成
+  uint8_t level = 0;
+  int progress = 0;          // 記錄基準的進度 %
   int settle = 0;            // 剛通電，指套電壓還要幾秒才穩定（感測器板送來，0 = 已穩定）
 };
 Signal sig;
@@ -360,11 +375,13 @@ const char *LEVEL_TEXT[3] = {"平穩", "有變化", "變化明顯"};
 
 // 感測器板還有可靠的心率（bpm > 0）時，漏幾拍也當作手指還在，數字才不會一直閃成 --
 bool fingerOn(uint32_t now) {
+  if (sig.board) return sig.worn;
   return sig.lastBeatAt && now - sig.lastBeatAt < (sig.bpm > 0 ? BOARD_HOLD_MS : NO_BEAT_TIMEOUT_MS);
 }
 float gsrDelta() { return (sig.hasBaseline && sig.gsr >= 0) ? sig.gsr - sig.baseGsr : 0; }
 int level() {
   if (!sig.hasBaseline) return 0;
+  if (sig.board) return sig.level;
   float a = fabsf(gsrDelta());
   return a >= GSR_LEVEL2 ? 2 : (a >= GSR_LEVEL1 ? 1 : 0);
 }
@@ -415,6 +432,7 @@ void sendBaselineCmd() {
 
 void startBaseline(uint32_t now) {
   if (sig.settle > 0) return;   // 電壓還在升，現在建立的基準不準；穩定後會自動建立
+  if (sig.board) { sendBaselineCmd(); return; }   // 由感測器板記錄，進度會跟著資料送回來
   sig.collecting = true;
   sig.collectStart = now;
   sig.sum = 0;
@@ -436,14 +454,14 @@ void onBeat(uint32_t now) {
 void onFrame(float ppg, float gsr, int pulse, float bpm, long beats, uint32_t now) {
   (void)ppg; (void)pulse;
   if (sig.lastBeats >= 0 && beats != sig.lastBeats) {
-    if (!fingerOn(now)) sig.fingerSince = now;
+    if (!sig.board && !fingerOn(now)) sig.fingerSince = now;
     sig.lastBeatAt = now;
     onBeat(now);
   }
   sig.lastBeats = beats;
   sig.bpm = bpm;
   sig.gsr = sig.gsr < 0 ? gsr : sig.gsr * 0.9f + gsr * 0.1f;
-  if (sig.collecting) {
+  if (sig.collecting && !sig.board) {
     sig.sum += sig.gsr;
     sig.n++;
     if (now - sig.collectStart >= BASELINE_MS) {
@@ -457,7 +475,27 @@ void onFrame(float ppg, float gsr, int pulse, float bpm, long beats, uint32_t no
   lastFrameAt = now;
 }
 
-// 資料格式：{"t":..,"ppg":..,"gsr":..,"pulse":..,"bpm":..,"beats":..,"level":..,"settle":..}
+// 感測器板的判斷結果：戴好了沒、基準、分級
+void onBoard(const char *j, uint32_t now) {
+  bool worn = (int)jsonNum(j, "\"worn\":", 0) == 1;
+  uint8_t base = constrain((int)jsonNum(j, "\"base\":", 0), 0, 3);
+  if (worn && !sig.worn) {
+    sig.fingerSince = now;
+    if (base == 3 && !sig.board) sig.fingerSince = now - 60000;   // 剛連回來，早就戴好了：不用再說一次連結成功
+  }
+  if (base == 3 && sig.board && sig.base == 2) baselineDoneAt = now;
+  if (base != 3) baselineDoneAt = 0;
+  sig.board = true;
+  sig.worn = worn;
+  sig.base = base;
+  sig.level = constrain((int)jsonNum(j, "\"level\":", 0), 0, 2);
+  sig.progress = constrain((int)jsonNum(j, "\"bp\":", 0), 0, 100);
+  sig.collecting = base == 2;
+  sig.hasBaseline = base == 3;
+  sig.baseGsr = jsonNum(j, "\"bv\":", 0);
+}
+
+// 資料格式：{"t":..,"ppg":..,"gsr":..,"pulse":..,"bpm":..,"beats":..,"level":..,"settle":..,"worn":..,"base":..,"bv":..,"bp":..,"hb":..}
 
 uint32_t settingsNoticeAt = 0, lookNoticeAt = 0;
 
@@ -546,12 +584,9 @@ void onWsEvent(WStype_t type, uint8_t *payload, size_t len) {
     char hello[128];
     makeHello(hello, sizeof(hello));
     ws.sendTXT(hello);
-    soundLink(true);
     Serial.println("# sensor connected");
   } else if (type == WStype_DISCONNECTED) {
-    if (wsConnected) soundLink(false);
-    wsConnected = false;
-    if (mode == LIVE) { mode = CONNECTING; clearSignal(); }
+    wsConnected = false;                      // 短暫斷線先保留畫面，超過 SENSOR_LOST_MS 才算斷線（loop）
     Serial.println("# sensor disconnected");
   } else if (type == WStype_TEXT) {
     static char buf[2048];
@@ -564,15 +599,19 @@ void onWsEvent(WStype_t type, uint8_t *payload, size_t len) {
     if (mode != LIVE) {                       // 從示範或連線中切到真實資料：重新開始
       clearSignal();
       mode = LIVE;
+      soundLink(true);
+      Serial.println("# sensor live");
     }
+    bool board = strstr(buf, "\"worn\":");   // 舊版感測器板沒有這些欄位
+    if (board) onBoard(buf, now);
     sig.settle = (int)jsonNum(buf, "\"settle\":", 0);   // 舊韌體沒有這一欄，當作已穩定
     onFrame(jsonNum(buf, "\"ppg\":", 0), jsonNum(buf, "\"gsr\":", 0), (int)jsonNum(buf, "\"pulse\":", 0),
-            jsonNum(buf, "\"bpm\":", 0), (long)jsonNum(buf, "\"beats\":", 0), now);
+            jsonNum(buf, "\"bpm\":", 0), (long)jsonNum(buf, board ? "\"hb\":" : "\"beats\":", 0), now);
   }
 }
 
 // ============================
-// 模擬數值（沒接感測器時按 BOOT 鍵才會開始，畫面標示「模擬」）
+// 模擬數值（沒接感測器時用 BOOT 鍵才會開始，畫面標示「模擬」）
 // ============================
 struct FakeStep { int level; uint32_t ms; };
 const FakeStep FAKE_SCRIPT[] = { {0, 20000}, {1, 12000}, {2, 25000}, {1, 8000}, {0, 20000} };
@@ -705,6 +744,7 @@ void updateCare(uint32_t now) {
   int lv = level();
   bool on = fingerOn(now);
 
+  if (!sig.hasBaseline) wasTense = false;   // 重新建立基準後從頭算
   // 追蹤持續時間
   if (on && sig.hasBaseline && lv == 2) { if (!level2Since) level2Since = now; wasTense = true; }
   else level2Since = 0;
@@ -718,7 +758,7 @@ void updateCare(uint32_t now) {
   offerBreath = S.careBreath && !breathing && level2Since && now - level2Since >= CARE_TENSE_MS;
 
   // 手指放上幾秒後自動建立基準
-  if (on && !sig.hasBaseline && !sig.collecting && now - sig.fingerSince >= BASELINE_AUTO_MS) startBaseline(now);
+  if (!sig.board && on && !sig.hasBaseline && !sig.collecting && now - sig.fingerSince >= BASELINE_AUTO_MS) startBaseline(now);
 
   if (breathing) {
     uint32_t e = now - breathStart;
@@ -744,9 +784,11 @@ void updateCare(uint32_t now) {
   if (now < tapMsgUntil && tapMsg) return say(tapMsg, now);
   if (now < breathDoneUntil) return say("做得很好！我也覺得好平靜", now);
   if (mode == CONNECTING) return say("", now);   // 沒接感測器：不說和訊號有關的話，只顯示小圖示
+  bool linking = on && sig.board && now - sig.fingerSince < 3000;
+  if (sig.settle > 0 && !linking) return say("指套正在暖機，等我一下喔", now);
   if (!on) return say(L ? L->sleep[0] : "把手指輕輕放上感測區，讓我感受你～", now, true);
   if (sig.collecting) return say("正在認識你…保持放鬆", now);
-  if (!sig.hasBaseline) return say("共鳴連結成功！", now);
+  if (!sig.hasBaseline) return say(sig.board && !linking ? "先放鬆一下，等心跳穩定" : "共鳴連結成功！", now);
   if (now - baselineDoneAt < 4000) return say("記住你的平靜狀態了！", now);
   if (offerBreath) return say("你好像有點緊繃，點我一起深呼吸好嗎？", now, true);
   if (S.careBpm && bpmHighSince && now - bpmHighSince >= CARE_BPM_HIGH_MS) return say("心跳有點快喔，先坐下來休息一下好嗎？", now);
@@ -787,7 +829,7 @@ Scene readScene(uint32_t now) {
   s.numbers = s.live;
   s.breathing = breathing;
   s.waiting = mode != CONNECTING && !s.live;
-  s.linked = s.live && !sig.collecting && (!sig.hasBaseline || now - sig.fingerSince < 1500);
+  s.linked = s.live && !sig.collecting && (sig.board ? now - sig.fingerSince < 3000 : !sig.hasBaseline || now - sig.fingerSince < 1500);
   s.happy = now < breathDoneUntil || (s.live && ((baselineDoneAt && now - baselineDoneAt < 4000) || now < recoveredUntil)) || (s.live && now < stretchUntil);
   s.comfort = s.live && (lv == 2 || (S.careBpm && bpmHighSince && now - bpmHighSince >= CARE_BPM_HIGH_MS));
   s.changing = s.live && lv == 1;
@@ -972,7 +1014,9 @@ void drawHud(uint32_t now, const Scene &s, RGB col) {
     }
   }
   // 狀態
-  const char *st = !s.live ? "等待手指" : sig.collecting ? "建立基準中" : !sig.hasBaseline ? "已連結" : LEVEL_TEXT[level()];
+  static char warm[32];
+  snprintf(warm, sizeof(warm), "暖機中 %d 秒", sig.settle);
+  const char *st = sig.settle > 0 ? warm : !s.live ? "等待手指" : sig.collecting ? "建立基準中" : !sig.hasBaseline ? (sig.board ? "等待穩定" : "已連結") : LEVEL_TEXT[level()];
   int sw = textWidth(BB_FONT_S, st), dw = mode == DEMO ? textWidth(BB_FONT_S, "模擬") + 12 : 0;
   int sx = CX - (sw + dw) / 2;
   shadeRoundRect(sx - 14, 411, sw + dw + 28, BB_FONT_S.h + 4, 16, PANEL, 18);
@@ -980,7 +1024,7 @@ void drawHud(uint32_t now, const Scene &s, RGB col) {
   if (dw) drawText(BB_FONT_S, sx + sw + 12, 413, "模擬", STAR);
   // 建立基準進度
   if (sig.collecting) {
-    float p = min(1.0f, (now - sig.collectStart) / (float)BASELINE_MS);
+    float p = sig.board ? sig.progress / 100.0f : min(1.0f, (now - sig.collectStart) / (float)BASELINE_MS);
     if (p > 0.01f) gfx->fillArc(CX, CX, 232, 226, 270, 270 + 359.9f * p, c565(col));
   }
 }
@@ -1205,9 +1249,94 @@ void setup() {
   Serial.printf("# connecting to Wi-Fi \"%s\" -> ws://%s%s\n", SENSOR_SSID, SENSOR_HOST, SENSOR_PATH);
 }
 
+// ============================
+// BOOT 鍵：短按、按兩下、長按各做一件事
+// ============================
+// 在螢幕上改的設定也要存起來，重開機才會記得；之後網頁按「套用設定」會以網頁的為準
+void saveSetting(const char *key, const char *val) {
+  std::string j = prefs.getString("json", "").c_str();
+  if (j.empty()) j = "{\"rev\":0}";
+  std::string k = std::string("\"") + key + "\":";
+  size_t a = j.find(k);
+  if (a == std::string::npos) j.insert(j.rfind('}'), "," + k + val);
+  else { a += k.size(); j.replace(a, j.find_first_of(",}", a) - a, val); }
+  prefs.putString("json", j.c_str());
+}
+
+void runButton(uint8_t what, uint32_t now) {
+  static char note[32];
+  Settings was = S;
+  char v[8];
+  note[0] = 0;
+  if (what == BTN_SOUND) {
+    S.sound = !S.sound;
+    saveSetting("sound", S.sound ? "true" : "false");
+    strcpy(note, S.sound ? "聲音打開了" : "聲音關掉了");
+  } else if (what == BTN_VOL) {               // 20 → 40 → … → 100 → 20
+    S.vol = S.vol >= 100 ? 20 : (S.vol / 20 + 1) * 20;
+    snprintf(v, sizeof(v), "%d", S.vol);
+    saveSetting("vol", v);
+    snprintf(note, sizeof(note), "音量 %d%%", S.vol);
+  } else if (what == BTN_BRIGHT) {            // 25 → 50 → 75 → 100 → 25
+    S.bright = S.bright >= 100 ? 25 : (S.bright / 25 + 1) * 25;
+    snprintf(v, sizeof(v), "%d", S.bright);
+    saveSetting("bright", v);
+    snprintf(note, sizeof(note), "亮度 %d%%", S.bright);
+  } else if (what == BTN_ECO) {
+    S.eco = !S.eco;
+    saveSetting("eco", S.eco ? "true" : "false");
+    applyLook();
+    strcpy(note, S.eco ? "省電模式開了" : "省電模式關了");
+  } else if (what == BTN_BREATH) {
+    breathing = !breathing;                   // 引導中再按一次就停
+    breathStart = now;
+    offerBreath = false;
+    Serial.println(breathing ? "# breathing guide start" : "# breathing guide stop");
+  } else if (what == BTN_BASE) {
+    if (mode == CONNECTING) {                 // 沒連感測器：改成開始模擬
+      mode = DEMO;
+      clearSignal();
+      fakeForce = -1;
+      fakeIdx = 0;
+      fakeStepAt = now;
+      Serial.println("# simulation on");
+    } else if (mode == DEMO) {
+      if (fakeForce >= 2) { mode = CONNECTING; clearSignal(); Serial.println("# simulation off"); }
+      else Serial.printf("# simulation level = %d\n", ++fakeForce);
+    } else if (fingerOn(now) && sig.settle == 0) {
+      startBaseline(now);
+      strcpy(note, "重新認識你…保持放鬆");
+    }
+  }
+  if (S.sound != was.sound || S.vol != was.vol || S.eco != was.eco) soundSettings(was);
+  if (note[0]) { tapMsg = note; tapMsgUntil = now + 2500; Serial.printf("# button: %s\n", note); }
+}
+
+void pollButton(uint32_t now) {
+  static bool last = HIGH, held = false;
+  static uint32_t downAt = 0, waitAt = 0;     // waitAt：放開了一次，在等會不會按第二下
+  bool b = digitalRead(BOOT_BTN);
+  if (b != last && now - downAt < 30) return; // 按鍵彈跳
+  if (b == LOW && last == HIGH) {
+    downAt = now;
+    held = screenOff;                         // 關著的時候，第一下只喚醒
+    wake(now);
+  } else if (b == LOW && !held && now - downAt >= BTN_HOLD_MS) {
+    held = true;
+    waitAt = 0;
+    runButton(S.btnHold, now);
+  } else if (b == HIGH && last == LOW && !held) {
+    if (waitAt) { waitAt = 0; runButton(S.btnDbl, now); }
+    else if (S.btnDbl == BTN_NONE) runButton(S.btnTap, now);
+    else waitAt = now;
+  }
+  last = b;
+  if (waitAt && b == HIGH && now - waitAt >= BTN_DOUBLE_MS) { waitAt = 0; runButton(S.btnTap, now); }
+}
+
 void loop() {
-  static uint32_t last = millis(), pressAt = 0, frames = 0, fpsAt = 0, btnAt = 0;
-  static bool wasTouching = false, longDone = false, lastBtn = HIGH;
+  static uint32_t last = millis(), pressAt = 0, frames = 0, fpsAt = 0;
+  static bool wasTouching = false, longDone = false;
   uint32_t now = millis();
   float dt = min(0.1f, (now - last) / 1000.0f);
   last = now;
@@ -1216,9 +1345,10 @@ void loop() {
   ecoWifi(now);
   if (wifiOn && (wsConnected || WiFi.status() == WL_CONNECTED)) ws.loop();
   pollSerialSettings(now);
+  now = millis();   // 上面收資料時會用當下的時間記錄，要重新讀；不然 now 比收到的時間早，相減會變成很大的數，誤判成斷線
 
   // 訊號來源狀態
-  if (mode == LIVE && now - lastFrameAt > 2000) { mode = CONNECTING; clearSignal(); Serial.println("# sensor lost"); }
+  if (mode == LIVE && now - lastFrameAt > SENSOR_LOST_MS) { mode = CONNECTING; clearSignal(); soundLink(false); Serial.println("# sensor lost"); }
   if (mode == DEMO) fakeTick(now);
 
   // 觸控：短按 = 點一下，長按 1.5 秒 = 重新建立基準
@@ -1235,7 +1365,7 @@ void loop() {
     if (!longDone && !gestureClaims() && now - pressAt > 1500 && inBeibei(tx, ty) && mode != CONNECTING && fingerOn(now)) {
       longDone = true;
       startBaseline(now);
-      if (sig.collecting) { tapMsg = "重新認識你…保持放鬆"; tapMsgUntil = now + 2500; }
+      if (sig.collecting || (sig.board && sig.settle == 0)) { tapMsg = "重新認識你…保持放鬆"; tapMsgUntil = now + 2500; }
     }
   } else if (wasTouching) {
     bool claimed = gestureClaims();                               // 撫摸、拖曳過就不算點擊
@@ -1244,26 +1374,7 @@ void loop() {
   }
   wasTouching = touching;
 
-  // BOOT 鍵
-  bool btn = digitalRead(BOOT_BTN);
-  if (btn == LOW && lastBtn == HIGH && now - btnAt > 250) {
-    btnAt = now;
-    wake(now);
-    if (mode == CONNECTING) {              // 沒連線：使用者主動開始模擬
-      mode = DEMO;
-      clearSignal();
-      fakeForce = -1;
-      fakeIdx = 0;
-      fakeStepAt = now;
-      Serial.println("# simulation on");
-    } else if (mode == DEMO) {
-      if (fakeForce >= 2) { mode = CONNECTING; clearSignal(); Serial.println("# simulation off"); }
-      else Serial.printf("# simulation level = %d\n", ++fakeForce);
-    } else if (mode == LIVE) {
-      startBaseline(now);
-    }
-  }
-  lastBtn = btn;
+  pollButton(now);
 
   updateCare(now);
 

@@ -96,6 +96,7 @@ export function parseLine(line) {
         bpm: typeof o.bpm === 'number' ? o.bpm : undefined,
         beats: typeof o.beats === 'number' ? o.beats : undefined,
         settle: typeof o.settle === 'number' ? o.settle : 0,   // 剛開機，指套還要幾秒才穩定
+        ...(o.worn === undefined ? {} : { board: { worn: !!o.worn, base: o.base, gsr: o.bv, level: o.level, hb: o.hb } }),   // 感測器板的判斷，舊韌體沒有
       };
     } catch { return null; }
   }
@@ -111,6 +112,8 @@ export function parseLine(line) {
     gsr: (kv.GSR / 1000) * GSR_DIVIDER,
     pulse: (kv.PULSE || 0) > 500 ? 1 : 0,
     bpm: kv.BPM,
+    settle: kv.SETTLE || 0,
+    ...(kv.WORN === undefined ? {} : { board: { worn: !!kv.WORN, base: kv.BASE, gsr: kv.BV, level: kv.LEVEL, hb: kv.HB } }),
   };
 }
 
@@ -212,6 +215,15 @@ export class SerialSource extends BaseSource {
     } catch (e) {
       this.onStatus('err', 'USB 讀取中斷');
     }
+  }
+
+  // 感測器板的序列埠只認得單一字母的指令：b = 重新建立基準
+  send(obj) {
+    if (obj.cmd !== 'baseline' || !this.port?.writable) return false;
+    const w = this.port.writable.getWriter();
+    w.write(new TextEncoder().encode('\nb\n')).catch(() => {});
+    w.releaseLock();
+    return true;
   }
 
   async stop() {

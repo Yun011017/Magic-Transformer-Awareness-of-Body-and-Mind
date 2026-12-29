@@ -22,7 +22,7 @@ ${ARDUINO_CLI:-arduino-cli} compile --preprocess ${ARDUINO_ARGS:-} \
   | grep -v '^#line' | sed 's/^  drawFrame(now);$/  if (!simSkip) drawFrame(now);/' > "$tmp/ino.cpp"
 grep -q simSkip "$tmp/ino.cpp"
 
-api=boot,step,rgba,touch,board,frame,serial,load,bright,out,skip,move,state
+api=boot,step,rgba,touch,btn,board,frame,data,serial,load,bright,out,skip,move,state
 list=_malloc,_free; for f in ${api//,/ }; do list+=",_sim_$f"; done
 emcc -O2 -w -c "$here/miniz/miniz.c" -o "$tmp/miniz.o"
 em++ -O3 -w -I"$tmp" -I"$here" -I"$here/miniz" -I"$fw" "$here/sim.cpp" "$tmp/miniz.o" -o "$tmp/screen_sim.js" \

@@ -14,7 +14,9 @@ uint32_t*sim_rgba(){for(int i=0;i<SCR*SCR;i++){uint16_t c=fb[i];int r=c>>11,g=(c
 void sim_touch(int x,int y,int d){simTX=x;simTY=y;simTouch=d;}
 void sim_btn(int d){simBtn=d;}
 void sim_board(int on){if(on==simBoard)return;simBoard=on;ws.h(on?WStype_CONNECTED:WStype_DISCONNECTED,(uint8_t*)"",0);}
-void sim_frame(float gsr,float bpm,int beats){char b[160];int n=snprintf(b,160,"{\"t\":1,\"ppg\":500,\"gsr\":%.3f,\"pulse\":0,\"bpm\":%.1f,\"beats\":%d,\"level\":0}",gsr,bpm,beats);ws.h(WStype_TEXT,(uint8_t*)b,n);}
+// 資料在下一次 ws.loop() 才送到，而且時間往前走 1 ms，和真的板子一樣（收資料的時間會比 loop 一開始讀的晚）
+void sim_frame(float gsr,float bpm,int beats){char b[160];snprintf(b,160,"{\"t\":1,\"ppg\":500,\"gsr\":%.3f,\"pulse\":0,\"bpm\":%.1f,\"beats\":%d,\"level\":0}",gsr,bpm,beats);ws.in=b;}
+void sim_data(const char*s){ws.in=s;}   // 感測器板送來的整筆 JSON
 void sim_serial(const char*s){Serial.in+=s;Serial.in+="\n";}
 int sim_load(const uint8_t*p,int n){memcpy(packBuf,p,n);packTotal=n;bool ok=openPack(packBuf,n)&&savePack();if(ok)onLookChanged();return ok;}
 int sim_bright(){return simOff?0:simBright;}

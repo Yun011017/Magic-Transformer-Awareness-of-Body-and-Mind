@@ -9,7 +9,7 @@ function loadSim() {
   // screen_sim.js 約 0.5 MB，按了才下載
   return (loading ??= new Promise((resolve, reject) => {
     const s = document.createElement('script');
-    s.src = new URL('./screen_sim.js?v=2', import.meta.url).href;
+    s.src = new URL('./screen_sim.js?v=3', import.meta.url).href;
     s.onload = () => resolve(window.makeSim);
     s.onerror = () => { s.remove(); loading = null; reject(new Error('動態預覽載入失敗，請重新整理再試；從感測器板打開的網頁沒有這項功能。')); };
     document.head.append(s);
@@ -70,7 +70,10 @@ export class ScreenLive {
     }
     if (this.wait >= 40) {
       this.wait = 0;
-      if (real) s._sim_frame(real.gsr, real.bpm, real.beats);
+      if (real?.board) {   // 感測器板的判斷也一起給，才會和真的螢幕一樣
+        const b = real.board;
+        s.ccall('sim_data', null, ['string'], [JSON.stringify({ gsr: real.gsr, bpm: real.bpm, beats: b.hb, hb: b.hb, level: b.level, settle: real.settle, worn: +b.worn, base: b.base, bv: b.gsr, bp: 50 })]);
+      } else if (real) s._sim_frame(real.gsr, real.bpm, real.beats);
       else s._sim_frame(0.52 + RISE[this.level], RATE[this.level], this.beats);
     }
     s._sim_step(ms);
