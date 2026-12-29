@@ -44,7 +44,7 @@
 #include "pet_lines.h"
 #include "care_rules.h"
 
-#define FW_VERSION "2.2"
+#define FW_VERSION "2.3"
 
 #define SCR 466
 #define CX  (SCR / 2)
@@ -429,9 +429,9 @@ int rotateIdx = 0;
 uint32_t rotateAt = 0;
 
 // 才藝表演（函式在 pet_sound.h）
-struct Gig { bool on = false, hum = false; uint32_t at = 0; uint8_t pet = 0; const char *note = ""; };
+struct Gig { bool on = false, hum = false, calm = false; uint32_t at = 0; uint8_t pet = 0; const char *note = ""; };
 Gig gig;
-constexpr int HUM = 32;       // 唱歌的指令加上這個：只哼第一句
+constexpr int HUM = 32, CALM = 64;   // 唱歌的指令加上這個：只哼第一句、建立基準時唱的一段
 uint32_t humUntil = 0;           // 互動時哼一句：哼到什麼時候
 void humSing(uint32_t now, bool dance);
 void showStart(uint32_t now);
@@ -858,7 +858,7 @@ void updateCare(uint32_t now) {
   }
   if (const char *m = careText(now)) { stretchUntil = 0; return say(m, now); }   // 練習中不插話
   const PetLines *L = petLines();
-  if (gig.on) return say(showLine(now), now);
+  if (gig.on && (!gig.calm || now - gig.at > 3500)) return say(showLine(now), now);
   if (lookNoticeAt && now - lookNoticeAt < 3000) return say(L ? L->happy[0] : "我回來囉！", now);
   if (now - settingsNoticeAt < 3000 && settingsNoticeAt) return say("收到新的設定囉！", now);
   if (now < tapMsgUntil && tapMsg) return say(tapMsg, now);
@@ -973,7 +973,7 @@ void drawBeibei(uint32_t now, RGB col) {
     float p = (now - happyStart) / 600.0f;
     if (p < 1) hop = -fabsf(sinf(p * TWO_PI)) * 20;
   }
-  if (gig.on && showLeft(now) > (gig.hum ? 0 : 1)) { happy = true; hop = -fabsf(sinf(PI * showBeat(now))) * 14; }   // 才藝表演
+  if (gig.on && showLeft(now) > (gig.hum ? 0 : 1)) { happy = true; hop = -fabsf(sinf(PI * showBeat(now))) * (gig.calm ? 5 : 14); }   // 才藝表演
   float bob = sinf(t * max(sig.bpm, 50.0f) / 60.0f * PI) * 3 * (fingerOn(now) ? 1 : 0.4f);
   float sq = 1 + beatGlow * 0.1f + (bp >= 0 ? bp * 0.08f : 0);
   int cy = BODY_Y + (int)(bob - beatGlow * 7 + hop);

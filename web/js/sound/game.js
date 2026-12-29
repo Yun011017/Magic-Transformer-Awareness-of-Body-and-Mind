@@ -6,7 +6,7 @@
 import { play, stop, setVolume } from './player.js';
 import { soundOf, PICKS } from './bank.js';
 import { VOICES } from './voices.js';
-import { SONGS, scoreOf, humOf, beatAt } from './songs.js';
+import { SONGS, scoreOf, humOf, calmOf, beatAt } from './songs.js';
 
 const KEY = 'magicSound';
 const S = { on: false, vol: 40 };
@@ -25,7 +25,7 @@ export const sound = {
   play(name, { aux = false, level = 1, onend } = {}) {
     if (!S.on || document.hidden || navigator.userActivation?.hasBeenActive === false) return; // 還沒按過任何東西時瀏覽器不讓出聲
     const { layers, gain, tune } = soundOf(name);
-    play(name, layers, { ...tune, gain: gain * level, aux, song: /\.(song|hum)$/.test(name), onend });
+    play(name, layers, { ...tune, gain: gain * level, aux, song: /\.(song|hum|calm)$/.test(name), onend });
     return true;
   },
   sys(key) {
@@ -48,7 +48,7 @@ export const sound = {
 /** 讓舞台上的角色出聲 */
 export function attachPet(stage) {
   let show = null, hops = null, state = stage.petState, mood = null, moodAt = -1e9;
-  // 互動時哼一句自己的歌：點牠輪到、摸久一點、穿上整套新造型。安撫、建立基準、呼吸時不唱
+  // 互動時哼一句自己的歌：點牠輪到、摸久一點、穿上整套新造型。安撫、呼吸時不唱；建立基準時唱另一段（calm）
   let humAt = -1e9;
   const hush = () => { if (sound.singing === 'hum') { sound.singing = false; stop('song'); } };
   const hum = (why) => {
@@ -61,6 +61,19 @@ export function attachPet(stage) {
     stage.startShow({ ...s.dance, twist: why === 'dressed' ? 0.8 : s.dance.twist, hum: true, beatAt: (t) => beatAt(s, t), seconds: part.seconds + 0.3, mouth: (t) => part.notes.some((n) => n.sung && t >= n.t && t < n.t + n.d * 0.8) });
   };
   stage.on('hum', hum);
+  // 建立基準的十秒：輕輕唱、小幅搖擺，讓人放鬆。螢幕自己會唱的時候，網頁只跳舞
+  let calmTimer = 0;
+  stage.on('calm', (on) => {
+    clearTimeout(calmTimer);
+    if (!on) { if (stage.show?.calm) stage.stopShow(); return; }
+    calmTimer = setTimeout(() => {             // 等「開始記錄」的音效響完
+      if (stage.petState === 'comfort' || !stage.quiet) return;
+      const id = stage.def.id, d = SONGS[id].dance, part = calmOf(id), sung = part.notes.filter((n) => n.sung);
+      stage.stopShow();
+      if (!sound.screenPlays() && sound.play(`${id}.calm`, { onend: () => { if (sound.singing === 'hum') sound.singing = false; } })) sound.singing = 'hum';
+      stage.startShow({ every: d.every, sway: d.sway * 0.8, hop: d.hop * 0.35, twist: d.twist * 0.6, hum: true, calm: true, beatAt: part.beatAt, seconds: part.seconds + 0.2, mouth: (t) => sung.some((n) => t >= n.t && t < n.t + n.d * 0.8) });
+    }, 500);
+  });
   stage.on('dressed', () => { const id = stage.def.id; setTimeout(() => { if (stage.def.id === id && stage.pet.act < 0 && !stage.drag) hum('dressed'); }, 700); });   // 等換裝的音效響完
   stage.on('show', (on, done) => { if (!on && !done) hush(); });
   stage.on('state', (s) => { if (s === 'comfort') hush(); });
