@@ -20,7 +20,7 @@ bool soundOk() { return soundReady; }
 #ifdef ARDUINO_ARCH_ESP32
 #include <driver/i2s_std.h>
 
-struct SoundCmd { int16_t clip; uint8_t ch; uint16_t gain; };   // clip -1 = 全部淡出；gain 256 = 原音量
+struct SoundCmd { int16_t clip; uint8_t ch; uint16_t gain; };   // ch 0 主聲、1 輔助聲、2 才藝表演（clip 是第幾隻角色）；clip -1 = 淡出（ch 0 全部、ch 2 只停歌）；gain 256 = 原音量
 QueueHandle_t soundQueue = nullptr;
 i2s_chan_handle_t soundTx = nullptr;
 
@@ -47,16 +47,54 @@ struct SoundVoice {
   }
 };
 
+// 才藝表演的一個音：把單音變調播放，時間到了淡出
+struct SongVoice {
+  SoundVoice src;
+  uint32_t pos = 0, step = 0, hold = 0, fade = 0;   // pos 是兩個取樣之間的位置（4096 = 一格）
+  int32_t a = 0, b = 0, gain = 0;
+  bool on = false;
+  void start(const SongNote &n) {
+    const SongClip &c = SONG_CLIPS[n.clip];
+    *this = SongVoice();
+    src.src = SOUND_DATA + c.at; src.n = c.n; src.gain = 256; src.fade = 4096;
+    step = n.rate; gain = n.gain; on = true;
+    hold = n.len * (SOUND_RATE / 1000);
+    fade = SONG_RELEASE_MS * (SOUND_RATE / 1000);
+    a = src.next(); b = src.next();
+  }
+  void leave() { hold = 0; }
+  int32_t next() {
+    int32_t s = a + ((b - a) * (int32_t)pos >> 12);
+    if (hold) hold--;
+    else if (--fade == 0) { on = false; return 0; }
+    for (pos += step; pos >= 4096; pos -= 4096) {
+      if (!src.src) { on = false; break; }
+      a = b; b = src.next();
+    }
+    s = s * gain >> 8;
+    return hold ? s : s * (int32_t)fade / (SONG_RELEASE_MS * (SOUND_RATE / 1000));
+  }
+};
+
 void soundTask(void *) {
   static SoundVoice v[4];                       // 兩個在播、兩個在淡出
+  static SongVoice sv[10];
+  const PetSong *song = nullptr;
+  uint32_t songAt = 0, songNote = 0;            // 唱到第幾個取樣、第幾個音
+  int32_t songGain = 0;
   static int16_t out[256 * 2];
   bool on = false;
   uint32_t quiet = 0;
   for (;;) {
     SoundCmd c;
     while (xQueueReceive(soundQueue, &c, on ? 0 : portMAX_DELAY)) {
-      for (auto &x : v) if (x.src && (c.clip < 0 || x.ch == c.ch)) x.leaving = true;
-      if (c.clip >= 0) {
+      if (c.ch == 2 || c.clip < 0) {
+        for (auto &x : sv) if (x.on) x.leave();
+        song = nullptr;
+        if (c.ch == 2 && c.clip >= 0) { song = &PET_SONGS[c.clip]; songAt = songNote = 0; songGain = c.gain; }
+      }
+      if (c.ch != 2) for (auto &x : v) if (x.src && (c.clip < 0 || x.ch == c.ch)) x.leaving = true;
+      if (c.clip >= 0 && c.ch != 2) {
         SoundVoice *to = nullptr;
         for (auto &x : v) if (!x.src) { to = &x; break; }
         if (!to) for (auto &x : v) if (x.leaving) { to = &x; break; }
@@ -83,6 +121,23 @@ void soundTask(void *) {
     for (int i = 0; i < 256; i++) {
       int32_t s = 0;
       for (auto &x : v) if (x.src) { s += x.next(); any = true; }
+      if (song) {
+        any = true;
+        while (songNote < song->n) {
+          const SongNote &n = SONG_NOTES[song->first + songNote];
+          if (n.ms * (SOUND_RATE / 1000u) > songAt) break;
+          SongVoice *to = nullptr;
+          for (auto &x : sv) if (!x.on) { to = &x; break; }
+          if (!to) { to = sv; for (auto &x : sv) if (x.hold < to->hold) to = &x; }   // 都在響：換掉最快要結束的
+          to->start(n);
+          songNote++;
+        }
+        songAt++;
+        if (songNote >= song->n) song = nullptr;
+      }
+      int32_t sing = 0;
+      for (auto &x : sv) if (x.on) { sing += x.next(); any = true; }
+      s += sing * songGain >> 8;
       out[i * 2] = out[i * 2 + 1] = constrain(s, -32000, 32000);
     }
     size_t w;
@@ -156,6 +211,7 @@ void playClip(int clip, bool aux) {
   Serial.printf("# sound: %s\n", SOUND_CLIPS[clip].name);
 }
 void soundStop() { soundSend(-1, 0, 0); }
+bool canSing() { return S.sound && S.sndPet && !S.eco && S.vol; }
 void playSys(int s, bool aux) {
   if (!S.sndSys) return;
   if (!aux) sysAt = millis();
@@ -166,14 +222,57 @@ int soundPet() { return look.active && look.pet < PET_COUNT ? look.pet : 0; }   
 uint32_t callAt = 0;
 // 叫聲至少隔 0.8 秒；系統音效剛響、深呼吸引導中都不插嘴
 void petCall(PetSnd c, uint32_t now) {
-  if (!S.sndPet || breathing || (sysAt && now - sysAt < 1200) || (callAt && now - callAt < 800 && c != PS_PROTEST)) return;
+  if (!S.sndPet || breathing || gig.on || (sysAt && now - sysAt < 1200) || (callAt && now - callAt < 800 && c != PS_PROTEST)) return;
   callAt = now;
   playClip(PET_SOUNDS[soundPet()].first + c, false);
 }
-void petEffect(int clip) { if (S.sndPet && !breathing) playClip(clip, true); }
+void petEffect(int clip) { if (S.sndPet && !breathing && !gig.on) playClip(clip, true); }
+
+// ---------- 才藝表演：唱自己的歌、跟著節拍跳舞 ----------
+const PetSong &song() { return PET_SONGS[gig.pet]; }
+void showStart(uint32_t now) {
+  if (breathing || careActive() || sig.collecting) { tapMsg = "先放鬆，等一下再表演"; tapMsgUntil = now + 2500; return; }
+  gig.on = true;
+  gig.at = now;
+  gig.pet = soundPet();
+  gig.note = canSing() ? song().say : "聲音關著，先跳舞給你看";
+  tapMsg = nullptr;
+  happyUntil = poutUntil = 0;
+  stopMove();
+  if (!canSing()) return;
+  float v = S.vol / 100.0f;
+  soundSend(gig.pet, 2, (uint16_t)(v * sqrtf(v) * 256 * SOUND_BOOST));
+  Serial.printf("# sound: %s\n", song().name);
+}
+void showStop(uint32_t now, bool done) {        // done：演完了，叫一聲謝幕
+  if (!gig.on) return;
+  gig.on = false;
+  idleAt = now + 12000;
+  if (done) { callAt = 0; petCall(PS_HAPPY, now); return; }
+  soundSend(-1, 2, 0);
+  Serial.println("# sound: stop");
+}
+void updateShow(uint32_t now) {
+  if (!gig.on) return;
+  wake(now);
+  if (breathing || careActive() || sig.collecting) showStop(now, false);
+  else if (now - gig.at >= song().ms + 700u) showStop(now, true);
+}
+const char *showLine(uint32_t now) { return now - gig.at < 2600 ? gig.note : song().title; }
+// 現在是第幾拍
+float showBeat(uint32_t now) {
+  const PetSong &s = song();
+  float b = (now - gig.at) * s.bpm / 60000.0f;
+  return b < s.rushAt ? b : s.rushAt + (b - s.rushAt) * s.rush / s.bpm;
+}
+float showLeft(uint32_t now) { return ((int32_t)(gig.at + song().ms + 700 - now)) / 1000.0f; }
+float showPace() { return song().rush / 60.0f; }   // 結尾時每秒幾拍
+float showSway() { return song().sway / 100.0f; }
+float showHop() { return song().hop / 100.0f; }
+float showTurn(uint32_t now) { return showBeat(now) / song().every; }   // 左右搖了幾個來回
 
 void soundBeat() {
-  if (!S.sndHeart || breathing || careQuiet() || sig.collecting) return;
+  if (!S.sndHeart || breathing || careQuiet() || sig.collecting || gig.on) return;
   playSys(SS_HEART + level(), true);
 }
 void soundLook() { if (soundReady) playSys(SS_DONE); }        // 開機時載入角色不算，那時還沒準備好
@@ -185,6 +284,7 @@ void soundLink(bool on) {                                     // 訊號不穩一
   playSys(on ? SS_LINK : SS_UNLINK);
 }
 void soundSettings(const Settings &was) {
+  if (gig.on && !canSing()) showStop(millis(), false);
   if (!was.sound && !S.sound) return;
   if (S.eco && !was.eco) {                                    // 進入省電：收一聲，之後安靜
     if (was.sound && was.sndSys) { S.eco = false; playSys(SS_ECO); S.eco = true; }
@@ -213,6 +313,13 @@ void soundForLine(const char *m) {
 }
 
 // ---------- 角色動作 → 聲音 ----------
+uint32_t soundMs(int clip) { return SOUND_CLIPS[clip].n * 1000ULL / SOUND_RATE; }
+uint32_t callMs(PetSnd c) { return soundMs(PET_SOUNDS[soundPet()].first + c); }
+// 撒嬌：左右扭一個來回約 1.9 秒，扭滿剛好蓋過叫聲的次數，停在正中間
+float coyMs() { return ceilf(callMs(PS_CUDDLE) / 1904.0f) * 1904; }
+// 抗議：叫完再鼓著臉一下
+uint32_t poutMs() { return max<uint32_t>(1200, callMs(PS_PROTEST) + 500); }
+
 // 看動畫現在演到哪裡，不看是誰觸發的。內建貝貝沒有這些動作，只有被點到會叫（onTap）
 void updatePetSound(uint32_t now) {
   static uint8_t was = CLIP_COUNT, hands = 0;
@@ -220,6 +327,7 @@ void updatePetSound(uint32_t now) {
   static bool tapped = false, wonder = false;
   static uint8_t lands = 0;
   static float shown = -1;
+  static bool loud = false;
   const uint8_t c = pa.clip;
   const bool changed = c != was, touched = lastTouchAt && now - lastTouchAt < 8000;   // 沒人理的時候自己動，保持安靜
   if (changed) clipAt = now;
@@ -248,11 +356,16 @@ void updatePetSound(uint32_t now) {
     if (now - happyStart < 250) lands = 0;
     while (lands < 2 && now - happyStart >= (lands + 1) * 300u) { petEffect(p.first + PS_STEP); lands++; }
   }
-  if (mv.clip == CLIP_ACT) {                       // 招牌動作：演到那一格才發聲
-    float k = mv.ms / look.clip[CLIP_ACT].ms;
-    if (k < shown) shown = -1;
-    if (touched) for (int i = 0; i < p.cues; i++) if (p.at[i] <= k && p.at[i] > shown) petEffect(p.act + i);
+  if (mv.clip == CLIP_ACT || mv.clip == CLIP_SHOW) {   // 招牌動作、招牌表演：演到那一格才發聲
+    static uint8_t which = CLIP_COUNT;
+    const bool web = mv.clip == CLIP_SHOW;
+    float k = mv.ms / look.clip[mv.clip].ms;
+    if (k < shown || which != mv.clip) { shown = -1; loud = touched; }   // 一開始有人在看，就整段都有聲音
+    which = mv.clip;
+    const float *at = web ? p.webAt : p.at;
+    if (loud) for (int i = 0; i < (web ? p.webCues : p.cues); i++) if (at[i] <= k && at[i] > shown) petEffect((web ? p.web : p.act) + i);
     shown = k;
   } else shown = -1;
+  if (changed && c == CLIP_TURN && touched) petCall(PS_CURIOUS, now);
   was = c;
 }

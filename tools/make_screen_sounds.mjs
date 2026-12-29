@@ -8,6 +8,7 @@ const root = new URL('../', import.meta.url), use = (p) => import(new URL(`web/j
 const { soundOf, PET_IDS } = await use('bank.js');
 const { VOICES } = await use('voices.js');
 const { render, RATE } = await use('synth.js');
+const { SONGS, scoreOf, SONG_GAIN, SONG_RELEASE } = await use('songs.js');
 const OUT = 16000;
 
 const CALLS = ['greet', 'curious', 'happy', 'protest', 'petted', 'cuddle', 'comfort'];   // 和 pet_sound.h 的順序一致
@@ -53,20 +54,25 @@ for (const id of PET_IDS) {
   for (const c of [...CALLS, 'step']) names.push(`${id}.${c}`);
   cues.push({ at: names.length, list: VOICES[id].screen.cues.map(([k]) => k) });
   VOICES[id].screen.cues.forEach((_, i) => names.push(`${id}.act${i}`));
+  Object.assign(cues.at(-1), { webAt: names.length, web: VOICES[id].action.cues.map(([k]) => k) });   // 網頁那套招牌表演，螢幕也會演
+  VOICES[id].action.cues.forEach((_, i) => names.push(`${id}.web${i}`));
 }
 const sysAt = names.length;
 names.push(...SYS.map((s) => `sys.${s}`));
 
-const data = [], clips = [], wav = process.argv.indexOf('--wav');
+const data = [], clips = [], pack = (codes) => {
+  const at = data.length;
+  while (codes.length % 8) codes.push(0);
+  for (let i = 0; i < codes.length; i += 8) data.push(codes.slice(i, i + 8).reduce((w, c, k) => w + c * 16 ** k, 0));
+  return at;
+}, wav = process.argv.indexOf('--wav');
 let worst = 99, seconds = 0;
 for (const name of names) {
   const { layers, gain, tune } = soundOf(name), x = trim(resample(render(layers, tune))), { codes, back } = encode(x);
   let e = 0, s = 0;
   x.forEach((v, i) => { s += v * v; e += (v - back[i]) ** 2; });
   worst = Math.min(worst, 10 * Math.log10(s / e)); seconds += x.length / OUT;
-  clips.push({ at: data.length, n: x.length, gain: Math.round(gain * 255) });
-  while (codes.length % 8) codes.push(0);
-  for (let i = 0; i < codes.length; i += 8) data.push(codes.slice(i, i + 8).reduce((w, c, k) => w + c * 16 ** k, 0));
+  clips.push({ at: pack(codes), n: x.length, gain: Math.round(gain * 255) });
   if (wav > 0) {
     const dir = process.argv[wav + 1], b = Buffer.alloc(44 + back.length * 2);
     mkdirSync(dir, { recursive: true });
@@ -75,7 +81,16 @@ for (const name of names) {
     writeFileSync(`${dir}/${name}.wav`, b);
   }
 }
-const most = Math.max(...cues.map((c) => c.list.length));
+// 才藝表演：每隻存幾個單音和一份譜，螢幕自己照譜變調、疊起來（和網頁 songs.js 的 mixSong 同一套）
+const before = data.length, songClips = [], songNotes = [], songs = [];
+for (const id of PET_IDS) {
+  const s = SONGS[id], score = scoreOf(id), base = songClips.length, first = songNotes.length, [rushAt, rush] = s.rush || [999, s.bpm];
+  for (const c of score.clips) { const x = trim(resample(render(c.layers))); seconds += x.length / OUT; songClips.push({ at: pack(encode(x).codes), n: x.length }); }
+  for (const n of score.notes) songNotes.push([Math.round(n.t * 1000), Math.round(n.d * 1000), Math.round(n.rate * 4096), base + n.clip, Math.round(n.g * SONG_GAIN * 255)]);
+  songs.push(`  {${first}, ${score.notes.length}, ${Math.round(score.seconds * 1000)}, ${s.bpm}, ${rushAt}, ${rush}, ${Math.round(s.dance.sway * 100)}, ${Math.round(s.dance.hop * 100)}, ${s.dance.every}, "${id}.song", "♪ ${s.title}", "${s.say}"},`);
+}
+const songKB = ((data.length - before) * 4 + songNotes.length * 8) / 1024;
+const most = Math.max(...cues.flatMap((c) => [c.list.length, c.web.length]));
 const rows = []; for (let i = 0; i < data.length; i += 16) rows.push('  ' + data.slice(i, i + 16).map((w) => '0x' + w.toString(16)).join(',') + ',');
 const h = `#pragma once
 // 自動產生，不要直接改：來源是 web/js/sound/，用 node tools/make_screen_sounds.mjs 重新產生
@@ -86,16 +101,30 @@ struct SoundClip { uint32_t at, n; uint8_t gain; const char *name; };
 const SoundClip SOUND_CLIPS[] = {
 ${clips.map((c, i) => `  {${c.at}, ${c.n}, ${c.gain}, "${names[i]}"},`).join('\n')}
 };
-// 每隻角色：第一段的編號（後面依序是 ${CALLS.join('、')}、落地），招牌動作音的編號、數量，和發聲的進度（0～1）
-struct PetSounds { uint16_t first, act; uint8_t cues; float at[${most}]; };
+// 每隻角色：第一段的編號（後面依序是 ${CALLS.join('、')}、落地），招牌動作音的編號、數量，和發聲的進度（0～1）；web 是網頁那套招牌表演
+struct PetSounds { uint16_t first, act; uint8_t cues; float at[${most}]; uint16_t web; uint8_t webCues; float webAt[${most}]; };
 const PetSounds PET_SOUNDS[] = {
-${cues.map((c) => `  {${c.at - 8}, ${c.at}, ${c.list.length}, {${c.list.map((v) => v + 'f').join(', ')}}},`).join('\n').replace(/([{, ])(\d+)f/g, '$1$2.0f')}
+${cues.map((c) => `  {${c.at - 8}, ${c.at}, ${c.list.length}, {${c.list.map((v) => v + 'f').join(', ')}}, ${c.webAt}, ${c.web.length}, {${c.web.map((v) => v + 'f').join(', ')}}},`).join('\n').replace(/([{, ])(\d+)f/g, '$1$2.0f')}
+};
+// 才藝表演：rushAt 拍之後改成每分鐘 rush 拍；sway、hop 是百分比，every 幾拍左右搖一個來回
+struct PetSong { uint16_t first, n, ms, bpm, rushAt, rush, sway, hop; uint8_t every; const char *name, *title, *say; };
+const PetSong PET_SONGS[] = {
+${songs.join('\n')}
 };
 #ifdef ARDUINO_ARCH_ESP32   // 網頁預覽只需要名字，不用整包聲音
+#define SONG_RELEASE_MS ${Math.round(SONG_RELEASE * 1000)}
+struct SongClip { uint32_t at, n; };
+const SongClip SONG_CLIPS[] = {
+${songClips.map((c) => `  {${c.at}, ${c.n}},`).join('\n')}
+};
+struct SongNote { uint16_t ms, len, rate; uint8_t clip, gain; };   // rate 4096 = 原速
+const SongNote SONG_NOTES[] = {
+${songNotes.map((n) => `  {${n.join(',')}},`).reduce((r, s, i) => r + (i % 8 ? '' : '\n') + s, '').slice(1)}
+};
 const uint32_t SOUND_DATA[] = {
 ${rows.join('\n')}
 };
 #endif
 `;
 writeFileSync(fileURLToPath(new URL('firmware/amoled_beibei/pet_sound_data.h', root)), h);
-console.log(`${names.length} 段、${seconds.toFixed(1)} 秒、${(data.length * 4 / 1024).toFixed(0)} KB，壓縮後最差訊噪比 ${worst.toFixed(1)} dB`);
+console.log(`才藝表演 ${songKB.toFixed(0)} KB；${names.length} 段、${seconds.toFixed(1)} 秒、${(data.length * 4 / 1024).toFixed(0)} KB，壓縮後最差訊噪比 ${worst.toFixed(1)} dB`);

@@ -11,7 +11,7 @@ function loadSim() {
   // screen_sim.js 約 0.5 MB，按了才下載
   return (loading ??= new Promise((resolve, reject) => {
     const s = document.createElement('script');
-    s.src = new URL('./screen_sim.js?v=5', import.meta.url).href;
+    s.src = new URL('./screen_sim.js?v=6', import.meta.url).href;
     s.onload = () => resolve(window.makeSim);
     s.onerror = () => { s.remove(); loading = null; reject(new Error('動態預覽載入失敗，請重新整理再試；從感測器板打開的網頁沒有這項功能。')); };
     document.head.append(s);
@@ -30,17 +30,22 @@ export class ScreenLive {
   }
   reset() { this.beats = 0; this.phase = 0; this.wait = 0; this.last = 0; }
 
-  async start(pack, settings) {
+  async start({ pack, show }, settings) {
     const make = await loadSim();
     if (!this.sim) { this.sim = await make(); this.sim._sim_boot(); }
     const s = this.sim;
     this.apply(settings);
     // 健康紀錄那幾頁放示範資料（真的螢幕才有自己的紀錄）
     s.ccall('sim_serial', null, ['string'], [JSON.stringify({ cmd: 'clock', now: localSec(), demo: true })]);
-    const p = s._malloc(pack.length);
-    s.HEAPU8.set(pack, p);
-    const ok = s._sim_load(p, pack.length);
-    s._free(p);
+    const load = (data) => {
+      const p = s._malloc(data.length);
+      s.HEAPU8.set(data, p);
+      const ok = s._sim_load(p, data.length);
+      s._free(p);
+      return ok;
+    };
+    const ok = load(pack);
+    if (ok && show) load(show);
     if (!ok) throw new Error('這套素材在螢幕上打不開，請換一套再試。');
     s._sim_board(0);
     this.reset();

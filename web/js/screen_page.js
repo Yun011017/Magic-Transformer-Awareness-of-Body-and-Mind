@@ -7,26 +7,29 @@ const $ = (id) => document.getElementById(id);
 const SCR = 466, MID = SCR / 2;
 // 每隻角色：原地歪頭時的樣子、招牌動作
 const PETS = [
-  { id: 'beibei', name: '貝貝', tilt: '臉歪一點，上殼多打開一些', act: '縮進殼裡，偷看一下，再彈出來' },
-  { id: 'rabbit', name: '月眠兔', tilt: '靠近的耳朵先豎起，另一耳慢半拍', act: '蹲一下再連跳兩下' },
-  { id: 'axolotl', name: '泡泡螈', tilt: '靠近那側的外鰓先動', act: '鼓起臉頰，吐一顆會破的泡泡' },
-  { id: 'dragon', name: '晶角龍', tilt: '角跟著頭歪，尾巴往反方向', act: '短促拍翅，角尖閃火花' },
-  { id: 'jelly', name: '星鈴水母', tilt: '傘面微斜，觸手慢慢跟上', act: '往上游一段，柔和落回' },
-  { id: 'sprout', name: '芽芽靈', tilt: '頂芽先站直，葉片最後才彎', act: '開一朵小花再收起' },
-  { id: 'moth', name: '夢織蛾', tilt: '一根觸角先抬，翅膀停半拍', act: '展翅一次，抖落星粉' },
-  { id: 'ray', name: '浮光魟', tilt: '眼睛先看，雙鰭一高一低', act: '沿短弧線游出去再回來' },
-  { id: 'snail', name: '晶殼蝸', tilt: '一根觸角變長、一根變短，殼不動', act: '縮回殼裡，觸角先出來，臉再出來' },
+  { id: 'beibei', name: '貝貝', tilt: '臉歪一點，上殼多打開一些', act: '縮進殼裡，偷看一下，再彈出來', show: '躲貓貓：躲好、偷看、整個跳出來' },
+  { id: 'rabbit', name: '月眠兔', tilt: '靠近的耳朵先豎起，另一耳慢半拍', act: '蹲一下再連跳兩下', show: '在月亮上溜滑梯，最後轉圈跳下來' },
+  { id: 'axolotl', name: '泡泡螈', tilt: '靠近那側的外鰓先動', act: '鼓起臉頰，吐一顆會破的泡泡', show: '吹一顆大泡泡，跟著浮起來' },
+  { id: 'dragon', name: '晶角龍', tilt: '角跟著頭歪，尾巴往反方向', act: '短促拍翅，角尖閃火花', show: '起飛盤旋，吐出水晶火花' },
+  { id: 'jelly', name: '星鈴水母', tilt: '傘面微斜，觸手慢慢跟上', act: '往上游一段，柔和落回', show: '搖鈴、往上衝，撒下一圈光點' },
+  { id: 'sprout', name: '芽芽靈', tilt: '頂芽先站直，葉片最後才彎', act: '開一朵小花再收起', show: '縮成種子發芽，再當葉子竹蜻蜓飛起來' },
+  { id: 'moth', name: '夢織蛾', tilt: '一根觸角先抬，翅膀停半拍', act: '展翅一次，抖落星粉', show: '包成繭，張開翅膀滑翔織夢' },
+  { id: 'ray', name: '浮光魟', tilt: '眼睛先看，雙鰭一高一低', act: '沿短弧線游出去再回來', show: '翻身滑翔一圈' },
+  { id: 'snail', name: '晶殼蝸', tilt: '一根觸角變長、一根變短，殼不動', act: '縮回殼裡，觸角先出來，臉再出來', show: '縮進殼裡滾圈圈，再探出頭' },
 ];
 
 // ---------- 動作（編號是 appearance.h 的 PetClip） ----------
-const CLIP = { curious: 5, coy: 9, listenL: 10, listenR: 12, act: 14 };
+const CLIP = { curious: 5, coy: 9, listenL: 10, listenR: 12, act: 14, show: 15, turn: 16 };
 const LISTEN = '眼睛先看過去，頭跟著歪，停住聽你說，再慢慢回正。';
 const MOVES = [
   ['左歪頭', () => play(CLIP.listenL), LISTEN],
   ['右歪頭', () => play(CLIP.listenR), LISTEN],
   ['歪頭湊近', () => play(CLIP.curious), '睜大眼睛，左右歪著靠近你。'],
   ['招牌動作', () => play(CLIP.act), () => `${pet.act}。`],
+  ['招牌表演', () => play(CLIP.show), () => `${pet.show}。和網頁上的表演一樣。`],
+  ['轉身看造型', () => play(CLIP.turn), '左右各轉一次，看看側面和身上的配件。同步完新造型也會自己轉一圈。'],
   ['撒嬌', () => play(CLIP.coy), '身體微微轉動。摸完也會出現。'],
+  ['才藝表演', () => { sims.forEach((s) => s._sim_move(-1)); sims[0]._sim_move(100); }, '唱自己的歌、跟著節拍跳舞。真的螢幕把 BOOT 鍵設成「角色才藝表演」就能按。'],
   ['示範：撫摸', () => gesture((k) => [MID + Math.sin(k * 26) * 34, 235], 1.9), '瞇眼、往手指蹭、偶爾冒愛心，放開後撒嬌。'],
   ['示範：甩出去', () => gesture((k) => [205 + k * 200, 255 - k * 60], 0.24), '碰到圓框會壓扁一點，彈回來，再回到原位。'],
   ['恢復待機', () => sims.forEach((s) => s._sim_move(-1)), '眼睛看著你，安靜呼吸。'],
@@ -123,12 +126,14 @@ function play(clip) { sims[0]._sim_move(clip); if (pair) sims[1]._sim_move(CLIP.
 function gesture(path, sec) { demo = { path, sec, k: 0 }; }
 
 // ---------- 角色素材 ----------
-const PACKS = 1;             // 素材重拍後加一，瀏覽器才不會拿到暫存的舊檔
+const PACKS = 2;             // 素材重拍後加一，瀏覽器才不會拿到暫存的舊檔
 async function packOf(id) {
   if (!packs.has(id)) {
-    const r = await fetch(`screen/${id}.bin?v=${PACKS}`);
-    if (!r.ok) throw new Error(`screen/${id}.bin ${r.status}`);
-    packs.set(id, new Uint8Array(await r.arrayBuffer()));
+    packs.set(id, await Promise.all([id, `${id}-show`].map(async (name) => {
+      const r = await fetch(`screen/${name}.bin?v=${PACKS}`);
+      if (!r.ok) throw new Error(`screen/${name}.bin ${r.status}`);
+      return new Uint8Array(await r.arrayBuffer());
+    })));
   }
   return packs.get(id);
 }
@@ -138,7 +143,6 @@ function load(s, pack) {
   const ok = s._sim_load(p, pack.length);
   s._free(p);
   if (!ok) throw new Error('這套素材在螢幕上打不開');
-  skip(s, 4);                // 跳過換裝的歡呼
 }
 async function change() {
   const mine = ++job;
@@ -148,7 +152,8 @@ async function change() {
   try {
     const pack = await packOf(wear ? pet.id : `${pet.id}-bare`);
     if (mine !== job) return;
-    for (const s of sims) load(s, pack);
+    for (const s of sims) for (const part of pack) load(s, part);
+    for (const s of sims) { skip(s, 4); s._sim_move(-1); }   // 跳過換裝的歡呼和轉圈
     $('load').hidden = true; busy = false;
   } catch (err) {
     console.error(err);

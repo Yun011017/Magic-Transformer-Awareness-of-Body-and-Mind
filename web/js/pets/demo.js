@@ -5,7 +5,7 @@ import { mountFavorites } from './favorites.js';
 import { mountTurnHint } from './turn_hint.js';
 import { BACKGROUNDS, bgCss as imageCss } from '../backgrounds.js';
 import { mountBgFx } from '../bgfx.js';
-import { sound, attachPet, mountSoundControl, mountTaps } from '../sound/game.js';
+import { sound, attachPet, mountSoundControl, mountShow, mountTaps } from '../sound/game.js';
 
 const $ = (id) => document.getElementById(id);
 const STATE_NAME = { calm: '平靜', happy: '開心', comfort: '緊張・需要安撫' };
@@ -20,6 +20,7 @@ window.petStage = stage;
 attachPet(stage);
 mountTaps();
 mountSoundControl($('soundBox'), () => sound.call(stage.def.id, 'greet'));
+mountShow($('soundBox'), stage, (text) => { if (text) $('petLine').textContent = text; else say(stage.petState); });
 // 對外 API（之後接真實感測器時直接呼叫這四個）
 window.petAPI = {
   setPetState: (s) => stage.setPetState(s),
