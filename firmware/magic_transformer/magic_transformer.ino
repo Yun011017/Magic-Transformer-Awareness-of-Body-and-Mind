@@ -241,11 +241,21 @@ void feedbackUpdate() {
     // 顏色依 GSR 分級：青綠 → 粉紅 → 紫；亮度在心跳後衰減
     static const uint8_t colors[3][3] = {{40, 220, 200}, {255, 110, 190}, {170, 110, 255}};
     uint32_t since = now - feltAt;   // 和馬達同一拍
-    float glow = testSteady ? 0.5f : since < 400 ? 1.0f - since / 400.0f : 0.0f;
-    float k = 0.15f + 0.85f * glow;
+    // 心跳後慢慢亮、慢慢暗；還沒暗完就來下一拍時，從目前的亮度接著變亮
+    static float glow = 0;
+    float target = testSteady ? 0.5f : since < GLOW_RISE_MS ? 1.0f : 0.0f;
+    float step = (float)LED_INTERVAL_MS / (target > glow ? GLOW_RISE_MS : GLOW_FALL_MS);
+    glow = target > glow ? min(target, glow + step) : max(target, glow - step);
+    float k = GLOW_BASE + (1.0f - GLOW_BASE) * glow;
     const uint8_t* c = colors[gsrLevel()];
     for (int i = 0; i < WS2812_COUNT; i++) pixels.setPixelColor(i, pixels.Color(c[0] * k, c[1] * k, c[2] * k));
   }
+  // 顏色沒變就不重送；每秒還是送一次，萬一有一顆收錯會改回來
+  static uint8_t sent[WS2812_COUNT * 3];
+  static uint32_t sentAt = 0;
+  if (memcmp(sent, pixels.getPixels(), sizeof(sent)) == 0 && now - sentAt < 1000) return;
+  memcpy(sent, pixels.getPixels(), sizeof(sent));
+  sentAt = now;
   pixels.show();
 #endif
 }
@@ -406,7 +416,7 @@ void setupServer() {
   server.on("/api/test", HTTP_GET, [](AsyncWebServerRequest* req) {
     if (req->hasParam("motor")) saved.testMotorOff = req->getParam("motor")->value() == "0";
     if (req->hasParam("ring")) saved.testRingOff = req->getParam("ring")->value() == "0";
-    if (req->hasParam("bright")) testBright = constrain(req->getParam("bright")->value().toInt(), 0, WS2812_BRIGHT * 2);
+    if (req->hasParam("bright")) testBright = constrain(req->getParam("bright")->value().toInt(), 0, 50);
     if (req->hasParam("steady")) testSteady = req->getParam("steady")->value() == "1";
     char buf[96];
     snprintf(buf, sizeof(buf), "{\"motor\":%d,\"ring\":%d,\"bright\":%d,\"steady\":%d}", !saved.testMotorOff, !saved.testRingOff,

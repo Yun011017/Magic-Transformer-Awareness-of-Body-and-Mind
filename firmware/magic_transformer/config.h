@@ -29,7 +29,11 @@
 #define ENABLE_SPEAKER 0
 #endif
 #define WS2812_COUNT 16   // 圓形燈環 16 顆
-#define WS2812_BRIGHT 25  // 0～255，與 STEP 11 的 MAX_BRIGHTNESS 相同
+// 0～255。原本和 STEP 11 相同是 25，但用電池時燈環會干擾脈搏訊號（心率停住 20 多秒），所以調暗
+#define WS2812_BRIGHT 10
+#define GLOW_BASE 0.35f     // 兩次心跳之間的亮度（1 = 最亮）
+#define GLOW_RISE_MS 200    // 心跳時慢慢變亮、變暗的時間，不要突然閃，電流才不會跳動
+#define GLOW_FALL_MS 500
 
 // 震動馬達：沒有 3 V 穩壓器，馬達正端接 5 V，以 PWM 限制平均電壓（STEP 12）
 #define MOTOR_PWM_MIN 102  // 40%，約 2 V
