@@ -33,12 +33,16 @@ function snap(stage, size = 160) {
   } finally { for (const [o, v] of off) o.visible = v; resume(); r.render(stage.scene, stage.camera); }
 }
 
-/** @param {{ stage, host: HTMLElement, pets: {id,name}[], apply(pet: string, items: string[]): void }} o */
-export function mountFavorites({ stage, host, pets, apply }) {
+/**
+ * heart：主頁場景右上角的愛心，按一下收藏、再按一下取消；有給的話就不放「收藏目前搭配」那顆大按鈕。
+ * toast：清單不在眼前時，把結果顯示在場景上
+ * @param {{ stage, host: HTMLElement, pets: {id,name}[], apply(pet: string, items: string[]): void, heart?: HTMLButtonElement, toast?(text: string): void }} o
+ */
+export function mountFavorites({ stage, host, pets, apply, heart = null, toast = () => {} }) {
   const petName = (id) => pets.find((p) => p.id === id)?.name;
   const add = el('button', 'fav-add'), msg = el('p', 'fav-msg'), list = el('div', 'fav-list');
   host.classList.add('fav-box'); add.id = 'favAdd'; msg.setAttribute('role', 'status'); list.id = 'favList';
-  host.append(add, msg, list);
+  host.append(...(heart ? [] : [add]), msg, list);
   let favs = read(), editing = null, gone = null;
 
   const now = () => ({ pet: stage.def.id, items: stage.wornIds() });
@@ -51,7 +55,7 @@ export function mountFavorites({ stage, host, pets, apply }) {
     msg.replaceChildren(text);
     if (undo) { const b = el('button', 'fav-undo', '復原'); b.onclick = undo; msg.append(b); }
   }
-  const hint = () => say(favs.length ? '點一下收藏，就會換回當時的角色和服裝。' : '還沒有收藏。穿好喜歡的服裝後，按上面的按鈕存起來。');
+  const hint = () => say(favs.length ? '點一下收藏，就會換回當時的角色和服裝。' : `還沒有收藏。穿好喜歡的服裝後，按${heart ? '場景右上角的 ♡ ' : '上面的按鈕'}存起來。`);
 
   // 名稱：完整套裝用套裝名，其他用「自訂搭配」；重複時加編號
   function nameFor() {
@@ -60,20 +64,32 @@ export function mountFavorites({ stage, host, pets, apply }) {
     return n;
   }
 
-  add.onclick = () => {
+  function save() {
     favs = read(); // 可能在另一個分頁改過
     if (!stage.worn.size || same()) return render();
-    const f = { id: `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, name: nameFor(), ...now(), img: snap(stage) };
-    if (write([f, ...favs])) say(`已收藏「${f.name}」。按 ✎ 可以改名。`);
-    render(); list.scrollTop = 0;
+    const n = now(), back = gone && sig(gone.f.pet, gone.f.items) === sig(n.pet, n.items) ? gone.f : null; // 剛取消的又加回來：名稱和縮圖照舊
+    const f = back || { id: `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, name: nameFor(), ...n, img: snap(stage) };
+    const ok = write([f, ...favs]);
+    if (ok) say(`已收藏「${f.name}」。按 ✎ 可以改名。`);
+    toast(ok ? '♥ 已收藏，到「0 搭配同步」可以換回來' : msg.textContent);
+    render(); list.scrollTop = list.scrollLeft = 0;
+  }
+  add.onclick = save;
+  if (heart) heart.onclick = () => {
+    favs = read();
+    const cur = same();
+    if (!stage.worn.size) return toast('先穿上配件才能收藏');
+    if (!cur) return save();
+    remove(cur, true);
+    toast(same() ? msg.textContent : '已取消收藏，再按一次愛心就會加回來');
   };
 
-  function remove(f) {
+  function remove(f, byHeart = false) {
     favs = read(); const i = favs.findIndex((x) => x.id === f.id); if (i < 0) return render();
     if (!write(favs.filter((x) => x.id !== f.id))) return;
     gone = { f, i };
-    say(`已刪除「${f.name}」。`, () => { const next = read(); next.splice(Math.min(gone.i, next.length), 0, gone.f); if (write(next)) hint(); render(); add.focus(); });
-    render(); msg.querySelector('button').focus();
+    say(`已刪除「${f.name}」。`, () => { const next = read(); if (!next.some((x) => x.id === gone.f.id)) next.splice(Math.min(gone.i, next.length), 0, gone.f); if (write(next)) hint(); render(); (heart || add).focus(); });
+    render(); if (!byHeart) msg.querySelector('button').focus();
   }
   function rename(f, name) {
     if (editing !== f.id) return; editing = null; name = name.trim();
@@ -105,6 +121,11 @@ export function mountFavorites({ stage, host, pets, apply }) {
     const cur = same(), empty = !stage.worn.size;
     add.disabled = empty || !!cur; add.classList.toggle('done', !!cur && !empty);
     add.textContent = empty ? '♡ 先穿上配件才能收藏' : cur ? `♥ 已收藏「${cur.name}」` : '♡ 收藏目前搭配';
+    if (heart) {
+      const on = !!cur && !empty, tip = empty ? '先穿上配件才能收藏' : on ? `已收藏「${cur.name}」，按一下取消` : '收藏目前搭配';
+      heart.classList.toggle('on', on); heart.classList.toggle('empty', empty);
+      heart.setAttribute('aria-pressed', String(on)); heart.setAttribute('aria-label', tip); heart.title = tip;
+    }
     list.replaceChildren(...favs.filter((f) => petName(f.pet)).map((f) => card(f, f === cur)));
   }
 
