@@ -10,11 +10,12 @@ from OCP.BRepBuilderAPI import BRepBuilderAPI_GTransform
 import enclosure as E
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-R_OUT, R_IN_ = 17.5, 8.4      # 星星外接圓 / 內凹半徑（角尖圓角後實際約 27 mm 寬）
+R_OUT, R_IN_ = 17.5, 10.6     # 星星外接圓 / 內凹半徑（胖一點的星星，實際約 28 mm 寬）
 TIP_FILLET = 2.0              # 角尖圓角（圓潤一點）
 BACK_R = 57.3                 # 星星背面的半徑位置（把手從 r 56 長到 r 61）
-SLAB = 5.4                    # 背面到正面平台的厚度（要包住把手前端 r 61 再留 1.7）
-PUFF = [(SLAB, 1.0), (SLAB + 1.6, 0.86), (SLAB + 2.8, 0.62), (SLAB + 3.5, 0.32)]
+SLAB = 2.2                    # 星星邊緣厚度（邊邊扁）
+# 中間鼓起：(離背面距離, 縮放)。把手凹槽在中間，那一圈至少要 5 mm 厚才不會穿出來
+PUFF = [(SLAB + 7.4 * math.sqrt(1 - k * k), k) for k in (1.0, 0.97, 0.9, 0.8, 0.65, 0.45, 0.2, 0.05)]   # 橢圓弧：中間圓鼓、邊緣扁
 ZC = E.Z_SPLIT + 2.0          # 星星中心高度（把手中間）
 GAP = 0.25                    # 和把手、殼面的間隙
 
@@ -47,9 +48,7 @@ def star_clip():
     body = cq.Workplane("XY").add(cq.Solid.extrudeLinear(cq.Face.makeFromWires(w0), cq.Vector(SLAB, 0, 0)))
     wires = [star_wire(BACK_R + w, s) for w, s in PUFF]
     puff = cq.Solid.makeLoft(wires, False)
-    tipf = cq.Face.makeFromWires(wires[-1])
-    body = body.union(cq.Workplane("XY").add(puff)).union(
-        cq.Workplane("XY").add(cq.Solid.makeLoft([wires[-1], star_wire(BACK_R + PUFF[-1][0] + 0.01, PUFF[-1][1])], True)))
+    body = body.union(cq.Workplane("XY").add(puff))
     lid, shell = E.top_lid(), E.bottom_shell()
     k = 1 + GAP / BACK_R
     for dz in (-GAP, 0, GAP):
