@@ -60,12 +60,24 @@
 | 訊號變化明顯、湊過來 | 角色輕輕叫一聲，30 秒內不重複 |
 | 開機、連上和斷線、換角色、收到設定、進入省電 | 系統音效 |
 | 放上手指、開始和完成基準、邀請深呼吸、吸氣和吐氣、心率偏快、伸展 | 系統音效，九隻都一樣 |
+| 才藝表演 | 角色用自己的聲音唱一小段古典名曲，唱完叫一聲謝幕 |
 | 沒人理時自己動的小動作、原地聆聽 | 不出聲 |
 
 網頁「螢幕設定」的「聲音」可以開關、調音量，也能打開心跳聲（預設關）。省電模式一律不出聲。
 Serial 每次發聲會印 `# sound: 名字`；開機印 `# sound: ES8311 ready` 代表找到音訊晶片。
 
-換聲音：改 `web/js/sound/bank.js` 的 `PICKS`，執行 `node tools/make_screen_sounds.mjs`（產生 `pet_sound_data.h`，約 840 KB），再重新上傳程式。
+換聲音：改 `web/js/sound/bank.js` 的 `PICKS`，執行 `node tools/make_screen_sounds.mjs`（產生 `pet_sound_data.h`，約 1.1 MB），再重新上傳程式。
+
+### 才藝表演
+
+BOOT 鍵的短按、按兩下、長按都可以在網頁「螢幕設定」改成「角色才藝表演」（預設沒有放）。再按一次或碰一下螢幕就停；開始建立基準、邀請或進行深呼吸、換角色時會自動停。聲音關著或省電模式時只跳舞、不唱歌。
+
+| 貝貝 | 月眠兔 | 泡泡螈 | 晶角龍 | 星鈴水母 | 芽芽靈 | 夢織蛾 | 浮光魟 | 晶殼蝸 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 小星星 | 布拉姆斯搖籃曲 | G 大調小步舞曲 | 山魔王的宮殿 | 糖梅仙子之舞 | 四季・春 | 給愛麗絲 | 藍色多瑙河 | 康康舞曲 |
+
+換歌：改 `web/js/sound/songs.js`（譜、速度、台詞、舞步），再執行 `node tools/make_screen_sounds.mjs`；歌名和台詞有新的字時，接著執行 `python3 tools/make_amoled_font.py`。每首歌只存 3～6 個單音和一份譜，由螢幕自己變調疊起來，九首共約 250 KB。
+
 太小聲或破音：調 `config.h` 的 `CODEC_VOLUME`、`SOUND_BOOST`。
 
 ## 從網頁設定螢幕（像用手機 App 設定手錶）
@@ -97,7 +109,7 @@ Arduino 的 Serial Monitor 開著時序列埠會被占用，要先關掉。用 U
 | 螢幕 | 亮度 5～100%、USB 朝下／朝上為正、閒置 1 分鐘自動變暗到 1/4 | 78%、USB 朝下、開 |
 | 省電模式 `eco` | 背景純黑、亮度上限 30%、約 12 FPS、閒置 30 秒變暗、2 分鐘關螢幕（碰一下或放手指就亮）、找不到感測器時每 30 秒才試一次 | 關 |
 | 聲音 `sound`、`vol`、`sndPet`、`sndSys`、`sndHeart` | 總開關、音量 0～100%、角色聲音、提示與引導、心跳聲 | 開、60%、開、開、關 |
-| BOOT 鍵 `btnTap`、`btnDbl`、`btnHold` | 短按、按兩下、長按各選一個：`none`、`sound`、`vol`、`bright`、`breath`、`base`、`eco`、`health`（切換健康紀錄頁） | sound、breath、base |
+| BOOT 鍵 `btnTap`、`btnDbl`、`btnHold` | 短按、按兩下、長按各選一個：`none`、`sound`、`vol`、`bright`、`breath`、`base`、`eco`、`health`（切換健康紀錄頁）、`show`（才藝表演） | sound、breath、base |
 | 暱稱 | 最多 8 個字，選填 | 空白 |
 
 設定存在螢幕板的 NVS（`Preferences`，名稱 `beibei`），重開機也照用。
@@ -116,7 +128,7 @@ Arduino 的 Serial Monitor 開著時序列埠會被占用，要先關掉。用 U
 | --- | --- |
 | 網頁 → 感測器板 | `{"cmd":"settings","v":1,"rev":N,"palette":"ocean",...}`（`rev` 是送出當下的秒數） |
 | 感測器板 → 網頁 | `{"evt":"settingsSaved","rev":N,"screenOnline":true}` |
-| 螢幕 → 感測器板（連上時） | `{"cmd":"hello","device":"amoled","fw":"2.0","settingsRev":M,"eco":0,"snd":1}`（`snd` 1 = 找得到音訊晶片），板子存的比 `M` 新就補送設定 |
+| 螢幕 → 感測器板（連上時） | `{"cmd":"hello","device":"amoled","fw":"2.1","settingsRev":M,"eco":0,"snd":1}`（`snd` 1 = 找得到音訊晶片），板子存的比 `M` 新就補送設定 |
 | 螢幕 → 感測器板（套用後） | `{"cmd":"settingsAck","rev":N}` |
 | 感測器板 → 所有網頁 | `{"evt":"screen","online":true,"settingsRev":N,"boardRev":N}` |
 | 網頁 → 螢幕（USB，一行一筆） | `{"cmd":"getScreen"}` → 螢幕回 `{"cmd":"hello","device":"amoled",...}`；`{"cmd":"settings",...}` → 螢幕回 `{"cmd":"settingsAck","rev":N}` |
@@ -145,7 +157,7 @@ Arduino 的 Serial Monitor 開著時序列埠會被占用，要先關掉。用 U
 網頁按「恢復預設貝貝」會刪掉同步的角色，換回內建的貝貝，重開機後也維持。
 
 協定：網頁送 `{"cmd":"look","id":N,"v":2,"total":T,"offset":K,"n":這一塊的位元組數,"b64":"..."}`，螢幕回 `{"evt":"lookAck","id":N,"next":K'}`，`next` 為 -1 代表這一塊沒收下；網頁等不到回覆或收到 -1 會重送，兩邊對不上時從頭再傳。1.7.1 版起會用 `n` 檢查途中有沒有掉字。恢復預設是 `{"cmd":"look","id":N,"reset":true}`，成功回 `next:0`。檔案格式寫在 `appearance.h` 開頭。
-同步途中 Wi-Fi 斷線時，網頁會等最多 45 秒，連回來後從斷掉的那一塊接著傳；最後一塊的結果螢幕會記著，重送時再回覆一次（螢幕 2.0 版以上）。
+同步途中 Wi-Fi 斷線時，網頁會等最多 45 秒，連回來後從斷掉的那一塊接著傳；最後一塊的結果螢幕會記著，重送時再回覆一次（螢幕 2.1 版以上）。
 從手機經 Wi-Fi 同步角色，螢幕要用 1.7 版以上；更早的版本收資料太慢，容易出現「螢幕未回應」。Serial 的 `# fps` 那行有 `rx`，連上感測器板時應該約 25/s。
 螢幕還是 1.2 版以前的韌體時，網頁會自動改傳舊的三張靜態圖。1.3 版起不再讀舊的靜態圖，1.4 版換了動畫格式，更新韌體後要重新同步一次。
 歪頭和招牌反應的姿勢寫在 `web/js/screen_moves.js`，改完要重新同步角色才看得到。角色檔存在專用的 `pets` 分區（`partitions.csv`，4 MB）。

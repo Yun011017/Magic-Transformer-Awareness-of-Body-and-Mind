@@ -42,7 +42,7 @@
 #include "beibei_font.h"
 #include "pet_lines.h"
 
-#define FW_VERSION "2.0"
+#define FW_VERSION "2.1"
 
 #define SCR 466
 #define CX  (SCR / 2)
@@ -92,8 +92,8 @@ const char *CHARACTER_KEYS[] = {"beibei"};   // 之後加角色：在這裡和 d
 enum { CH_BEIBEI };
 const char *BREATH_KEYS[] = {"426", "4444"};
 // BOOT 鍵可以選的功能（和網頁 web/js/screen_settings.js 的 BUTTONS 相同）
-const char *BTN_KEYS[] = {"none", "sound", "vol", "bright", "breath", "base", "eco", "health"};
-enum { BTN_NONE, BTN_SOUND, BTN_VOL, BTN_BRIGHT, BTN_BREATH, BTN_BASE, BTN_ECO, BTN_HEALTH, BTN_COUNT };
+const char *BTN_KEYS[] = {"none", "sound", "vol", "bright", "breath", "base", "eco", "health", "show"};
+enum { BTN_NONE, BTN_SOUND, BTN_VOL, BTN_BRIGHT, BTN_BREATH, BTN_BASE, BTN_ECO, BTN_HEALTH, BTN_SHOW, BTN_COUNT };
 // 呼吸節奏（毫秒）：吸氣、停住、吐氣、停住
 const uint16_t BREATH_PATTERNS[][4] = { {4000, 2000, 6000, 0}, {4000, 4000, 4000, 4000} };
 
@@ -421,6 +421,20 @@ bool wasTense = false, offerBreath = false;
 int rotateIdx = 0;
 uint32_t rotateAt = 0;
 
+// 才藝表演（函式在 pet_sound.h）
+struct Gig { bool on = false; uint32_t at = 0; uint8_t pet = 0; const char *note = ""; };
+Gig gig;
+void showStart(uint32_t now);
+void showStop(uint32_t now, bool done);
+void updateShow(uint32_t now);
+const char *showLine(uint32_t now);
+float showBeat(uint32_t now);
+float showLeft(uint32_t now);
+float showPace();
+float showSway();
+float showHop();
+float showTurn(uint32_t now);
+
 // 深呼吸引導：節奏和輪數來自設定（預設吸 4、停 2、吐 6 秒 × 3 輪）
 bool breathing = false;
 uint32_t breathStart = 0, breathDoneUntil = 0;
@@ -515,6 +529,7 @@ void resetPet(uint32_t now);
 void onLookChanged() {
   uint32_t now = millis();
   lookNoticeAt = now;
+  showStop(now, false);
   tapMsg = nullptr;
   resetPet(now);
   wake(now);
@@ -821,6 +836,7 @@ void updateCare(uint32_t now) {
     stretchUntil = 0;
   }
   const PetLines *L = petLines();
+  if (gig.on) return say(showLine(now), now);
   if (lookNoticeAt && now - lookNoticeAt < 3000) return say(L ? L->happy[0] : "我回來囉！", now);
   if (now - settingsNoticeAt < 3000 && settingsNoticeAt) return say("收到新的設定囉！", now);
   if (now < tapMsgUntil && tapMsg) return say(tapMsg, now);
@@ -933,6 +949,7 @@ void drawBeibei(uint32_t now, RGB col) {
     float p = (now - happyStart) / 600.0f;
     if (p < 1) hop = -fabsf(sinf(p * TWO_PI)) * 20;
   }
+  if (gig.on && showLeft(now) > 1) { happy = true; hop = -fabsf(sinf(PI * showBeat(now))) * 14; }   // 才藝表演
   float bob = sinf(t * max(sig.bpm, 50.0f) / 60.0f * PI) * 3 * (fingerOn(now) ? 1 : 0.4f);
   float sq = 1 + beatGlow * 0.1f + (bp >= 0 ? bp * 0.08f : 0);
   int cy = BODY_Y + (int)(bob - beatGlow * 7 + hop);
@@ -1184,6 +1201,7 @@ void drawFrame(uint32_t now) {
     drawCharacter(now, col);
     if (S.character == CH_BEIBEI) drawShellBowl(col);
   }
+  if (gig.on && !S.eco) drawNotes(now);
 
   for (auto &h : hearts) {
     if (!h.on || now < h.t0) continue;
@@ -1346,6 +1364,10 @@ void runButton(uint8_t what, uint32_t now) {
     breathStart = now;
     offerBreath = false;
     Serial.println(breathing ? "# breathing guide start" : "# breathing guide stop");
+  } else if (what == BTN_SHOW) {
+    if (gig.on) showStop(now, false);
+    else { hlPage = HL_PET; showStart(now); }
+    return;
   } else if (what == BTN_HEALTH) {
     hlTurn(1, now);
   } else if (what == BTN_BASE) {
@@ -1419,6 +1441,7 @@ void loop() {
       longDone = screenOff;                                       // 關著的時候，第一下只喚醒
       canSwipe = !longDone && (hlPage || !inBeibei(tx, ty));      // 從角色旁邊開始滑才算換頁，在角色身上是撫摸
       downX = tx; downY = ty;
+      if (gig.on) { showStop(now, false); longDone = true; canSwipe = false; }   // 表演中碰一下：停下來
       if (!hlPage && look.active && !longDone && !breathing && !offerBreath && inBeibei(tx, ty)) gestureDown(tx, ty, now);
     } else gestureMove(tx, ty, now);
     wake(now);
@@ -1445,6 +1468,8 @@ void loop() {
 
   pollButton(now);
 
+  if (hlPage) showStop(now, false);
+  updateShow(now);
   updateCare(now);
   hl.tick(now, mode == LIVE && fingerOn(now), sig.bpm, sig.hasBaseline ? level() : -1, breathDoneUntil, packAt && now - packAt < 5000);
   if (mode == DEMO) hlDemo = true;

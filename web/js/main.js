@@ -16,7 +16,7 @@ import { LookState, LOOK_TEXT, lookSig } from './look_state.js';
 import { mountOutfitPanel } from './pets/outfit_ui.js';
 import { mountFavorites } from './pets/favorites.js';
 import { mountHealth } from './health_page.js';
-import { sound, attachPet, mountSoundControl, mountTaps } from './sound/game.js';
+import { sound, attachPet, mountSoundControl, mountShow, mountTaps } from './sound/game.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -33,6 +33,7 @@ const pet = new Pet3D($('petCanvas'));
 attachPet(pet.stage);
 mountTaps();
 mountSoundControl($('soundBox'), () => sound.call(pet.stage.def.id, 'greet'));
+mountShow($('soundBox'), pet.stage, (text, ms) => holdLine(text, ms));
 let source = null;
 let lastSay = '';
 let lineHold = 0;  // 在這個時間之前，對白不會被一般狀態覆蓋
@@ -492,7 +493,7 @@ document.querySelectorAll('[data-live]').forEach((b) => b.addEventListener('clic
     const sig = currentSig(), art = await lookArt();
     if (sig !== currentSig()) { showLive(0); return; }   // 準備的時候又換裝了
     setPreviewLevel(0);
-    view.live.onSound = (name) => sound.play(name, { aux: /\.(step|act|heart)/.test(name) });
+    view.live.onSound = (name) => sound.fromScreen(name);
     await view.live.start(art.pack, screenSettings);
     showLive(2, LIVE_NOTE + (sensorOn() ? '數字跟著現在的感測器。' : '數字是示意，用上面的按鈕切換狀態。'));
   } catch (err) { view.live.stop(); showLive(0, err.message); }
