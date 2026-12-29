@@ -133,6 +133,7 @@
 #define WEAR_COLD_MISSES 3     // 其中最多幾個有漏拍
 #define GSR_SURE_WORN_V 3.225f // 穩定後一直低於這個電壓（V），開機後還沒看過沒戴的電壓時就當作戴著（實測沒戴 3.243～3.256、戴著 3.10～3.23）
 #define GSR_OFF_TYPICAL_V 3.243f // 不知道沒戴時的電壓時，用這個判斷拿下來
+#define GSR_OFF_BATTERY_V 3.37f  // 同上，用電池時（5 V 約高 4%，實測沒戴 3.34～3.39）
 #define GSR_SURE_WORN_S 5.0f   // 要連續低這麼多秒，而且沒有在往上升
 #define GSR_COLD_STEP_S 5.0f   // 每隔這麼多秒看指套電壓升了多少
 #define GSR_COLD_RISE 0.008f   // 升不到這麼多（V）就算穩定（實測通電後約 1 分鐘）

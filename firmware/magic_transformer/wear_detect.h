@@ -6,6 +6,8 @@
 // GSR 也會先掉下去，但那時會有很多短脈衝
 // 例外：剛通電時指套電路要約 1 分鐘才穩定，電壓一直往上升，看不出有沒有戴。
 // 這段時間（cold）只看脈衝：連續 WEAR_COLD_BEATS 個間隔都像心跳就算戴好
+// 用電池時，之後在第一次確實看到指套戴上或拿下以前，也沿用這個做法：第一分鐘就戴上的話，
+// 電壓下降會被開機時的爬升蓋住，又不能用固定電壓判斷，會一直等不到
 // 只有純計算、不碰硬體，方便在電腦上測試（firmware/tests/wear_detect）
 #pragma once
 #include <math.h>
@@ -58,7 +60,7 @@ class WearDetector {
         bool flat = slow_ - coldFrom_ < GSR_COLD_RISE && (!powerUp_ || coldAge_ >= GSR_COLD_MIN_S);
         if (flat || coldAge_ > GSR_COLD_MAX_S) {
           cold_ = false;
-          if (coldOn_ && slow_ < GSR_SURE_WORN_V) { coldOn_ = false; base_ = GSR_OFF_TYPICAL_V; }   // 確定指套也戴著
+          if (coldOn_ && slow_ < GSR_SURE_WORN_V) { coldOn_ = false; base_ = offTypical(); }   // 確定指套也戴著
         }
         coldStep_ = 0;
         coldFrom_ = slow_;
@@ -82,8 +84,9 @@ class WearDetector {
       bool low = lowAge_ >= GSR_SURE_WORN_S;
       if (low || slowDrop || ref_ - slow_ >= GSR_WORN_DROP) {
         gsrOn_ = true;
+        if (!low) sawOff_ = true;
         lowAge_ = 0;
-        base_ = slowDrop ? hold_ : low ? GSR_OFF_TYPICAL_V : ref_;
+        base_ = slowDrop ? hold_ : low ? offTypical() : ref_;
         unsure_ = false;
         ref_ = slow_;
       }
@@ -92,7 +95,7 @@ class WearDetector {
       ref_ += GSR_WORN_DRIFT_V_PER_S * dt;
       if (slow_ < ref_) ref_ = slow_;
       // 拿下來有時回升很慢，所以回到戴上前的電壓附近也算
-      if (slow_ - ref_ >= GSR_REMOVE_RISE || slow_ >= base_ - GSR_BACK_MARGIN) { gsrOn_ = coldOn_ = false; ref_ = slow_; }
+      if (slow_ - ref_ >= GSR_REMOVE_RISE || slow_ >= base_ - GSR_BACK_MARGIN) { gsrOn_ = coldOn_ = false; sawOff_ = true; ref_ = slow_; }
     }
   }
 
@@ -116,7 +119,7 @@ class WearDetector {
       }
       // 手指拿開時的亂脈衝，常剛好像「漏了幾拍的心跳」，所以觸發的當下不能漏太多拍
       if (steady_ && looksLikeHeart(t, WEAR_START_SINGLES)) { startAt_ = t; start_ = true; }
-      if (cold_ && coldAge_ >= GSR_COLD_STEP_S && !gsrOn_ && (regular(WEAR_COLD_BEATS, 1, 2) || regular(WEAR_COLD_BEATS_LONG, WEAR_COLD_MISSES, 3))) {
+      if ((cold_ ? coldAge_ >= GSR_COLD_STEP_S : battery_ && !sawOff_) && !gsrOn_ && (regular(WEAR_COLD_BEATS, 1, 2) || regular(WEAR_COLD_BEATS_LONG, WEAR_COLD_MISSES, 3))) {
         gsrOn_ = coldOn_ = true;
         base_ = 100;   // 不知道沒戴時的電壓，之後只靠快速回升或脈衝消失判斷拿下來
         ref_ = slow_;
@@ -163,6 +166,8 @@ class WearDetector {
     int left = (int)ceilf((powerUp_ || coldAge_ < GSR_COLD_STEP_S ? GSR_COLD_MIN_S : 0) - coldAge_);
     return left > 1 ? left : 1;
   }
+  // 用電池或行動電源時 5 V 比接電腦時高約 4%，GSR 電壓也跟著高，固定的電壓門檻不能用
+  void setBattery(bool on) { battery_ = on; }
   void powerOn() { powerUp_ = true; }   // 確定是剛通電（不是重設），不用等電壓變化來判斷
   float coldAge() const { return !cold_ || !powerUp_ ? 0 : coldAge_ > 0 ? coldAge_ : 0.02f; }   // 0 = 不是剛通電
   float gsrSlow() const { return slow_; }
@@ -174,6 +179,8 @@ class WearDetector {
 
   // 指套電壓正在快速回升：很可能正在拿下來。剛通電時本來就一直升，不能這樣看
   bool rising() const { return !cold_ && fast_ - slow_ > GSR_RISING; }
+
+  float offTypical() const { return battery_ ? GSR_OFF_BATTERY_V : GSR_OFF_TYPICAL_V; }
 
   bool warm() const { return warmup_ >= GSR_WARMUP_S; }
 
@@ -239,6 +246,8 @@ class WearDetector {
   float beatAge_ = 100, holdAge_ = 100;   // 距離上一個脈衝、記下 hold_ 多久了（秒）
   float base_ = 100;   // 戴上前的電壓
   bool unsure_ = true;   // 還沒看過沒戴時的電壓
+  bool sawOff_ = false;  // 開機後確實看過指套戴上（電壓下降）或拿下
+  bool battery_ = false; // 不是接電腦：5 V 可能比較高，不能用固定的電壓判斷
   float lowAge_ = 0, lowFrom_ = 0;   // 電壓停在明顯偏低的地方多久了（秒）、從多少開始
   float coldAge_ = 0, coldStep_ = 0, coldFrom_ = 0;
   bool cold_ = true, powerUp_ = false, coldOn_ = false;   // 剛通電、指套電壓還在升；這段時間只靠脈衝判斷戴好

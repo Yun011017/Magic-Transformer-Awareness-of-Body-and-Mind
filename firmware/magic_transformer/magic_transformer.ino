@@ -493,6 +493,10 @@ void loop() {
     gsrSmooth = gsrSmooth < 0 ? gsrV : gsrSmooth * 0.9f + gsrV * 0.1f;
     pulseLevel = digitalRead(PIN_PULSE);
     markStep(STEP_DETECT);
+    // 接著電腦才算 USB；電池、行動電源、充電器都算電池。偶爾會瞬間讀錯，所以要連續 3 秒
+    static uint32_t pluggedAt = 0;
+    if (Serial.isPlugged()) pluggedAt = now;
+    wear.setBattery(now - pluggedAt > 3000);
     wear.onGsr(gsrV, elapsed);
     wear.update(now);
 
