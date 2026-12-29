@@ -166,10 +166,8 @@ pet.onPoke = () => holdLine(pick(pet.character.lines.poke), 3000);
 async function connect() {
   if (source) await source.stop();
   const kind = $('sourceSelect').value;
-  $('simPanel').classList.toggle('hidden', kind !== 'sim');
   if (kind === 'sim') {
     source = new SimSource(onFrame, setStatus);
-    applySim();
   } else if (kind === 'ws') {
     const host = $('wsHost').value.trim() || '192.168.4.1';
     localStorage.setItem('wsHost', host);
@@ -197,20 +195,6 @@ const servedByEsp = location.protocol === 'http:' && !['localhost', '127.0.0.1',
 $('wsHost').value = servedByEsp ? location.host : (localStorage.getItem('wsHost') || '192.168.4.1');
 $('sourceSelect').value = servedByEsp ? 'ws' : 'sim';
 $('wsHost').classList.toggle('hidden', $('sourceSelect').value !== 'ws');
-
-// ---------- 模擬控制 ----------
-function applySim() {
-  if (!(source instanceof SimSource)) return;
-  source.freq = parseFloat($('w1Freq').value);
-  source.w2 = parseFloat($('w2Volt').value);
-  source.realistic = $('simShape').checked;
-  source.finger = $('simFinger').checked;
-  $('w1Out').textContent = `${source.freq.toFixed(2)} Hz ≈ ${Math.round(source.freq * 60)} BPM`;
-  $('w2Out').textContent = `${source.w2.toFixed(2)} V`;
-}
-for (const id of ['w1Freq', 'w2Volt', 'simShape', 'simFinger']) $(id).addEventListener('input', applySim);
-document.querySelectorAll('[data-w1]').forEach((b) => b.addEventListener('click', () => { $('w1Freq').value = b.dataset.w1; applySim(); }));
-document.querySelectorAll('[data-w2]').forEach((b) => b.addEventListener('click', () => { $('w2Volt').value = b.dataset.w2; applySim(); }));
 
 // ---------- 階段切換：第 0 頁是搭配和同步到螢幕，1～4 是體驗流程 ----------
 function setPhase(p) {

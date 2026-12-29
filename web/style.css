@@ -181,10 +181,6 @@ input[type=text] { width: 9.5rem; }
 .summary th, .summary td { padding: .35rem .4rem; border-bottom: 1px solid var(--line); text-align: left; }
 .summary th { color: var(--muted); font-weight: 500; }
 
-.sim-panel label { display: block; font-size: .9rem; margin: .5rem 0 .2rem; }
-.sim-panel label.inline { display: flex; align-items: center; gap: .4rem; font-size: .85rem; color: var(--muted); }
-.sim-panel output { float: right; color: var(--gold); font-variant-numeric: tabular-nums; }
-.sim-panel input[type=range] { width: 100%; accent-color: var(--pink); }
 .chips { display: flex; gap: .4rem; flex-wrap: wrap; }
 .chip {
   background: rgba(255, 255, 255, .06); border: 1px solid var(--line); color: var(--muted);
@@ -435,7 +431,7 @@ summary::-webkit-details-marker { display: none; }
 }
 
 /* ---------- 手機版 ----------
-   主畫面由上到下：角色和即時數值 → 五個階段和內容 → 波形 → 模擬訊號（收合） */
+   主畫面由上到下：角色和即時數值 → 五個階段和內容 → 波形（收合） */
 @media (max-width: 900px) {
   .topbar { padding: .55rem .8rem; gap: .45rem; }
   .logo { width: 30px; height: 30px; font-size: 1rem; }
@@ -451,7 +447,6 @@ summary::-webkit-details-marker { display: none; }
   .phases { order: 2; gap: .35rem; margin-top: .3rem; }
   [data-panel] { order: 3; }
   .charts-card { order: 4; }
-  .sim-panel { order: 5; }
   .card { padding: .8rem .9rem; }
   .stage.card { padding: 0; }
   .phase { flex-direction: column; gap: .2rem; padding: .45rem .2rem; font-size: .8rem; border-radius: 12px; }
