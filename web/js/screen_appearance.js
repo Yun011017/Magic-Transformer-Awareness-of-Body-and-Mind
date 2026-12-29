@@ -16,7 +16,7 @@ const BG_SIDE = 233;             // 背景邊長，螢幕平滑放大兩倍
 const VIEW_AZ = 0, VIEW_EL = 0.03;  // 正面、幾乎平視：角色一直看著螢幕前的人
 const MAX_CANVAS = 170000;       // 每一格最多幾個像素（和韌體的 CANVAS_MAX 相同）
 const MAX_PACK = 860 * 1024;     // 和韌體的 PACK_MAX 相同
-const CHUNK = 1020;              // 每塊位元組數（base64 後 1360 字，加上欄位不超過 2048）
+const CHUNK = 960;               // 每塊位元組數（base64 後 1280 字；加上欄位要放得進一個 TCP 封包 1436，舊版感測器板不會接回拆開的訊息）
 const NONE = 255;
 
 // 動作（順序要和 firmware/amoled_beibei/appearance.h 的 PetClip 相同）
