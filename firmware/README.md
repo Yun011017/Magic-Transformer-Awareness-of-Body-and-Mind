@@ -77,7 +77,7 @@ WebSocket `/ws` 每 40 ms 送一筆：
 
 另有 `GET /api/status` 回傳目前狀態（JSON）。`restarts` 是通電後當機重開的次數，`crashReason`、`crashStep`、`crashUptime`（秒）是最近一次當機的紀錄；用電池、看不到 Serial 時可以從這裡查。
 
-`GET /api/test?motor=0&ring=0` 可以暫時關掉震動馬達和燈環（`1` 打開，只寫一個也可以），用來比較它們會不會干擾脈搏訊號。斷電後恢復原狀。
+`GET /api/test?motor=0&ring=0` 可以暫時關掉震動馬達和燈環（`1` 打開，只寫一個也可以），用來比較它們會不會干擾脈搏訊號。`bright=10` 改燈環亮度（預設 25，最高 50），`steady=1` 讓燈環不跟著心跳閃。斷電後恢復原狀。
 
 ### 螢幕設定中繼（圓形 AMOLED 螢幕）
 

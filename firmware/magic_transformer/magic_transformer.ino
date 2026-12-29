@@ -155,6 +155,10 @@ void showRainbow(uint32_t el, uint32_t turnMs, uint8_t level) {
 #endif
 
 // 測試開關存在 saved，當機重開後會照舊
+// 燈環測試：亮度（0～255，-1 = 用 WS2812_BRIGHT）、不跟著心跳閃。重開就恢復
+volatile int testBright = -1;
+volatile bool testSteady = false;
+
 void applyTests() {
   if (saved.testCpuMhz) setCpuFrequencyMhz(saved.testCpuMhz);
   if (saved.testWifiOff) esp_wifi_stop();
@@ -223,6 +227,7 @@ void feedbackUpdate() {
   if (now - lastLed < LED_INTERVAL_MS) return;
   lastLed = now;
   markStep(STEP_LED);
+  pixels.setBrightness(testBright < 0 ? WS2812_BRIGHT : testBright);
   if (saved.testRingOff) {
     pixels.clear();
   } else if (fbState == FB_IDLE) {
@@ -236,7 +241,7 @@ void feedbackUpdate() {
     // 顏色依 GSR 分級：青綠 → 粉紅 → 紫；亮度在心跳後衰減
     static const uint8_t colors[3][3] = {{40, 220, 200}, {255, 110, 190}, {170, 110, 255}};
     uint32_t since = now - feltAt;   // 和馬達同一拍
-    float glow = since < 400 ? 1.0f - since / 400.0f : 0.0f;
+    float glow = testSteady ? 0.5f : since < 400 ? 1.0f - since / 400.0f : 0.0f;
     float k = 0.15f + 0.85f * glow;
     const uint8_t* c = colors[gsrLevel()];
     for (int i = 0; i < WS2812_COUNT; i++) pixels.setPixelColor(i, pixels.Color(c[0] * k, c[1] * k, c[2] * k));
@@ -397,11 +402,15 @@ void setupServer() {
     req->send(200, "application/json", buf);
   });
   // 測試用：/api/test?motor=0&ring=0 關掉馬達、燈環，1 打開；當機重開後保留，斷電才恢復
+  // bright=10 改燈環亮度，steady=1 不跟著心跳閃，重開就恢復
   server.on("/api/test", HTTP_GET, [](AsyncWebServerRequest* req) {
     if (req->hasParam("motor")) saved.testMotorOff = req->getParam("motor")->value() == "0";
     if (req->hasParam("ring")) saved.testRingOff = req->getParam("ring")->value() == "0";
-    char buf[48];
-    snprintf(buf, sizeof(buf), "{\"motor\":%d,\"ring\":%d}", !saved.testMotorOff, !saved.testRingOff);
+    if (req->hasParam("bright")) testBright = constrain(req->getParam("bright")->value().toInt(), 0, WS2812_BRIGHT * 2);
+    if (req->hasParam("steady")) testSteady = req->getParam("steady")->value() == "1";
+    char buf[96];
+    snprintf(buf, sizeof(buf), "{\"motor\":%d,\"ring\":%d,\"bright\":%d,\"steady\":%d}", !saved.testMotorOff, !saved.testRingOff,
+             testBright < 0 ? WS2812_BRIGHT : testBright, testSteady);
     req->send(200, "application/json", buf);
   });
   server.onNotFound([](AsyncWebServerRequest* req) { req->send(404, "text/plain", "Not found"); });
