@@ -2,7 +2,7 @@
 import { render, RATE } from './synth.js';
 
 let ctx = null, out = null, small = null, volume = 0.6, tiny = false;
-const cache = new Map(), channels = { main: null, aux: null };
+const cache = new Map(), channels = { main: null, aux: null, song: null };
 
 // 瀏覽器規定要在使用者按下時才能開聲音，所以第一次播放才建立
 function audio() {
@@ -31,24 +31,24 @@ function release(name) {
   c.gain.gain.setTargetAtTime(0, ctx.currentTime, 0.012); // 淡出，避免喀一聲
   c.src.stop(ctx.currentTime + 0.08);
 }
-export function stop() { release('main'); release('aux'); }
+export function stop(only) { for (const n of only ? [only] : ['main', 'aux', 'song']) release(n); }
 
 /**
  * @param {string} key 快取用名稱（同一個聲音、同樣的調整只算一次）
- * @param {object[]} layers
- * @param {object} o { pitch, speed, gain, aux 放在輔助聲道, onend }
+ * @param {object[] | (() => Float32Array)} layers 聲音定義；整首歌是回傳 PCM 的函式
+ * @param {object} o { pitch, speed, gain, aux 放在輔助聲道, song 放在唱歌的聲道, onend }
  * @returns {number} 長度（秒）
  */
-export function play(key, layers, { pitch = 0, speed = 1, gain = 1, aux = false, onend } = {}) {
+export function play(key, layers, { pitch = 0, speed = 1, gain = 1, aux = false, song = false, onend } = {}) {
   audio();
   const id = `${key}|${pitch}|${speed}`;
   if (!cache.has(id)) {
     if (cache.size > 200) cache.clear();
-    const pcm = render(layers, { pitch, speed }), b = ctx.createBuffer(1, pcm.length, RATE);
+    const pcm = typeof layers === 'function' ? layers() : render(layers, { pitch, speed }), b = ctx.createBuffer(1, pcm.length, RATE);
     b.copyToChannel(pcm, 0);
     cache.set(id, b);
   }
-  const name = aux ? 'aux' : 'main', src = ctx.createBufferSource(), g = ctx.createGain();
+  const name = song ? 'song' : aux ? 'aux' : 'main', src = ctx.createBufferSource(), g = ctx.createGain();
   release(name);
   src.buffer = cache.get(id);
   g.gain.value = gain;

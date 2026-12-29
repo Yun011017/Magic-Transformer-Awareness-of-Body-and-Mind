@@ -68,7 +68,9 @@ button.on { background: var(--accent); color: #fff; border-color: var(--accent);
 /* 展示模式：只留角色與狀態文字 */
 /* 聲音開關：在「展示模式」上面 */
 .sound-box { position: absolute; bottom: 60px; right: 14px; z-index: 3; display: flex; align-items: center; gap: 6px; }
-.sound-box button { font-size: .85rem; } .sound-vol { width: 84px; }
+.sound-box button { font-size: .85rem; }
+@media (min-width: 821px) { .sound-box { flex-wrap: wrap; justify-content: flex-end; max-width: 215px; } }
+.sound-vol { width: 84px; }
 .app.presenting { grid-template-columns: 1fr; }
 .app.presenting .panel, .app.presenting .cam, .app.presenting .states, .app.presenting .dock { display: none; }
 .app.presenting .present { opacity: .35; }

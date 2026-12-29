@@ -11,7 +11,7 @@ function loadSim() {
   // screen_sim.js 約 0.5 MB，按了才下載
   return (loading ??= new Promise((resolve, reject) => {
     const s = document.createElement('script');
-    s.src = new URL('./screen_sim.js?v=4', import.meta.url).href;
+    s.src = new URL('./screen_sim.js?v=5', import.meta.url).href;
     s.onload = () => resolve(window.makeSim);
     s.onerror = () => { s.remove(); loading = null; reject(new Error('動態預覽載入失敗，請重新整理再試；從感測器板打開的網頁沒有這項功能。')); };
     document.head.append(s);
