@@ -1,6 +1,8 @@
 // 圓形螢幕動作預覽（screen.html）：跑螢幕那份程式（screen_sim.js），看九隻角色的動作、觸碰反應和各種場景。
 // 角色素材（screen/*.bin）和「同步到變身器螢幕」傳的是同一種，事先拍好，打開才不用等。
 // 改了螢幕韌體要重跑 tools/screen_sim/build.sh；改了角色、配件或 screen_moves.js 要重跑 tools/screen_sim/packs.js。
+import { localSec } from './health_log.js';
+
 const $ = (id) => document.getElementById(id);
 const SCR = 466, MID = SCR / 2;
 // 每隻角色：原地歪頭時的樣子、招牌動作
@@ -32,6 +34,7 @@ const MOVES = [
 
 // ---------- 場景：快轉到那個時候 ----------
 const STRETCH_MIN = 10;
+const HEALTH = '左右滑換頁，點一下到下一頁，30 秒沒碰會自己回到角色。這是示範資料。';
 const SCENES = [
   ['沒接感測器', (s) => { s.board = 0; skip(s, 3); }],
   ['1 等待手指', (s) => { fresh(s); s.finger = 0; skip(s, 4); }],
@@ -50,7 +53,16 @@ const SCENES = [
   ['13 伸展提醒', (s) => { sendSettings(s); const from = s.time; calm(s); skip(s, STRETCH_MIN * 60 + 0.5 - (s.time - from) / 1000); }],
   ['14 點角色', (s) => { calm(s); tap(s); }],
   ['15 長按重新認識', (s) => { calm(s); s._sim_touch(MID, 260, 1); skip(s, 1.7); s._sim_touch(MID, 260, 0); skip(s, 0.1); }],
+  ['健康紀錄：今天', (s) => health(s, 1), HEALTH],
+  ['健康紀錄：本週', (s) => health(s, 2), HEALTH],
+  ['健康紀錄：本月', (s) => health(s, 3), HEALTH],
 ];
+// 健康紀錄用示範資料；真的螢幕由網頁對時後，顯示自己記下來的
+function health(s, page) {
+  s.ccall('sim_serial', null, ['string'], [JSON.stringify({ cmd: 'clock', now: localSec(), demo: true })]);
+  calm(s);
+  s._sim_page(page);
+}
 
 // ---------- 陪伴流程：照著點螢幕上的按鈕，跳到那一步（編號是 care.h 的感受順序） ----------
 const YES = [168, 382], NO = [298, 382];
@@ -97,7 +109,7 @@ function step(s, ms) {
   s._sim_step(ms);
 }
 function skip(s, sec) { s._sim_skip(1); for (let i = 0; i < sec * 50; i++) step(s, 20); s._sim_skip(0); }
-function fresh(s) { s._sim_fresh(); s.board = 0; skip(s, 10.5); Object.assign(s, { board: 1, finger: 1, bpm: 70, gsr: 0 }); }   // 剛接上感測器、剛放手指
+function fresh(s) { s._sim_fresh(); s._sim_page(0); s.board = 0; skip(s, 10.5); Object.assign(s, { board: 1, finger: 1, bpm: 70, gsr: 0 }); }   // 剛接上感測器、剛放手指
 function calm(s) { fresh(s); skip(s, 19); }                                                                     // 建立好基準、訊號平穩
 function press1(s, x, y) { s._sim_touch(x, y, 1); skip(s, 0.08); s._sim_touch(x, y, 0); skip(s, 0.06); }
 function tap(s) { press1(s, MID, 260); }
@@ -190,7 +202,7 @@ function buttons(box, names, click) {
 function doMove(i) {
   if (busy) return;
   // 動作和場景分開看：先回到沒接感測器的待機
-  if (sims[0].board) { for (const s of sims) { s._sim_fresh(); s.board = 0; skip(s, 10.5); } mark(null); }
+  if (sims[0].board || sims[0]._sim_page(-1)) { for (const s of sims) { s._sim_fresh(); s._sim_page(0); s.board = 0; skip(s, 10.5); } mark(null); }
   demo = null;
   sims[0]._sim_touch(0, 0, 0);
   const [, run, text] = MOVES[i];
@@ -255,7 +267,8 @@ try {
   }
   await change();
   requestAnimationFrame(frame);
-  if (!matchMedia('(prefers-reduced-motion: reduce)').matches) doMove(0);
+  if (location.hash === '#health') { doScene('scenes', SCENES, SCENES.findIndex((x) => x[2] === HEALTH)); }
+  else if (!matchMedia('(prefers-reduced-motion: reduce)').matches) doMove(0);
 } catch (err) {
   console.error(err);
   $('load').textContent = '這個瀏覽器無法執行預覽';

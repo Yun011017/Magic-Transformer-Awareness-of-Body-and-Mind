@@ -266,11 +266,15 @@ void carePress(CareBtnId id, uint32_t now) {
   }
 }
 
+bool careEntryHit(int16_t x, int16_t y) {
+  int dx = x - CARE_ENTRY_X, dy = y - CARE_ENTRY_Y;
+  return dx * dx + dy * dy <= 44 * 44;
+}
+
 // 點一下；回傳 true 表示這一下由流程處理
 bool careTap(int16_t x, int16_t y, uint32_t now) {
   if (!careActive()) {
-    int dx = x - CARE_ENTRY_X, dy = y - CARE_ENTRY_Y;
-    if (dx * dx + dy * dy > 44 * 44) return false;
+    if (!careEntryHit(x, y)) return false;
     careOpen(CF_FEEL, now);
     return true;
   }
