@@ -24,6 +24,7 @@ int sim_clip(){return look.active?pa.clip:-1;}
 const char*sim_out(){static std::string o;o=simOut;simOut.clear();return o.c_str();}
 const char*sim_msg(){return msg;}
 void sim_move(int c){if(c<0)stopMove();else{tapMsgUntil=0;playMove(c,simNow);}}
+int sim_page(int p){if(p>=0){hlPage=p;hlPageAt=hlTouchAt=simNow;}return hlPage;}
 int sim_state(){return look.active?(gest.kind*100+pa.clip):-1;}
 int sim_petx(){return pa.cx;}int sim_pety(){return pa.foot;}
 }

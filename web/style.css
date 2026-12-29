@@ -46,9 +46,14 @@ html { scroll-padding-top: calc(var(--top-h, 70px) + 1rem); }
 .device { display: inline-flex; align-items: center; gap: .35rem; white-space: nowrap; min-width: 0; }
 .device > span { color: var(--muted); }
 .device .status { font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
-.device-bar .btn { padding: .35rem .7rem; margin-left: auto; white-space: nowrap; }
+.device-bar .btn { padding: .35rem .7rem; white-space: nowrap; }
+/* 三個分頁 */
+.tabs { order: -1; display: flex; gap: .2rem; padding: .2rem; border-radius: 12px; background: rgba(255, 255, 255, .07); }
+.tabs a { padding: .35rem .8rem; border-radius: 9px; color: var(--muted); text-decoration: none; white-space: nowrap; text-align: center; }
+.tabs a:hover { color: var(--text); }
+.tabs a[aria-current] { background: var(--teal); color: #14322e; font-weight: 700; }
 .sound-box { display: inline-flex; align-items: center; gap: .4rem; margin-left: auto; }
-.sound-box + .btn, .device-bar .sound-btn { margin-left: 0; }
+.device-bar .sound-btn { margin-left: 0; }
 .sound-vol { width: 84px; accent-color: var(--teal); }
 @media (max-width: 900px) {
   .top { display: contents; }
@@ -58,14 +63,17 @@ html { scroll-padding-top: calc(var(--top-h, 70px) + 1rem); }
   .source select, .source input { flex: 1 1 0; min-width: 0; width: auto; }
   .device-bar {
     position: sticky; top: 0; z-index: 10; padding: .45rem 1rem;
-    border-bottom: 1px solid var(--line); background: rgba(24, 19, 48, .96);
+    border-bottom: 1px solid var(--line); background: rgba(24, 19, 48, .96); flex-wrap: wrap;
   }
+}
+@media (max-width: 720px) {
+  .tabs { order: 9; flex: 1 1 100%; }
+  .tabs a { flex: 1; padding-block: .5rem; font-size: .9rem; }
 }
 @media (max-width: 480px) {
   .device-bar { padding: .4rem .7rem; gap: .5rem; font-size: .78rem; }
   .device-bar .status { padding: .15rem .45rem; font-size: .76rem; }
   .device-bar .btn { padding: .3rem .5rem; font-size: .8rem; }
-  .device-bar { flex-wrap: wrap; }
   .sound-vol { width: 64px; }
 }
 .brand { display: flex; align-items: center; gap: .7rem; }
