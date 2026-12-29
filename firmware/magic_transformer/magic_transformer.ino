@@ -35,6 +35,7 @@
 #include "heart_rate.h"
 #include "tick_guard.h"
 #include "wear_detect.h"
+#include "ws_join.h"
 
 #if ENABLE_WS2812
 #include <Adafruit_NeoPixel.h>
@@ -302,6 +303,8 @@ String screenStatusJson() {
 }
 
 // ---------- WebSocket ----------
+WsJoin<SETTINGS_MAX_LEN> wsJoin;   // 角色素材一塊約 1440 字，常會分兩個封包到
+
 void onWsEvent(AsyncWebSocket* server, AsyncWebSocketClient* client, AwsEventType type,
                void* arg, uint8_t* data, size_t len) {
   if (type == WS_EVT_CONNECT) {
@@ -315,8 +318,9 @@ void onWsEvent(AsyncWebSocket* server, AsyncWebSocketClient* client, AwsEventTyp
     }
   } else if (type == WS_EVT_DATA) {
     AwsFrameInfo* info = (AwsFrameInfo*)arg;
-    if (info->final && info->index == 0 && info->len == len && info->opcode == WS_TEXT && len <= SETTINGS_MAX_LEN) {
-      String msg((const char*)data, len);
+    const char* whole = info->final && info->opcode == WS_TEXT ? wsJoin.add(client->id(), info->index, info->len, data, len) : nullptr;
+    if (whole) {
+      String msg(whole, (size_t)info->len);
       if (msg.startsWith("{\"cmd\":\"look\",")) {
         lookAt = millis();
         if (screenClientId) ws.text(screenClientId, msg);   // 穿搭素材分塊轉給螢幕

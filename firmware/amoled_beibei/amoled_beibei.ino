@@ -41,7 +41,7 @@
 #include "beibei_font.h"
 #include "pet_lines.h"
 
-#define FW_VERSION "1.6"
+#define FW_VERSION "1.7"
 
 #define SCR 466
 #define CX  (SCR / 2)
@@ -370,6 +370,7 @@ enum Mode { CONNECTING, LIVE, DEMO };
 Mode mode = CONNECTING;
 uint32_t lastFrameAt = 0;
 bool wsConnected = false;
+uint32_t rxCount = 0;      // 收到幾筆 Wi-Fi 訊息
 
 const char *LEVEL_TEXT[3] = {"平穩", "有變化", "變化明顯"};
 
@@ -589,6 +590,7 @@ void onWsEvent(WStype_t type, uint8_t *payload, size_t len) {
     wsConnected = false;                      // 短暫斷線先保留畫面，超過 SENSOR_LOST_MS 才算斷線（loop）
     Serial.println("# sensor disconnected");
   } else if (type == WStype_TEXT) {
+    rxCount++;
     static char buf[2048];
     size_t n = min(len, sizeof(buf) - 1);
     memcpy(buf, payload, n);
@@ -607,6 +609,21 @@ void onWsEvent(WStype_t type, uint8_t *payload, size_t len) {
     sig.settle = (int)jsonNum(buf, "\"settle\":", 0);   // 舊韌體沒有這一欄，當作已穩定
     onFrame(jsonNum(buf, "\"ppg\":", 0), jsonNum(buf, "\"gsr\":", 0), (int)jsonNum(buf, "\"pulse\":", 0),
             jsonNum(buf, "\"bpm\":", 0), (long)jsonNum(buf, board ? "\"hb\":" : "\"beats\":", 0), now);
+  }
+}
+
+// 把已經送到的訊息一次收完。ws.loop() 一次只收一筆，感測器板每秒送 25 筆，畫面每秒只畫約 8 次；
+// 一次只收一筆的話會越積越多，心跳慢好幾秒，角色素材也會等不到或被丟掉
+void pollSensor() {
+  uint32_t t0 = millis();
+  int waited = 0;
+  while (millis() - t0 < 60) {               // 最多 60 ms，畫面才不會停住
+    uint32_t n = rxCount;
+    ws.loop();
+    if (rxCount != n) continue;              // 還有就繼續收
+    // 正在同步角色：網頁收到回覆才送下一塊，稍等一下就能在同一輪多收幾塊
+    if (!wsConnected || !packId || millis() - packAt > 500 || ++waited > 40) break;
+    delay(1);
   }
 }
 
@@ -1343,7 +1360,7 @@ void loop() {
   t += dt;
 
   ecoWifi(now);
-  if (wifiOn && (wsConnected || WiFi.status() == WL_CONNECTED)) ws.loop();
+  if (wifiOn && (wsConnected || WiFi.status() == WL_CONNECTED)) pollSensor();
   pollSerialSettings(now);
   now = millis();   // 上面收資料時會用當下的時間記錄，要重新讀；不然 now 比收到的時間早，相減會變成很大的數，誤判成斷線
 
@@ -1415,8 +1432,9 @@ void loop() {
 
   frames++;
   if (now - fpsAt >= 10000) {
-    Serial.printf("# fps %.1f, pet %.1f ms%s, mode %d, bpm %.1f, gsr %.3f, level %d\n",
-                  frames * 1000.0f / (now - fpsAt), petCostMs, smoothPet ? "" : " (no blend)", mode, sig.bpm, sig.gsr, level());
-    frames = 0; fpsAt = now;
+    static uint32_t rxAt = 0;
+    Serial.printf("# fps %.1f, rx %.1f/s, pet %.1f ms%s, mode %d, bpm %.1f, gsr %.3f, level %d\n",
+                  frames * 1000.0f / (now - fpsAt), (rxCount - rxAt) * 1000.0f / (now - fpsAt), petCostMs, smoothPet ? "" : " (no blend)", mode, sig.bpm, sig.gsr, level());
+    frames = 0; fpsAt = now; rxAt = rxCount;
   }
 }
