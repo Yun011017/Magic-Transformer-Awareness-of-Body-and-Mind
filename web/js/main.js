@@ -157,7 +157,7 @@ outfit = mountOutfitPanel(pet.stage, {
   closeOthers: () => closeDocks('bag'),
 });
 // 收藏：四個網頁共用同一份
-mountFavorites({ stage: pet.stage, host: $('favs'), pets: PETS, apply(id, items) { closeDocks(); pet.stage.outfit = [...items]; choosePet(id); pet.stage.changed(); } });
+mountFavorites({ stage: pet.stage, host: $('favs'), pets: PETS, heart: $('favHeart'), toast: outfit.toast, apply(id, items) { closeDocks(); pet.stage.outfit = [...items]; choosePet(id); pet.stage.changed(); } });
 
 
 // 點角色：開心跳起來，說一句話
@@ -166,10 +166,8 @@ pet.onPoke = () => holdLine(pick(pet.character.lines.poke), 3000);
 async function connect() {
   if (source) await source.stop();
   const kind = $('sourceSelect').value;
-  $('simPanel').classList.toggle('hidden', kind !== 'sim');
   if (kind === 'sim') {
     source = new SimSource(onFrame, setStatus);
-    applySim();
   } else if (kind === 'ws') {
     const host = $('wsHost').value.trim() || '192.168.4.1';
     localStorage.setItem('wsHost', host);
@@ -198,28 +196,27 @@ $('wsHost').value = servedByEsp ? location.host : (localStorage.getItem('wsHost'
 $('sourceSelect').value = servedByEsp ? 'ws' : 'sim';
 $('wsHost').classList.toggle('hidden', $('sourceSelect').value !== 'ws');
 
-// ---------- 模擬控制 ----------
-function applySim() {
-  if (!(source instanceof SimSource)) return;
-  source.freq = parseFloat($('w1Freq').value);
-  source.w2 = parseFloat($('w2Volt').value);
-  source.realistic = $('simShape').checked;
-  source.finger = $('simFinger').checked;
-  $('w1Out').textContent = `${source.freq.toFixed(2)} Hz ≈ ${Math.round(source.freq * 60)} BPM`;
-  $('w2Out').textContent = `${source.w2.toFixed(2)} V`;
-}
-for (const id of ['w1Freq', 'w2Volt', 'simShape', 'simFinger']) $(id).addEventListener('input', applySim);
-document.querySelectorAll('[data-w1]').forEach((b) => b.addEventListener('click', () => { $('w1Freq').value = b.dataset.w1; applySim(); }));
-document.querySelectorAll('[data-w2]').forEach((b) => b.addEventListener('click', () => { $('w2Volt').value = b.dataset.w2; applySim(); }));
-
-// ---------- 階段切換 ----------
+// ---------- 階段切換：1～4 是體驗流程；搭配和同步收在「搭配與同步螢幕」按鈕裡，打開時暫時換掉這一步的內容 ----------
+let lookOpen = false;
 function setPhase(p) {
   phase = p;
   document.querySelectorAll('.phase').forEach((b) => b.classList.toggle('active', b.dataset.phase === p));
-  document.querySelectorAll('.panel').forEach((el) => el.classList.toggle('hidden', el.dataset.panel !== p));
+  document.querySelectorAll('[data-panel]').forEach((el) => el.classList.toggle('hidden', lookOpen || el.dataset.panel !== p));
   if (p === 'reflection') renderSummary();
 }
-document.querySelectorAll('.phase').forEach((b) => b.addEventListener('click', () => setPhase(b.dataset.phase)));
+document.querySelectorAll('.phase').forEach((b) => b.addEventListener('click', () => {
+  setLookOpen(false);
+  setPhase(b.dataset.phase);
+}));
+function setLookOpen(open) {
+  if (!open && lookOpen && view.live.on) stopLive();   // 收起來：看不到的動態預覽不要繼續跑、繼續出聲
+  lookOpen = open;
+  for (const id of ['lookCard', 'favCard']) $(id).classList.toggle('hidden', !open);
+  $('lookToggle').setAttribute('aria-expanded', String(open));
+  $('lookAct').textContent = open ? '收起' : '打開';
+  setPhase(phase);
+}
+$('lookToggle').addEventListener('click', () => setLookOpen(!lookOpen));
 
 // ---------- 1. 建立基準 ----------
 // 剛開機約 1 分鐘內，指套的電壓還在往上升，這時建立的基準不準，所以先停用並倒數
@@ -374,7 +371,7 @@ function tick() {
     $('baselineInfo').textContent = `基準完成：心率 ${fmtBpm(b.bpm)} BPM、GSR ${b.gsr.toFixed(2)} V`;
     baselineText = '重新建立基準';
     document.querySelector('[data-phase=baseline]').classList.add('done');
-    setTimeout(() => setPhase('perception'), 800);
+    setTimeout(() => setPhase('perception'), 800);   // 正在搭配或同步時只換步驟，不會收起搭配
     pet.celebrate();
     sound.sys('base');
     holdLine('基準建立好了！我記住你了 ✨', 3000);
@@ -428,10 +425,11 @@ function setPage() {
   const [name, extra] = location.hash.slice(1).split('-'), page = PAGES.includes(name) ? name : 'pet';
   document.querySelectorAll('[data-page-of]').forEach((el) => el.classList.toggle('hidden', el.dataset.pageOf !== page));
   document.querySelectorAll('[data-page]').forEach((a) => { if (a.dataset.page === page) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
+  if (page === 'pet' && extra === 'look') setLookOpen(true);   // #pet-look：直接打開搭配同步
   health.show(page === 'health', extra === 'demo');
   scrollTo(0, 0);
 }
-$('goMain').addEventListener('click', () => { location.hash = '#pet'; });
+$('goMain').addEventListener('click', () => { location.hash = '#pet-look'; });
 
 // 頂部固定的高度（換行時會變高），舞台和預覽黏在它下面
 const setTopHeight = () => {
@@ -494,7 +492,7 @@ document.querySelectorAll('[data-live]').forEach((b) => b.addEventListener('clic
     if (sig !== currentSig()) { showLive(0); return; }   // 準備的時候又換裝了
     setPreviewLevel(0);
     view.live.onSound = (name) => sound.fromScreen(name);
-    await view.live.start(art.pack, screenSettings);
+    await view.live.start(art, screenSettings);
     showLive(2, LIVE_NOTE + (sensorOn() ? '數字跟著現在的感測器。' : '數字是示意，用上面的按鈕切換狀態。'));
   } catch (err) { view.live.stop(); showLive(0, err.message); }
 }));
@@ -634,7 +632,7 @@ const timeText = (at) => new Date(at).toLocaleString('zh-TW', { hour12: false })
 
 function renderLook() {
   const [kind, text] = LOOK_TEXT[look.of(currentSig())];
-  for (const id of ['lookState', 'lookState2']) { $(id).className = `status ${kind}`; $(id).textContent = text; }
+  for (const id of ['lookState', 'lookState2', 'lookState3']) { $(id).className = `status ${kind}`; $(id).textContent = text; }
   $('lookTime').textContent = look.last ? timeText(look.last.at) : '從未同步';
 }
 function setLookMsg(kind, text, percent = null) {
@@ -642,6 +640,7 @@ function setLookMsg(kind, text, percent = null) {
   $('lookMsg').textContent = text;
   $('lookProgress').classList.toggle('hidden', percent === null);
   $('lookProgress').firstElementChild.style.width = `${percent || 0}%`;
+  if (percent !== null) { $('lookState3').className = 'status wait'; $('lookState3').textContent = `同步中 ${percent}%`; }   // 收起來也看得到進度
 }
 
 // 角色、配件或背景一變就更新狀態；預覽圖等停手再重拍
@@ -699,12 +698,12 @@ async function sendLook(send) {
   const sig = currentSig(), art = await lookArt();
   let quarter = 0, at = 0;
   try {
-    await sendAppearance(send, art, (fn) => { lookListener = fn; }, (n) => {
+    await sendAppearance(send, art, (fn) => { lookListener = fn; }, (n, waiting) => {
       at = n;
-      setLookMsg('wait', `同步中 ${n}%`, n);
+      setLookMsg('wait', waiting ? `連線斷了一下，等它連回來再接著傳（${n}%）` : `同步中 ${n}%`, n);
       const q = Math.min(3, Math.floor(n / 25));
       if (q > quarter) { quarter = q; sound.play(`sys.send${q - 1}`); }
-    });
+    }, lookLink === 'wifi');
   } catch (err) {
     throw new Error(`同步失敗（停在 ${at}%）：${err.message}。沒傳完時螢幕會維持原本的樣子，這套搭配也還在。`);
   }

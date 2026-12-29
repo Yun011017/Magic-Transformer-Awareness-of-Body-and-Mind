@@ -1,7 +1,7 @@
 // 正式使用的聲音：選了哪一版、每個名字對應哪一段合成。網頁和圓形螢幕（tools/make_screen_sounds.mjs）共用這一份。
 //
 // 名字：<角色>.<表情>（叫聲）、<角色>.step（落地）、<角色>.web0…（網頁招牌動作音）、<角色>.act0…（螢幕招牌動作音）、
-//       <角色>.song（才藝表演，見 songs.js）、
+//       <角色>.song（才藝表演）、<角色>.hum（互動時哼的第一句；都見 songs.js）、
 //       sys.<事件>（系統音效，見 system.js；分級的加數字 sys.heart0–2、sys.send0–2，呼吸是 sys.in4000 這種「階段＋毫秒」）
 import { VOICES, perform, moodLevel } from './voices.js';
 import { SYSTEM, systemLayers } from './system.js';
@@ -33,6 +33,7 @@ export function soundOf(name) {
   }
   const v = VOICES[who];
   if (what === 'song') return { layers: () => songPcm(who), gain: SONG_GAIN, tune: {} };
+  if (what === 'hum') return { layers: () => songPcm(who, true), gain: SONG_GAIN * 0.8, tune: {} };   // 互動時哼一句，比表演輕一點
   if (what === 'step') return { layers: v.step, gain: 1, tune: {} };
   const cue = what.match(/^(web|act)(\d+)$/);
   if (cue) { const d = cue[1] === 'web' ? v.action : v.screen, c = d.cues[cue[2]]; return { layers: c[2] || d.layers, gain: c[1] * 0.7, tune: {} }; }
