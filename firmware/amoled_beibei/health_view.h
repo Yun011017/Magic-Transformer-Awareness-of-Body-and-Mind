@@ -3,8 +3,9 @@
 // 健康紀錄的畫面（簡易版）：今天、本週、本月。詳細的在網頁「健康紀錄」
 // 從角色旁邊往左右滑，或 BOOT 鍵設成「健康紀錄」：角色 → 今天 → 本週 → 本月 → 角色
 // 在這幾頁：左右滑換頁，點一下到下一頁；30 秒沒碰、或要做深呼吸時自動回到角色
+// 時鐘：從角色旁邊往右滑一次就到（本月的下一頁）。會一直開著，角色也在；要關心或做練習時才回到角色
 // ============================
-enum { HL_PET, HL_TODAY, HL_WEEK, HL_MONTH, HL_PAGES };
+enum { HL_PET, HL_TODAY, HL_WEEK, HL_MONTH, HL_CLOCK, HL_PAGES };
 #define HL_BACK_MS 30000
 
 const RGB HL_WEAR = {0xf0, 0xb4, 0x3c};     // 配戴
@@ -215,6 +216,9 @@ void hlMonth(int cx, const HlSlot *rec, int n, uint32_t today) {
   hlLine(cx, 370, b, TEXT_DIM, &HL_WEAR);
 }
 
+// 第幾頁
+void hlDots(int y) { for (int i = 1; i < HL_PAGES; i++) hlDot(CX + (i * 2 - HL_PAGES) * 8, y, i == hlPage ? 4 : 3, i == hlPage ? WHITE_ : mix(BLACK_, GREY, 0.6f)); }
+
 void drawHealth(uint32_t now) {
   gfx->fillScreen(0);
   uint32_t today = hl.sec / 86400;
@@ -246,6 +250,39 @@ void drawHealth(uint32_t now) {
   if (hlDemo) hlLine(cx, hlPage == HL_TODAY ? 384 : 404, "示範資料", STAR);
   else if (!hl.clock) hlLine(cx, hlPage == HL_TODAY ? 384 : 404, "開網頁對時", STAR);
 
-  // 第幾頁
-  for (int i = 1; i < HL_PAGES; i++) hlDot(CX + (i - 2) * 16, 58, i == hlPage ? 4 : 3, i == hlPage ? WHITE_ : mix(BLACK_, GREY, 0.6f));
+  hlDots(58);
+}
+
+// 時鐘：場景和角色照常，上面是時間，外圈走秒，下面是日期。還沒對時就不顯示時間
+void drawClock(uint32_t now, RGB col) {
+  float p = min(1.0f, (now - hlPageAt) / 220.0f);
+  int cx = CX + (int)(hlDir * 150 * (1 - p) * (1 - p)), y = 40;
+  uint32_t s = hl.sec % 86400;
+  RGB ink = mix(col, WHITE_, 0.35f);
+  if (hl.clock) {
+    hlArc(CX, CX, 226, 6, 1, mix(PANEL, col, 0.18f));
+    hlArc(CX, CX, 226, 6, (s % 60 + 1) / 60.0f, ink);
+  }
+  char h[4] = "--", m[4] = "--", b[48];
+  if (hl.clock) { snprintf(h, sizeof(h), "%02d", (int)(s / 3600)); snprintf(m, sizeof(m), "%02d", (int)(s / 60 % 60)); }
+  int w = textWidth(BB_FONT_X, h), W = w + 30 + textWidth(BB_FONT_X, m), x = cx - W / 2;
+  shadeRoundRect(x - 26, y + 8, W + 52, 78, 34, PANEL, 20);
+  drawText(BB_FONT_X, x, y, h, WHITE_);
+  drawText(BB_FONT_X, x + w + 30, y, m, WHITE_);
+  float beat = hl.clock ? 0.55f + 0.45f * cosf(t * PI) : 0.4f;
+  for (int i = -1; i <= 1; i += 2) hlDot(x + w + 15, y + 47 + i * 12, 4.5f, mix(PANEL, ink, beat));
+
+  if (hl.clock) {
+    int yy, mo, d;
+    hlDate(hl.sec / 86400, yy, mo, d);
+    snprintf(b, sizeof(b), "%d/%d 週%s", mo, d, WEEKDAY[hlWeekday(hl.sec / 86400)]);
+  } else strcpy(b, "打開手機網頁就會對時");
+  char hr[8] = "";
+  if (hl.clock && mode != CONNECTING && fingerOn(now) && sig.bpm > 0) snprintf(hr, sizeof(hr), "%d", (int)(sig.bpm + 0.5f));   // 手指放著時，順便看心跳
+  int tw = textWidth(BB_FONT_S, b), hw = *hr ? 40 + textWidth(BB_FONT_S, hr) : 0;
+  x = cx - (tw + hw) / 2;
+  shadeRoundRect(x - 18, 392, tw + hw + 36, BB_FONT_S.h + 6, 19, PANEL, 20);
+  x = drawText(BB_FONT_S, x, 395, b, hl.clock ? WHITE_ : STAR);
+  if (*hr) { heart(x + 24, 408, 7, c565(mix(HEART, WHITE_, beatGlow * 0.5f))); drawText(BB_FONT_S, x + 40, 395, hr, WHITE_); }
+  if (now - hlTouchAt < 4000) hlDots(34);      // 剛滑過來時提示還有別頁
 }

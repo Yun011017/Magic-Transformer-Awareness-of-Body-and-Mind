@@ -1,6 +1,6 @@
 // 情緒陪伴流程：關心 → 選感受 → 角色回應 → 帶著做 → 問感覺 → 要不要再量一次
 //
-// - 角色只在訊號變化持續一段時間後問一次（care_rules.h）；沒有變化也可以自己點「陪我」
+// - 角色只在訊號變化持續一段時間後，才主動靠過來問一次（care_rules.h）；沒有變化也可以點最下面有小愛心的狀態，自己打開
 // - 感受由主人自己選，螢幕不猜是哪一種情緒；選了什麼只在這次使用，不儲存、不傳出去
 // - 每一步都能離開；沒連網頁、沒接感測器也能走完
 // 改了這裡的文字要重新產生字型（tools/make_amoled_font.py）
@@ -208,8 +208,7 @@ void careLost(uint32_t now) {
 enum CareBtnId : uint8_t { CB_TALK, CB_SKIP, CB_F0, CB_F1, CB_F2, CB_PREV, CB_NEXT, CB_BACK, CB_GO, CB_OTHER, CB_NO, CB_STEP, CB_PAUSE, CB_RESUME, CB_STOP,
                            CB_BETTER, CB_SAME, CB_WORSE, CB_PASS, CB_QUIET, CB_LEAVE, CB_AGAIN, CB_DONE };
 struct CareBtn { int16_t x, y, w, h; const char *label; CareBtnId id; bool main; };
-#define CARE_ENTRY_X 392        // 「陪我」入口的中心
-#define CARE_ENTRY_Y 322
+#define CARE_NOT_NOW_MS 600000  // 說了「現在不用」：至少 10 分鐘不再主動問
 
 int careButtons(CareBtn *b) {
   int n = 0;
@@ -217,7 +216,7 @@ int careButtons(CareBtn *b) {
   auto pair = [&](const char *s1, CareBtnId i1, const char *s2, CareBtnId i2, int y = 356) { add(CX - 136, y, 130, 52, s1, i1, true); add(CX + 6, y, 130, 52, s2, i2); };
   const CareFeel &f = CARE_FEELS[care.feel];
   switch (care.stage) {
-    case CF_ASK: pair("聊聊", CB_TALK, "略過", CB_SKIP); break;
+    case CF_ASK: add(CX - 118, 324, 236, 64, "好，陪我", CB_TALK, true); add(CX - 65, 400, 130, 42, "現在不用", CB_SKIP); break;
     case CF_FEEL:
       for (int i = 0; i < 3 && care.page * 3 + i < CARE_FEEL_N; i++) add(CX - 130, 114 + i * 71, 260, 60, CARE_FEELS[care.page * 3 + i].name, (CareBtnId)(CB_F0 + i));
       add(CX - 130, 334, 84, 54, "<", CB_PREV); add(CX + 46, 334, 84, 54, ">", CB_NEXT);
@@ -276,17 +275,17 @@ void carePress(CareBtnId id, uint32_t now) {
     case CB_STOP: careFinish(false, now); break;
     case CB_BETTER: cheer(now, false); careAskAgain(now); humSing(now, false); break;   // 替你開心，哼一句
     case CB_SAME: careAskAgain(now); break;
+    case CB_SKIP: care.restUntil = max(care.restUntil, now + CARE_NOT_NOW_MS); careClose(now); break;
     case CB_WORSE: if (look.active) stopMove(); careGo(CF_WORSE, now); break;
     case CB_QUIET: careStart(CP_QUIET, now); break;
     case CB_AGAIN: care.gotN = 0; care.gotAt = now; judge.clear(); careGo(CF_MEASURE, now); break;
     case CB_DONE: careEnd("謝謝你陪自己一下", true, now); break;
-    default: careClose(now); break;   // 略過、返回、先不用、跳過、離開
+    default: careClose(now); break;   // 返回、先不用、跳過、離開
   }
 }
 
 bool careEntryHit(int16_t x, int16_t y) {
-  int dx = x - CARE_ENTRY_X, dy = y - CARE_ENTRY_Y;
-  return dx * dx + dy * dy <= 44 * 44;
+  return y >= 404 && abs(x - CX) <= 100;      // 最下面那一格狀態
 }
 
 // 點一下；回傳 true 表示這一下由流程處理
@@ -297,6 +296,7 @@ bool careTap(int16_t x, int16_t y, uint32_t now) {
     return true;
   }
   if (care.stage == CF_END) { careClose(now); return true; }
+  if (care.stage == CF_ASK && inBeibei(x, y)) { carePress(CB_TALK, now); return true; }   // 牠靠過來問，摸牠就是「好」
   CareBtn b[8];
   int n = careButtons(b);
   for (int i = 0; i < n; i++)
@@ -335,18 +335,20 @@ void careTick(uint32_t now) {
   bool ok = on && sig.settle == 0 && now - lastFrameAt < 1500 && (!sig.lastBeatAt || now - sig.lastBeatAt < 4000);
   if (care.restUntil && now >= care.restUntil) care.restUntil = 0;
   // 示範訊號不觸發關心；練習中、剛活動過也先不判讀
-  bool watch = mode == LIVE && !careActive() && !care.restUntil;
+  // 正在表演、剛碰過螢幕、正在同步角色時不插話
+  bool watch = mode == LIVE && !careActive() && !care.restUntil && !gig.on && now - lastTouchAt > 4000 && packStage == PACK_IDLE && !(packAt && now - packAt < 5000);
   CareReason r = judge.tick(now, sig.bpm, sig.gsr, ok, sig.collecting, sig.hasBaseline, sig.baseGsr, S.careBpm ? S.bpmHigh : 0, watch && S.careBpm, watch && S.careBreath);
   if (watch && r != CARE_NONE && !petHeld()) {
     judge.markAsked(now);
-    snprintf(care.note, sizeof(care.note), "%s", r == CARE_BOTH ? "剛活動過，還是有些感覺想聊聊？" : r == CARE_GSR ? "手指輕放就好。想停一下嗎？" : "心跳比剛才快一點，想停一下嗎？");
+    snprintf(care.note, sizeof(care.note), "%s", r == CARE_BPM ? "心跳比剛才快一點" : "你的身體有一點變化");   // 只說量到的，不猜心情
     careOpen(CF_ASK, now);
+    careMove(CLIP_COY, now);                    // 靠過來
     Serial.printf("# care reason %d, dBPM %.1f, dGSR %.3f V\n", r, judge.dBpm, judge.dGsr);
     wake(now);
   }
   uint32_t e = now - care.at;
   switch (care.stage) {
-    case CF_ASK: if (e > 20000) careClose(now); break;                        // 沒回答就不打擾
+    case CF_ASK: if (e > 40000) careClose(now); break;                        // 沒回答就不打擾
     case CF_FEEL: case CF_REPLY: case CF_PAUSE: case CF_AFTER: case CF_WORSE: case CF_AGAIN: if (e > 60000) careClose(now); break;
     case CF_END: if (e > care.endMs) careClose(now); break;
     case CF_RUN: {
@@ -375,7 +377,8 @@ void careTick(uint32_t now) {
 const char *careText(uint32_t now) {
   switch (care.stage) {
     case CF_OFF: return nullptr;
-    case CF_ASK: case CF_END: return care.note;
+    case CF_ASK: return "我陪你一下，好嗎？";   // 畫面上的字在 drawCareAsk()
+    case CF_END: return care.note;
     case CF_FEEL: return "現在的感覺是？";
     case CF_REPLY: return CARE_FEELS[care.feel].reply;
     case CF_PAUSE: return care.lost ? "感測器斷線了，要在這裡繼續嗎？" : "先停在這裡，不急";
@@ -390,12 +393,37 @@ const char *careText(uint32_t now) {
 // ---------- 畫面 ----------
 void careLabel(int cx, int cy, const char *s, RGB c) { drawText(BB_FONT_S, cx - textWidth(BB_FONT_S, s) / 2, cy - BB_FONT_S.h / 2, s, c); }
 
-void drawCareEntry(RGB col) {
-  shadeRoundRect(CARE_ENTRY_X - 33, CARE_ENTRY_Y - 21, 66, 42, 21, mix(PANEL, col, 0.22f), 25);
-  careLabel(CARE_ENTRY_X, CARE_ENTRY_Y, "陪我", WHITE_);
+// 主動關心：角色靠過來、螢幕邊緣暖暖地亮起來，三句話和一顆大按鈕從下面跳出來
+const RGB CARE_WARM = {0xff, 0x9a, 0x8c};
+void drawCareAsk(uint32_t now) {
+  float k = min(1.0f, (now - care.at) / 450.0f), rise = 1 - (1 - k) * (1 - k) * (1 - k), glow = 0.72f + 0.28f * sinf(t * 1.6f);
+  if (!S.eco) for (int i = 0; i < 9; i++) ringLine(CX, CX, 232 - i * 4, 232 - i * 4, 4, CARE_WARM, (int)(24 * rise * glow * (1 - i / 9.0f)));
+  else ringLine(CX, CX, 228, 228, 3, CARE_WARM, 28);
+
+  char hi[sizeof(S.nick) + 24];
+  if (S.nick[0]) snprintf(hi, sizeof(hi), "%s，我在這裡", S.nick); else strcpy(hi, "我在這裡");
+  const char *line[3] = {hi, care.note, "我陪你一下，好嗎？"};
+  int w = 0;
+  for (auto s : line) w = max(w, textWidth(BB_FONT_S, s));
+  int y = 44 - (int)((1 - rise) * 40);
+  shadeRoundRect(CX - w / 2 - 22, y, w + 44, 116, 30, PANEL, (int)(24 * rise));
+  for (int i = 0; i < 3; i++) careLabel(CX, y + 25 + i * 33, line[i], i == 1 ? TEXT_DIM : WHITE_);
+
+  CareBtn b[8];
+  careButtons(b);
+  int down = (int)((1 - rise) * 150), puff = (int)lroundf(2 + 2 * sinf(t * 3.2f));   // 輕輕脈動，吸引目光但不閃
+  const CareBtn &a = b[0], &no = b[1];
+  int cy = a.y + a.h / 2 + down, tw = textWidth(BB_FONT_S, a.label);
+  shadeRoundRect(a.x - puff - 5, a.y - puff - 5 + down, a.w + puff * 2 + 10, a.h + puff * 2 + 10, 42, CARE_WARM, 9);
+  shadeRoundRect(a.x - puff, a.y - puff + down, a.w + puff * 2, a.h + puff * 2, 36, mix(PANEL, CARE_WARM, 0.78f), 31);
+  heart(a.x + a.w / 2 - tw / 2 - 16, cy - 3, 10 + puff / 2, c565(WHITE_));
+  drawText(BB_FONT_S, a.x + a.w / 2 - tw / 2 + 10, cy - BB_FONT_S.h / 2, a.label, WHITE_);
+  shadeRoundRect(no.x, no.y + down, no.w, no.h, 21, PANEL, 20);
+  careLabel(no.x + no.w / 2, no.y + no.h / 2 + down, no.label, TEXT_DIM);
 }
 
 void drawCare(uint32_t now, RGB col) {
+  if (care.stage == CF_ASK) return drawCareAsk(now);
   CareBtn b[8];
   int n = careButtons(b);
   for (int i = 0; i < n; i++) {

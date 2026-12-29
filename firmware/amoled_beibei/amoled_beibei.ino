@@ -44,7 +44,7 @@
 #include "pet_lines.h"
 #include "care_rules.h"
 
-#define FW_VERSION "2.4"
+#define FW_VERSION "2.5"
 
 #define SCR 466
 #define CX  (SCR / 2)
@@ -1118,10 +1118,11 @@ void drawHud(uint32_t now, const Scene &s, RGB col) {
   // 狀態
   const char *st = !s.live ? "等待手指" : sig.collecting ? "建立基準中" : !sig.hasBaseline ? (sig.board ? "等待穩定" : "已連結") : LEVEL_TEXT[level()];
   if (sig.settle > 0) return;              // 感測器還在暖機：不顯示狀態，專心歡迎（倒數在手機網頁上看）
-  int sw = textWidth(BB_FONT_S, st), dw = mode == DEMO ? textWidth(BB_FONT_S, "模擬") + 12 : 0;
+  int sw = textWidth(BB_FONT_S, st) + 24, dw = mode == DEMO ? textWidth(BB_FONT_S, "模擬") + 12 : 0;
   int sx = CX - (sw + dw) / 2;
   shadeRoundRect(sx - 14, 411, sw + dw + 28, BB_FONT_S.h + 4, 16, PANEL, 18);
-  drawText(BB_FONT_S, sx, 413, st, s.live && sig.hasBaseline ? mix(col, WHITE_, 0.25f) : TEXT_DIM);
+  heart(sx + 7, 426, 6, c565(mix(PANEL, HEART, 0.75f)));   // 小愛心：點這裡可以自己打開「陪我」
+  drawText(BB_FONT_S, sx + 24, 413, st, s.live && sig.hasBaseline ? mix(col, WHITE_, 0.25f) : TEXT_DIM);
   if (dw) drawText(BB_FONT_S, sx + sw + 12, 413, "模擬", STAR);
   // 建立基準進度
   if (sig.collecting) {
@@ -1211,7 +1212,7 @@ void drawSyncedPet(uint32_t now, RGB col) {
 #include "health_view.h"
 
 void drawFrame(uint32_t now) {
-  if (hlPage) {
+  if (hlPage && hlPage != HL_CLOCK) {
     drawHealth(now);
     if (S.flip) std::reverse(fb, fb + SCR * SCR);
     gfx->flush();
@@ -1253,9 +1254,11 @@ void drawFrame(uint32_t now) {
   }
 
   if (care.stage == CF_FEEL) shadeRoundRect(0, 0, SCR, SCR, CX, PANEL, 24);   // 選單：後面的角色變暗
-  drawBubble(now);
-  if (careActive()) drawCare(now, col);
-  else { drawHud(now, scene, col); drawCareEntry(col); }
+  if (hlPage == HL_CLOCK) drawClock(now, col);
+  else {
+    if (care.stage != CF_ASK) drawBubble(now);
+    if (careActive()) drawCare(now, col); else drawHud(now, scene, col);
+  }
 
   if (S.flip) std::reverse(fb, fb + SCR * SCR);   // 整張畫面轉 180 度
   gfx->flush();
@@ -1482,7 +1485,7 @@ void loop() {
     if (!wasTouching) {
       pressAt = now;
       longDone = screenOff;                                       // 關著的時候，第一下只喚醒
-      canSwipe = !longDone && !careActive() && (hlPage || (!inBeibei(tx, ty) && !careEntryHit(tx, ty)));   // 從角色旁邊開始滑才算換頁，在角色身上是撫摸
+      canSwipe = !longDone && !careActive() && (hlPage || !inBeibei(tx, ty));   // 從角色旁邊開始滑才算換頁，在角色身上是撫摸
       downX = tx; downY = ty;
       if (gig.on) { showStop(now, false); longDone = true; canSwipe = false; }   // 表演中碰一下：停下來
       if (!hlPage && look.active && !longDone && !careActive() && inBeibei(tx, ty)) gestureDown(tx, ty, now);
@@ -1518,7 +1521,7 @@ void loop() {
   if (mode == DEMO) hlDemo = true;
   else if (demoWas) hlDemo = false;
   demoWas = mode == DEMO;
-  if (hlPage && (careActive() || breathing || now - hlTouchAt > HL_BACK_MS)) hlPage = HL_PET;
+  if (hlPage && (careActive() || breathing || (hlPage != HL_CLOCK && now - hlTouchAt > HL_BACK_MS))) hlPage = HL_PET;
 
   // 動畫數值
   smoothI += (intensity() - smoothI) * (1 - expf(-dt * 2));
