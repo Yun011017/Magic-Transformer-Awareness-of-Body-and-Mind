@@ -35,6 +35,7 @@
 
 | 情況 | 說的話 |
 | --- | --- |
+| 剛開機、感測器還在暖機（約 75 秒） | 嗨～你來啦！我好開心 ／ 今天辛苦了，坐一下吧 ／ 慢慢來，我會陪著你（不顯示暖機倒數，倒數在手機網頁上看） |
 | 深呼吸引導中 | 慢慢吸氣（4 秒）… 停住（2 秒）… 慢慢吐氣（6 秒），共 3 輪 |
 | 剛點過貝貝 | 嘿嘿，好癢～ ／ 謝謝你摸摸我！／ 我一直都在這裡陪你喔 |
 | 手指沒放上 | 把手指輕輕放上感測區，讓我感受你～ |
@@ -131,7 +132,7 @@ Arduino 的 Serial Monitor 開著時序列埠會被占用，要先關掉。用 U
 | --- | --- |
 | 網頁 → 感測器板 | `{"cmd":"settings","v":1,"rev":N,"palette":"ocean",...}`（`rev` 是送出當下的秒數） |
 | 感測器板 → 網頁 | `{"evt":"settingsSaved","rev":N,"screenOnline":true}` |
-| 螢幕 → 感測器板（連上時） | `{"cmd":"hello","device":"amoled","fw":"2.2","settingsRev":M,"eco":0,"snd":1}`（`snd` 1 = 找得到音訊晶片），板子存的比 `M` 新就補送設定 |
+| 螢幕 → 感測器板（連上時） | `{"cmd":"hello","device":"amoled","fw":"2.3","settingsRev":M,"eco":0,"snd":1}`（`snd` 1 = 找得到音訊晶片），板子存的比 `M` 新就補送設定 |
 | 螢幕 → 感測器板（套用後） | `{"cmd":"settingsAck","rev":N}` |
 | 感測器板 → 所有網頁 | `{"evt":"screen","online":true,"settingsRev":N,"boardRev":N}` |
 | 網頁 → 螢幕（USB，一行一筆） | `{"cmd":"getScreen"}` → 螢幕回 `{"cmd":"hello","device":"amoled",...}`；`{"cmd":"settings",...}` → 螢幕回 `{"cmd":"settingsAck","rev":N}` |

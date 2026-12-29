@@ -44,7 +44,7 @@
 #include "pet_lines.h"
 #include "care_rules.h"
 
-#define FW_VERSION "2.2"
+#define FW_VERSION "2.3"
 
 #define SCR 466
 #define CX  (SCR / 2)
@@ -820,6 +820,15 @@ const char *LINES_0[] = {"你的訊號很平穩，我也跟著放鬆了～", "�
 const char *LINES_1[] = {"我感覺到你的訊號在變化！", "還好嗎？慢慢來，我在這裡"};
 const char *LINES_2[] = {"哇！訊號變化好明顯，貝殼都打開了！", "沒關係，先停下來感受一下身體"};
 
+// 剛開機、感測器還在暖機時說的話：專心歡迎，不提暖機。每 7 秒換一句，中斷過就從第一句開始
+const char *LINES_WELCOME[] = {"嗨～你來啦！我好開心", "今天辛苦了，坐一下吧", "慢慢來，我會陪著你"};
+const char *welcomeLine(uint32_t now) {
+  static uint32_t from = 0, seen = 0;
+  if (!seen || now - seen > 5000) from = now;
+  seen = now;
+  return LINES_WELCOME[(now - from) / 7000 % 3];
+}
+
 // withNick：有設定暱稱時在句首加上「暱稱，」
 void say(const char *m, uint32_t now, bool withNick = false) {
   char b[sizeof(msg)];
@@ -866,9 +875,10 @@ void updateCare(uint32_t now) {
     snprintf(stretchMsg, sizeof(stretchMsg), "已經陪你 %d 分鐘了，起來伸展一下吧", S.stretchMin);
     return say(stretchMsg, now);
   }
-  if (mode == CONNECTING) return say("", now);   // 沒接感測器：不說和訊號有關的話，只顯示小圖示
+  static const uint32_t bootAt = now;
+  if (mode == CONNECTING) return say(now - bootAt < 14000 ? welcomeLine(now) : "", now);   // 沒接感測器：開機先打招呼，之後不說和訊號有關的話，只顯示小圖示
   bool linking = on && sig.board && now - sig.fingerSince < 3000;
-  if (sig.settle > 0 && !linking) return say("指套正在暖機，等我一下喔", now);
+  if (sig.settle > 0 && !linking) return say(welcomeLine(now), now);
   if (!on) return say(L ? L->sleep[0] : "把手指輕輕放上感測區，讓我感受你～", now, true);
   if (sig.collecting) return say("正在認識你…保持放鬆", now);
   if (!sig.hasBaseline) return say(sig.board && !linking ? "先放鬆一下，等心跳穩定" : "共鳴連結成功！", now);
@@ -905,7 +915,7 @@ Scene readScene(uint32_t now) {
   s.live = mode != CONNECTING && fingerOn(now);
   s.numbers = s.live;
   s.breathing = breathing;
-  s.waiting = mode != CONNECTING && !s.live;
+  s.waiting = mode != CONNECTING && !s.live && sig.settle == 0;   // 暖機時在說歡迎的話，眼睛要睜開，不打瞌睡
   s.linked = s.live && !sig.collecting && (sig.board ? now - sig.fingerSince < 3000 : !sig.hasBaseline || now - sig.fingerSince < 1500);
   s.care = careActive();
   if (s.care) {                            // 流程中只聽流程的：不打瞌睡、不縮起來、不因訊號換場景
@@ -1104,9 +1114,8 @@ void drawHud(uint32_t now, const Scene &s, RGB col) {
     }
   }
   // 狀態
-  static char warm[32];
-  snprintf(warm, sizeof(warm), "暖機中 %d 秒", sig.settle);
-  const char *st = sig.settle > 0 ? warm : !s.live ? "等待手指" : sig.collecting ? "建立基準中" : !sig.hasBaseline ? (sig.board ? "等待穩定" : "已連結") : LEVEL_TEXT[level()];
+  const char *st = !s.live ? "等待手指" : sig.collecting ? "建立基準中" : !sig.hasBaseline ? (sig.board ? "等待穩定" : "已連結") : LEVEL_TEXT[level()];
+  if (sig.settle > 0) return;              // 感測器還在暖機：不顯示狀態，專心歡迎（倒數在手機網頁上看）
   int sw = textWidth(BB_FONT_S, st), dw = mode == DEMO ? textWidth(BB_FONT_S, "模擬") + 12 : 0;
   int sx = CX - (sw + dw) / 2;
   shadeRoundRect(sx - 14, 411, sw + dw + 28, BB_FONT_S.h + 4, 16, PANEL, 18);
