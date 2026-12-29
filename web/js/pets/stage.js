@@ -14,6 +14,7 @@ import { STATES, damp, starGeometry, lowBall, Surface } from './core.js';
 import { cellsOf, clashes } from './overlap.js';
 import { layerOf, layOver, stacks } from './layers.js';
 import { tickDrape } from './drape.js';
+import { LiveMoves } from './live_moves.js';
 
 const sceneById = (id) => SCENES.find((s) => s.id === id);
 const sameSet = (a, b) => SETS.some((s) => s.items.includes(a) && s.items.includes(b));
@@ -83,6 +84,7 @@ export class PetStage {
     this.gaze = false; // 點擊互動時轉正看著人
     this.lookUp = 0; // 看著人時微微抬頭（鏡頭比角色高一點）
     this.actWait = 5; // 幾秒後自動表演
+    this.moves = opts.live ? new LiveMoves(this) : null; // 圓形螢幕上的動作：歪頭聽、撒嬌、被摸…
     this.quiet = false; // 建立基準、呼吸情境時設 true，不自動表演
 
     const r = (this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true }));
@@ -155,36 +157,76 @@ export class PetStage {
     this.drag = null;
     r.domElement.addEventListener('pointerdown', (e) => {
       down = [e.clientX, e.clientY];
-      if (opts.live && !this.rotateMode && e.isPrimary && e.button === 0) this.drag = { x: e.clientX, from: this.turnGoal, on: false };
+      if (opts.live && !this.rotateMode && e.isPrimary && e.button === 0) this.drag = { x: e.clientX, last: e.clientX, at: e.timeStamp, v: 0, dir: 0, leg: 0, back: 0, hit: this.hits(e), from: this.turnGoal, on: false };
     });
     r.domElement.addEventListener('pointermove', (e) => {
       const d = this.drag;
       if (!d || !e.isPrimary) return;
+      if (this.stroke(d, e)) return;
       if (!d.on) {
         if (Math.abs(e.clientX - d.x) <= 6) return;
         d.on = true;
         this.gaze = false;
+        this.moves.stop();
         r.domElement.style.cursor = 'grabbing';
         this.emit('turn');
       }
       const mid = VIEWS[this.view] ?? 0;
       this.turnGoal = THREE.MathUtils.clamp(d.from + (e.clientX - d.x) * 0.008, mid - TURN, mid + TURN);
     });
-    const drop = () => { if (this.drag?.on) this.turnHold = 1.5; this.drag = null; this.touchMode(); };
+    const drop = (e) => {
+      const d = this.drag;
+      this.drag = null;
+      if (d?.petting) this.moves.letGo();
+      else if (d?.on) {
+        this.turnHold = 1.5;
+        // 在牠身上快速一甩：滑出去再彈回來；慢慢拖是轉動看造型
+        if (e.type === 'pointerup' && d.hit && e.timeStamp - d.at < 300 && Math.abs(d.v) > 0.9 && this.canMove()) { this.turnGoal = d.from; this.lookAtViewer(); this.moves.play('fling', { side: Math.sign(d.v) }); }
+      }
+      this.touchMode();
+    };
     for (const k of ['pointerup', 'pointercancel', 'lostpointercapture']) r.domElement.addEventListener(k, drop);
     this.touchMode();
     r.domElement.addEventListener('pointerup', (e) => {
       if (!down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 6) return;
-      const rect = r.domElement.getBoundingClientRect();
-      const p = new THREE.Vector2(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1);
-      this.ray.setFromCamera(p, this.camera);
-      if (this.pet && this.ray.intersectObject(this.pet.root, true).length) this.poke();
+      if (this.hits(e)) this.poke();
+      else if (this.canMove() && this.pet.act < 0 && !this.moves.kind) { // 點牠旁邊：看過去、歪頭聽
+        const rect = r.domElement.getBoundingClientRect();
+        this.lookAtViewer();
+        this.moves.play('listen', { side: e.clientX < rect.left + rect.width / 2 ? -1 : 1 });
+      }
     });
 
     new ResizeObserver(() => this.resize()).observe(container);
     this.resize();
     this.setPet(opts.pet || PETS[0].id);
     this.renderer.setAnimationLoop(() => this.tick());
+  }
+
+  // ---------- 手勢 ----------
+  hits(e) {
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    this.ray.setFromCamera(new THREE.Vector2(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1), this.camera);
+    return !!this.pet && this.ray.intersectObject(this.pet.root, true).length > 0;
+  }
+  canMove() { return !!this.moves && !this.rotateMode && !this.show && this.pet.state !== 'comfort'; }
+  // 在牠身上小幅來回：是在摸牠，不是要轉牠
+  stroke(d, e) {
+    const now = e.timeStamp, dx = e.clientX - d.last, dir = Math.sign(dx);
+    if (dx) {
+      d.v = d.v * 0.5 + (dx / Math.max(1, now - (d.moved ?? d.at))) * 0.5;
+      d.moved = now;
+      if (d.dir && dir !== d.dir) { if (d.leg > 8) d.back++; d.leg = 0; }
+      d.leg += Math.abs(dx); d.dir = dir; d.last = e.clientX;
+    }
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    if (!d.petting && d.hit && d.back >= 2 && now - d.at < 1600 && Math.abs(e.clientX - d.x) < 110 && this.canMove()) {
+      d.petting = true;
+      this.lookAtViewer();
+      this.moves.play('pet');
+    }
+    if (d.petting) this.moves.finger = Math.max(-1, Math.min(1, (e.clientX - rect.left - rect.width / 2) / (rect.width * 0.2)));
+    return !!d.petting;
   }
 
   // ---------- 事件 ----------
@@ -194,6 +236,7 @@ export class PetStage {
   // ---------- 角色 ----------
   setPet(id, { keepScene = false } = {}) {
     this.stopShow();
+    this.stopMove();
     const def = petById(id);
     const prev = this.pet;
     if (prev) { this.holder.remove(prev.root); prev.dispose(); }
@@ -336,6 +379,7 @@ export class PetStage {
     const removed = [];
     for (const id of set.items) for (const r of this.wear(id, { silent: true })) if (!set.items.includes(r.id) && !removed.includes(r)) removed.push(r);
     this.changed(removed);
+    this.emit('dressed', set);
     return removed;
   }
   // 完整穿戴的套裝；搭配剛好等於某一套時回傳那一套，否則是自訂搭配
@@ -399,6 +443,7 @@ export class PetStage {
   // ---------- 對外 API ----------
   setPetState(state) {
     if (!STATES.includes(state)) return false;
+    if (state === 'comfort' && this.pet.state !== 'comfort' && this.moves && this.pet.act < 0) { this.pet.setState(state); this.moves.play('shy', { auto: true }); } // 嚇一跳往後退，再慢慢靠回來
     this.pet.setState(state);
     this.emit('state', state);
     return true;
@@ -414,6 +459,7 @@ export class PetStage {
   // 才藝表演：跟著節拍搖擺、小跳、轉身，最後鞠躬。只在畫面上動，量尺寸、匯出、同步的圖不受影響。
   // o：{ beatAt(t) 第 t 秒是第幾拍, seconds, every 幾拍搖一個來回, sway, hop, twist, mouth(t) 這一刻有沒有在唱 }
   startShow(o) {
+    this.stopMove();
     this.pet.act = -1;
     this.show = { ...o, t: 0, beat: -1 };
     this.lookAtViewer();
@@ -432,7 +478,7 @@ export class PetStage {
     this.pet.singing = { mouth: s.mouth(s.t) };
     if (!this.drag) this.lookAtViewer();
     const beat = Math.floor(s.beatAt(s.t));
-    if (beat !== s.beat) { s.beat = beat; if (s.t < s.seconds - 0.8) this.floatNote(beat); }
+    if (beat !== s.beat) { s.beat = beat; if (s.t < s.seconds - (s.hum ? 0.3 : 0.8)) this.floatNote(beat); }
   }
   // 從身邊飄起的音符
   floatNote(n) {
@@ -447,15 +493,15 @@ export class PetStage {
   danceMove(h) {
     const s = this.show;
     if (!s || noMotion.matches) return;
-    const amp = Math.min(1, s.t / 0.5) * Math.min(1, Math.max(0, (s.seconds - 1.3 - s.t) / 0.4)), b = s.beatAt(s.t), w = Math.sin((2 * Math.PI * b) / s.every);
-    const bow = Math.max(0, Math.sin(Math.PI * Math.min(1, Math.max(0, (s.t - s.seconds + 1.2) / 1.1))));
+    const amp = Math.min(1, s.t / 0.5) * Math.min(1, Math.max(0, (s.seconds - (s.hum ? 0 : 1.3) - s.t) / 0.4)), b = s.beatAt(s.t), w = Math.sin((2 * Math.PI * b) / s.every);
+    const bow = s.hum ? 0 : Math.max(0, Math.sin(Math.PI * Math.min(1, Math.max(0, (s.t - s.seconds + 1.2) / 1.1))));
     h.quaternion.multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(bow * 0.32, amp * s.twist * Math.sin((Math.PI * b) / s.every), -amp * s.sway * w * 0.1)));
     h.position.set(amp * s.sway * w * 0.05, amp * s.hop * Math.abs(Math.sin(Math.PI * b)) * 0.13, 0);
   }
 
   poke() {
     if (this.show) { this.stopShow(); return; } // 表演中點牠：停下來
-    if (this.opts.live && this.pet.state !== 'comfort') this.perform(); // 安撫時不鬧它，只輕輕回應
+    if (this.opts.live && this.pet.state !== 'comfort') this.moves.tap(); // 安撫時不鬧它，只輕輕回應
     else this.pet.poke();
     if (this.opts.live) this.lookAtViewer();
     this.emit('poke', this.def);
@@ -468,9 +514,11 @@ export class PetStage {
     this.gaze = true;
   }
   // 角色專屬表演（貝貝躲貓貓、月眠兔溜月亮…），內容寫在 species/*.js 的 animate()
-  perform() { this.pet.perform(); }
+  perform() { this.stopMove(); this.pet.perform(); }
+  stopMove() { this.moves?.stop(); }
   // 量外形、拍照前先回到平常的姿勢；呼叫回傳的函式就接著演
   settle() {
+    this.moves?.rest();
     const pet = this.pet, act = pet.act, pose = () => { pet.update(0, this.clock.elapsedTime); pet.root.updateMatrixWorld(true); };
     if (act < 0) return () => {};
     pet.act = -1;
@@ -569,7 +617,9 @@ export class PetStage {
     if (t >= this.nextBeat) { this.triggerHeartbeat(); this.nextBeat = this.bpm > 0 ? t + 60 / this.bpm : Infinity; }
     if (this.show) this.tickShow(dt);
     if (this.opts.live) this.tickLive(dt);
+    this.moves?.rest();
     this.pet.update(dt, t);
+    this.moves?.tick(dt);
     // 會輕晃的配件（觸鬚、花瓣裙、鰭紗）與垂墜動態（吊飾、珠鏈、飄帶、薄紗）：先更新世界座標，動態才知道掛點在哪
     if (this.worn.size) this.pet.root.updateMatrixWorld(true);
     for (const w of this.worn.values()) { w.obj.userData.sway?.(t, dt); tickDrape(w.obj, t, dt); }
@@ -586,26 +636,27 @@ export class PetStage {
     this.tickFx(dt, t);
     this.controls.update();
     // 只有畫這一格時轉過去，畫完就擺正：量尺寸、配件垂墜、同步到螢幕的圖都還是正面
-    const h3 = this.holder, turned = this.turn || this.lookUp || this.show;
+    const h3 = this.holder, turned = this.turn || this.lookUp || this.show || this.moves?.kind;
     if (turned) {
       h3.quaternion.setFromAxisAngle(UP, this.turn);
       if (this.lookUp) h3.quaternion.premultiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0).applyQuaternion(this.camera.quaternion), -this.lookUp));
       this.danceMove(h3);
+      if (this.moves?.kind) this.moves.apply(h3);
     }
     this.renderer.render(this.scene, this.camera);
-    if (turned) { h3.position.set(0, 0, 0); h3.quaternion.identity(); h3.updateWorldMatrix(false, false); }
+    if (turned) { h3.position.set(0, 0, 0); h3.scale.set(1, 1, 1); h3.quaternion.identity(); h3.updateWorldMatrix(false, false); for (const o of [this.shadow, this.ring, this.ringGlow]) o.position.x = o.position.z = 0; }
   }
 
   tickLive(dt) {
     const pet = this.pet;
-    if (this.gaze && (pet.act >= 0 || pet.react >= 0)) this.turnHold = GAZE; // 演完才開始倒數
+    if (this.gaze && (pet.act >= 0 || pet.react >= 0 || this.moves.kind)) this.turnHold = GAZE; // 演完才開始倒數
     if (!this.drag && (this.turnHold -= dt) <= 0) { this.turnGoal = 0; this.gaze = false; }
     this.turn = damp(this.turn, this.turnGoal, this.drag ? 14 : this.gaze ? 6 : 3.5, dt);
     this.lookUp = damp(this.lookUp, this.gaze ? 0.1 : 0, 5, dt);
     if (!this.drag && !this.gaze && !this.turnGoal && Math.abs(this.turn) + this.lookUp < 0.004) this.turn = this.lookUp = 0;
-    // 平靜時每隔十幾秒自己表演一次；正在看造型、建立基準、安撫時不打擾
-    if (this.show || pet.act >= 0 || this.drag || this.turn || this.quiet || pet.state === 'comfort' || noMotion.matches) { this.actWait = Math.max(this.actWait, pet.act >= 0 ? 10 + Math.random() * 6 : 3); return; }
-    if ((this.actWait -= dt) <= 0) this.perform();
+    // 平靜時每隔十幾秒自己動一動（表演、張望、歪頭、撒嬌…）；正在看造型、建立基準、安撫時不打擾
+    if (this.show || pet.act >= 0 || this.moves.kind || this.drag || this.turn || this.quiet || pet.state === 'comfort' || noMotion.matches) { this.actWait = Math.max(this.actWait, pet.act >= 0 || this.moves.kind ? 8 + Math.random() * 6 : 3); return; }
+    if ((this.actWait -= dt) <= 0) this.moves.idle();
   }
 
   tickFx(dt, t) {
@@ -630,7 +681,7 @@ export class PetStage {
       const st = this.sparkles[i], u = st.userData;
       u.life += dt;
       const k = u.life / u.max;
-      st.position.y += dt * 0.35;
+      st.position.y += dt * (u.vy ?? 0.35); st.position.x += dt * (u.vx ?? 0);
       st.rotation.z += dt * u.spin;
       st.scale.setScalar((k < 0.2 ? k / 0.2 : 1) * (u.size ?? 1));
       st.material.opacity = 1 - Math.max(0, (k - 0.5) / 0.5);

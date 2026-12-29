@@ -1,4 +1,5 @@
-// 拍好圓形螢幕動作預覽頁（web/screen.html）用的角色素材：web/screen/<角色>.bin（示範穿搭）和 <角色>-bare.bin（裸裝）。
+// 拍好圓形螢幕動作預覽頁（web/screen.html）用的角色素材：web/screen/<角色>.bin（示範穿搭）和 <角色>-bare.bin（裸裝），
+// 加長動作在同名的 -show.bin。
 // 改了角色、配件、screen_appearance.js 或 screen_moves.js 之後重跑，再把 web/js/screen_page.js 的 PACKS 加一。
 //
 // 需要：Node.js、Playwright（npm i playwright）
@@ -33,18 +34,24 @@ const server = http.createServer((q, r) => {
       stage.setPet(id);
       if (dressed) stage.applySet(SETS.findLast((s) => s.pet === id).id);   // 每隻最新的一套
       stage.setLight(bg.light);
-      const { pack } = await appearancePixels(stage, bg);
-      let s = '';
-      for (let i = 0; i < pack.length; i += 8192) s += String.fromCharCode(...pack.subarray(i, i + 8192));
-      return btoa(s);
+      const { pack, show } = await appearancePixels(stage, bg);
+      return [pack, show].map((d) => {
+        let s = '';
+        for (let i = 0; d && i < d.length; i += 8192) s += String.fromCharCode(...d.subarray(i, i + 8192));
+        return btoa(s);
+      });
     };
     return PETS.map((p) => p.id);
   });
   fs.mkdirSync(OUT, { recursive: true });
   for (const id of process.argv.length > 2 ? process.argv.slice(2) : all) for (const dressed of [true, false]) {
-    const data = Buffer.from(await page.evaluate(([i, d]) => window.shoot(i, d), [id, dressed]), 'base64'), name = `${id}${dressed ? '' : '-bare'}.bin`;
-    fs.writeFileSync(path.join(OUT, name), data);
-    console.log(name, `${Math.round(data.length / 1024)} KB`);
+    const [main, show] = await page.evaluate(([i, d]) => window.shoot(i, d), [id, dressed]);
+    for (const [b64, more] of [[main, ''], [show, '-show']]) {
+      const data = Buffer.from(b64, 'base64'), name = `${id}${dressed ? '' : '-bare'}${more}.bin`;
+      if (!data.length) throw new Error(`${name} 放不下`);
+      fs.writeFileSync(path.join(OUT, name), data);
+      console.log(name, `${Math.round(data.length / 1024)} KB`);
+    }
   }
   await browser.close();
   server.close();
