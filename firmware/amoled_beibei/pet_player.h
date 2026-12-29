@@ -197,6 +197,8 @@ void blitPet() {
 }
 
 void playMove(uint8_t c, uint32_t now, bool peek = false);
+float showHumMs();
+extern uint32_t humAt;
 float coyMs();          // 動作演多久跟著叫聲的長度走（pet_sound.h）
 uint32_t poutMs();
 
@@ -455,14 +457,19 @@ void updatePet(uint32_t now, float dt, const Scene &s) {
   if (!s.happy && now >= happyUntil) pa.joyAt = now;
   // 被點完開心跳一下，接著演招牌反應；20 秒內再點就改成撒嬌
   static uint32_t answered = 0;
-  static bool showNext = false;
+  static uint8_t showNext = 0;
   if (happyByTap && happyUntil && now >= happyUntil && now - happyUntil < 400 && answered != happyStart && mv.clip == CLIP_COUNT && !s.breathing) {
     answered = happyStart;
-    if (now >= poutUntil) playMove(!s.waiting && !s.comfort && (!actAt || now - actAt > 20000) ? (showNext = !showNext) ? CLIP_ACT : CLIP_SHOW : CLIP_COY, now);   // 兩種招牌輪流
+    const bool fresh = !s.waiting && !s.comfort && (!actAt || now - actAt > 20000);
+    if (now < poutUntil) {}
+    else if (!fresh) playMove(CLIP_COY, now);
+    else if (showNext++ % 3 < 2) playMove(showNext % 3 == 1 ? CLIP_ACT : CLIP_SHOW, now);   // 兩種招牌、哼一句歌輪流
+    else if (humAt && now - humAt < 30000) playMove(CLIP_COY, now);     // 剛哼過
+    else { actAt = now; humSing(now, true); }
   }
   // 場景有自己的主要動作時讓位
   if (mv.clip != CLIP_COUNT && (gig.on || s.breathing || s.linked || s.happy || (s.comfort && isListen(mv.clip)) || (now < happyUntil && happyByTap) || petHeld())) stopMove();
-  if (turnSoon && now >= happyUntil && now > lookNoticeAt + 1300 && mv.clip == CLIP_COUNT) { turnSoon = false; playMove(CLIP_TURN, now); }
+  if (turnSoon && now >= happyUntil && now > lookNoticeAt + 1300 && mv.clip == CLIP_COUNT) { turnSoon = false; playMove(CLIP_TURN, now); humSing(now, false); }   // 邊哼歌邊轉給主人看
   idleMoves(now, s);
   uint8_t c = pickClip(now, s);
   auto pose = [](uint8_t k) { return k == CLIP_CLOSED || k == CLIP_DROWSY || k == CLIP_SMILE || k == CLIP_POUT ? (uint8_t)CLIP_CALM : k; };
@@ -494,7 +501,8 @@ void updatePet(uint32_t now, float dt, const Scene &s) {
   bool acting = mv.clip == c && (isListen(c) || c == CLIP_ACT || c >= CLIP_BASE);
   if (acting && c == CLIP_TURN) {                                  // 轉身看造型：左右各看一次，頭尾放慢
     mv.ms += dt * 1000;
-    float k = min(1.0f, mv.ms / cl.ms);
+    if (humUntil) mv.extra = max((float)cl.ms, showHumMs());       // 哼完才轉完
+    float k = min(1.0f, mv.ms / max((float)cl.ms, mv.extra));
     at = (1 + sinf(TWO_PI * k * k * (3 - 2 * k))) / 2 * (cl.n - 1);
     if (k >= 1) stopMove();
   } else if (acting) {
@@ -548,8 +556,8 @@ void updatePet(uint32_t now, float dt, const Scene &s) {
   float dance = 0, bow = 0, beatHop = 0;                          // 才藝表演：漸漸進入、唱完鞠躬
   if (gig.on) {
     float left = showLeft(now);
-    dance = min(1.0f, (now - gig.at) / 500.0f) * constrain((left - 1.3f) / 0.4f, 0.0f, 1.0f);
-    bow = sinf(PI * constrain((1.2f - left) / 1.1f, 0.0f, 1.0f));
+    dance = min(1.0f, (now - gig.at) / 500.0f) * constrain((left - (gig.hum ? 0 : 1.3f)) / 0.4f, 0.0f, 1.0f);
+    bow = gig.hum ? 0 : sinf(PI * constrain((1.2f - left) / 1.1f, 0.0f, 1.0f));
     beatHop = dance * showHop() * fabsf(sinf(PI * showBeat(now)));
     squash += bow * 0.09f + dance * showHop() * max(0.0f, 0.2f - fabsf(sinf(PI * showBeat(now)))) * 0.15f;
   }
@@ -575,7 +583,7 @@ void updatePet(uint32_t now, float dt, const Scene &s) {
   // 往搖的那一邊歪；撒嬌時頭往反方向歪，像在扭
   pa.tilt = swing * (dance * showSway() * 0.1f + pa.joy * 0.09f + pa.curious * 0.06f - pa.coy * 0.085f + pa.comfort * 0.025f) + tr[2] / 4 * DEG_TO_RAD;
   // 撫摸：往手指那邊蹭；拖著走：身體落後一點
-  pa.leanTo = gest.kind == G_PET ? constrain((gest.x - CX) / 130.0f, -1.0f, 1.0f) * 0.085f + sinf(t * 5) * 0.02f
+  pa.leanTo = gest.kind == G_PET ? constrain((gest.x - CX) / 130.0f, -1.0f, 1.0f) * 0.085f + (humUntil ? sinf(showTurn(now) * TWO_PI) * 0.05f : sinf(t * 5) * 0.02f)
             : gest.kind == G_DRAG || gest.kind == G_FLING ? constrain(-pa.vx / 1500, -0.13f, 0.13f) : 0;
   pa.lean += (pa.leanTo - pa.lean) * quick;
   pa.tilt += pa.lean;

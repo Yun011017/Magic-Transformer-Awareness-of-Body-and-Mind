@@ -8,7 +8,7 @@ const root = new URL('../', import.meta.url), use = (p) => import(new URL(`web/j
 const { soundOf, PET_IDS } = await use('bank.js');
 const { VOICES } = await use('voices.js');
 const { render, RATE } = await use('synth.js');
-const { SONGS, scoreOf, SONG_GAIN, SONG_RELEASE } = await use('songs.js');
+const { SONGS, scoreOf, humOf, SONG_GAIN, SONG_RELEASE } = await use('songs.js');
 const OUT = 16000;
 
 const CALLS = ['greet', 'curious', 'happy', 'protest', 'petted', 'cuddle', 'comfort'];   // 和 pet_sound.h 的順序一致
@@ -84,10 +84,10 @@ for (const name of names) {
 // 才藝表演：每隻存幾個單音和一份譜，螢幕自己照譜變調、疊起來（和網頁 songs.js 的 mixSong 同一套）
 const before = data.length, songClips = [], songNotes = [], songs = [];
 for (const id of PET_IDS) {
-  const s = SONGS[id], score = scoreOf(id), base = songClips.length, first = songNotes.length, [rushAt, rush] = s.rush || [999, s.bpm];
+  const s = SONGS[id], score = scoreOf(id), hum = humOf(id), base = songClips.length, first = songNotes.length, [rushAt, rush] = s.rush || [999, s.bpm];
   for (const c of score.clips) { const x = trim(resample(render(c.layers))); seconds += x.length / OUT; songClips.push({ at: pack(encode(x).codes), n: x.length }); }
   for (const n of score.notes) songNotes.push([Math.round(n.t * 1000), Math.round(n.d * 1000), Math.round(n.rate * 4096), base + n.clip, Math.round(n.g * SONG_GAIN * 255)]);
-  songs.push(`  {${first}, ${score.notes.length}, ${Math.round(score.seconds * 1000)}, ${s.bpm}, ${rushAt}, ${rush}, ${Math.round(s.dance.sway * 100)}, ${Math.round(s.dance.hop * 100)}, ${s.dance.every}, "${id}.song", "♪ ${s.title}", "${s.say}"},`);
+  songs.push(`  {${first}, ${score.notes.length}, ${Math.round(score.seconds * 1000)}, ${s.bpm}, ${rushAt}, ${rush}, ${Math.round(s.dance.sway * 100)}, ${Math.round(s.dance.hop * 100)}, ${s.dance.every}, "${id}.song", "♪ ${s.title}", "${s.say}", ${hum.notes.length}, ${Math.round(hum.seconds * 1000)}},`);
 }
 const songKB = ((data.length - before) * 4 + songNotes.length * 8) / 1024;
 const most = Math.max(...cues.flatMap((c) => [c.list.length, c.web.length]));
@@ -106,8 +106,8 @@ struct PetSounds { uint16_t first, act; uint8_t cues; float at[${most}]; uint16_
 const PetSounds PET_SOUNDS[] = {
 ${cues.map((c) => `  {${c.at - 8}, ${c.at}, ${c.list.length}, {${c.list.map((v) => v + 'f').join(', ')}}, ${c.webAt}, ${c.web.length}, {${c.web.map((v) => v + 'f').join(', ')}}},`).join('\n').replace(/([{, ])(\d+)f/g, '$1$2.0f')}
 };
-// 才藝表演：rushAt 拍之後改成每分鐘 rush 拍；sway、hop 是百分比，every 幾拍左右搖一個來回
-struct PetSong { uint16_t first, n, ms, bpm, rushAt, rush, sway, hop; uint8_t every; const char *name, *title, *say; };
+// 才藝表演：rushAt 拍之後改成每分鐘 rush 拍；sway、hop 是百分比，every 幾拍左右搖一個來回；humN、humMs 是互動時哼的第一句有幾個音、多長
+struct PetSong { uint16_t first, n, ms, bpm, rushAt, rush, sway, hop; uint8_t every; const char *name, *title, *say; uint16_t humN, humMs; };
 const PetSong PET_SONGS[] = {
 ${songs.join('\n')}
 };

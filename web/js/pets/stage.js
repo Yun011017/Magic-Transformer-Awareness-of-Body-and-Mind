@@ -379,6 +379,7 @@ export class PetStage {
     const removed = [];
     for (const id of set.items) for (const r of this.wear(id, { silent: true })) if (!set.items.includes(r.id) && !removed.includes(r)) removed.push(r);
     this.changed(removed);
+    this.emit('dressed', set);
     return removed;
   }
   // 完整穿戴的套裝；搭配剛好等於某一套時回傳那一套，否則是自訂搭配
@@ -477,7 +478,7 @@ export class PetStage {
     this.pet.singing = { mouth: s.mouth(s.t) };
     if (!this.drag) this.lookAtViewer();
     const beat = Math.floor(s.beatAt(s.t));
-    if (beat !== s.beat) { s.beat = beat; if (s.t < s.seconds - 0.8) this.floatNote(beat); }
+    if (beat !== s.beat) { s.beat = beat; if (s.t < s.seconds - (s.hum ? 0.3 : 0.8)) this.floatNote(beat); }
   }
   // 從身邊飄起的音符
   floatNote(n) {
@@ -492,8 +493,8 @@ export class PetStage {
   danceMove(h) {
     const s = this.show;
     if (!s || noMotion.matches) return;
-    const amp = Math.min(1, s.t / 0.5) * Math.min(1, Math.max(0, (s.seconds - 1.3 - s.t) / 0.4)), b = s.beatAt(s.t), w = Math.sin((2 * Math.PI * b) / s.every);
-    const bow = Math.max(0, Math.sin(Math.PI * Math.min(1, Math.max(0, (s.t - s.seconds + 1.2) / 1.1))));
+    const amp = Math.min(1, s.t / 0.5) * Math.min(1, Math.max(0, (s.seconds - (s.hum ? 0 : 1.3) - s.t) / 0.4)), b = s.beatAt(s.t), w = Math.sin((2 * Math.PI * b) / s.every);
+    const bow = s.hum ? 0 : Math.max(0, Math.sin(Math.PI * Math.min(1, Math.max(0, (s.t - s.seconds + 1.2) / 1.1))));
     h.quaternion.multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(bow * 0.32, amp * s.twist * Math.sin((Math.PI * b) / s.every), -amp * s.sway * w * 0.1)));
     h.position.set(amp * s.sway * w * 0.05, amp * s.hop * Math.abs(Math.sin(Math.PI * b)) * 0.13, 0);
   }

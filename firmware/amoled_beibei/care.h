@@ -256,7 +256,7 @@ void carePress(CareBtnId id, uint32_t now) {
     case CB_PAUSE: carePause(now); break;
     case CB_RESUME: careResume(now); break;
     case CB_STOP: careFinish(false, now); break;
-    case CB_BETTER: petCall(PS_HAPPY, now); cheer(now, false); careAskAgain(now); break;
+    case CB_BETTER: cheer(now, false); careAskAgain(now); humSing(now, false); break;   // 替你開心，哼一句
     case CB_SAME: careAskAgain(now); break;
     case CB_WORSE: if (look.active) stopMove(); careGo(CF_WORSE, now); break;
     case CB_QUIET: careStart(CP_QUIET, now); break;

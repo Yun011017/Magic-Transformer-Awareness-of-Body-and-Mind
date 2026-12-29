@@ -51,20 +51,21 @@ export class LiveMoves {
     const m = this.pet;
     if (m?.extra) { m.extra.removeFromParent(); m.extra.traverse((o) => o.geometry?.dispose()); m.extra = null; }
     if (this.bubble) { this.bubble.removeFromParent(); this.bubble.geometry.dispose(); this.bubble.material.dispose(); this.bubble = null; }
-    this.kind = this.pet = null;
+    this.kind = this.pet = this.swing = null;
     Object.assign(this.off, { x: 0, y: 0, rot: 0, yaw: 0, s: 1, sq: 0 });
   }
   /** 還原成 animate() 擺好的樣子；下一次 pet.update() 之前一定要先呼叫 */
   rest() { this.back?.(); this.back = null; }
 
-  // 點牠：招牌表演 → 螢幕版招牌動作 → 撒嬌，輪流；一直戳就鼓臉抗議
+  // 點牠：招牌表演 → 螢幕版招牌動作 → 哼一句歌 → 撒嬌，輪流；一直戳就鼓臉抗議
   tap() {
     const now = performance.now(), m = this.stage.pet;
     this.taps = [...this.taps.filter((t) => now - t < 3500), now];
     if (this.taps.length >= 5 && this.kind !== 'pout') { this.taps = []; this.play('pout'); return; }
     if (m.act >= 0 || ['act', 'coy', 'pout'].includes(this.kind)) return;
-    const next = this.turn++ % 3;
-    if (next) this.play(next === 1 ? 'act' : 'coy');
+    const next = this.turn++ % 4;
+    if (next === 2) { this.stop(); this.stage.emit('hum', 'tap'); }     // 歌在 sound/game.js
+    else if (next) this.play(next === 1 ? 'act' : 'coy');
     else { this.stop(); m.perform(); }
   }
   // 沒人理牠時自己動一動，不連續重複，也不出聲
@@ -109,7 +110,8 @@ export class LiveMoves {
       const w = Math.min(1, ms / 200);
       m.showFace({ smile: true, rosy: 1 });
       this.lean = (this.lean ?? 0) + (this.finger - (this.lean ?? 0)) * Math.min(1, dt * 8);
-      Object.assign(off, { x: this.lean * 0.05 * w, rot: (this.lean * 0.085 + Math.sin(T * 5) * 0.02) * w, sq: 0.02 * w });
+      Object.assign(off, { x: this.lean * 0.05 * w, rot: (this.lean * 0.085 + (this.swing ? Math.sin(this.swing(performance.now())) * 0.05 : Math.sin(T * 5) * 0.02)) * w, sq: 0.02 * w });
+      if (ms > 2600 && !this.hit) { this.hit = true; st.emit('hum', 'pet'); }   // 摸久一點，牠會哼起歌
       if (Math.floor(T / 1.1) !== this.fxAt) { this.fxAt = Math.floor(T / 1.1); this.puff(new THREE.Vector3((Math.random() - 0.5) * 0.4, st.topY * 0.85, 0.3), { map: heart(), color: '#fff', size: 0.16, max: 1.3 }); }
     } else if (this.kind === 'pout') {
       m.showFace({ sulk: true, rosy: 0.8 });

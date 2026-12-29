@@ -429,8 +429,11 @@ int rotateIdx = 0;
 uint32_t rotateAt = 0;
 
 // 才藝表演（函式在 pet_sound.h）
-struct Gig { bool on = false; uint32_t at = 0; uint8_t pet = 0; const char *note = ""; };
+struct Gig { bool on = false, hum = false; uint32_t at = 0; uint8_t pet = 0; const char *note = ""; };
 Gig gig;
+constexpr int HUM = 32;       // 唱歌的指令加上這個：只哼第一句
+uint32_t humUntil = 0;           // 互動時哼一句：哼到什麼時候
+void humSing(uint32_t now, bool dance);
 void showStart(uint32_t now);
 void showStop(uint32_t now, bool done);
 void updateShow(uint32_t now);
@@ -957,7 +960,7 @@ void drawBeibei(uint32_t now, RGB col) {
     float p = (now - happyStart) / 600.0f;
     if (p < 1) hop = -fabsf(sinf(p * TWO_PI)) * 20;
   }
-  if (gig.on && showLeft(now) > 1) { happy = true; hop = -fabsf(sinf(PI * showBeat(now))) * 14; }   // 才藝表演
+  if (gig.on && showLeft(now) > (gig.hum ? 0 : 1)) { happy = true; hop = -fabsf(sinf(PI * showBeat(now))) * 14; }   // 才藝表演
   float bob = sinf(t * max(sig.bpm, 50.0f) / 60.0f * PI) * 3 * (fingerOn(now) ? 1 : 0.4f);
   float sq = 1 + beatGlow * 0.1f + (bp >= 0 ? bp * 0.08f : 0);
   int cy = BODY_Y + (int)(bob - beatGlow * 7 + hop);
@@ -1216,7 +1219,7 @@ void drawFrame(uint32_t now) {
     drawCharacter(now, col);
     if (S.character == CH_BEIBEI) drawShellBowl(col);
   }
-  if (gig.on && !S.eco) drawNotes(now);
+  if ((gig.on || humUntil) && !S.eco) drawNotes(now);
 
   for (auto &h : hearts) {
     if (!h.on || now < h.t0) continue;
