@@ -399,6 +399,12 @@ input[type=text] { width: 9.5rem; }
 .swatch { display: inline-flex; border-radius: 6px; overflow: hidden; border: 1px solid rgba(255, 255, 255, .25); }
 .swatch i { width: 14px; height: 18px; }
 
+/* 名稱太長時截短；視窗不夠寬的兩欄版面，按鈕收窄才不會互相蓋住 */
+.dock-btn .lbl small { max-width: 7.5em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (min-width: 901px) and (max-width: 1200px) {
+  .dock-btn .pre, .dock .dock-btn::after { display: none; }
+  .dock-btn .lbl small { max-width: 5em; }
+}
 /* 手機：夥伴、配件、背景、愛心排得下一列 */
 @media (max-width: 640px) {
   .dock-btn .pre, .dock .dock-btn::after { display: none; }
