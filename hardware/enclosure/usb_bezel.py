@@ -14,12 +14,14 @@ import enclosure as E
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 # ---- 參數（實測：修過的大孔 寬 18 × 高 16 mm，Type-C 插頭塑膠殼 寬 12 × 厚 8 mm）----
-# 大孔是原本 13×8 的孔往上、往右（從外面看）修大，左下角還在，所以 Type-C 母座在大孔的左下。
-ANG = 90.0                   # Type-C 母座中心的角度（90° = SuperMini 那面）
-ZC = E.USB_SUPERMINI["zc"]   # Type-C 母座中心高度（z 24.7）
+# 位置照使用者的照片量（大孔 18×16 當比例尺）：
+#   Type-C 母座比原本 13×8 孔的中心高約 6.6 mm、往右約 1.3 mm（從外面看），所以才要挖大；
+#   母座在大孔中心的上方約 3 mm、右方約 1 mm。
+ANG = 90.0 + math.degrees(1.3 / 55.0)   # Type-C 母座中心的角度（從外面看往右 1.3 mm）
+ZC = E.USB_SUPERMINI["zc"] + 6.6         # Type-C 母座中心高度（約 z 31.3）
 PLUG_W, PLUG_H = 12.8, 8.8   # 插孔：插頭殼 12×8，每邊留 0.4
-HOLE_L, HOLE_R = 6.5, 11.5   # 大孔：從母座中心往左 6.5、往右 11.5（共 18）
-HOLE_D, HOLE_U = 4.0, 12.0   # 大孔：往下 4、往上 12（共 16）
+HOLE_L, HOLE_R = 9.9, 8.1    # 大孔：從母座中心往左 9.9、往右 8.1（共 18）
+HOLE_D, HOLE_U = 11.1, 4.9   # 大孔：往下 11.1、往上 4.9（共 16）
 MARGIN = 4.0                 # 大孔外圍多蓋 4 mm 才有地方上膠
 THICK = 1.2                  # 片厚（6 層 0.2，太薄印不起來也容易斷）
 CORNER = 4.0                 # 外框圓角
