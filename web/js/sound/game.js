@@ -50,13 +50,27 @@ export function attachPet(stage) {
   let show = null, hops = null, state = stage.petState, mood = null, moodAt = -1e9;
   stage.on('pet', () => { show = hops = null; sound.sys('change'); });
   stage.on('accessories', (e) => { if (!e.petChanged) sound.sys('change'); });
+  // 圓形螢幕上的動作：有人碰牠才出聲，自己動的時候安靜；歪頭聽的時候也安靜
+  stage.on('move', (kind, auto) => {
+    if (auto) return;
+    const id = stage.def.id;
+    if (kind === 'act') {
+      show = { id, last: -1, at: () => stage.moves.at('act'), cues: VOICES[id].screen.cues.map(([at], i) => ({ at, run: () => sound.play(`${id}.act${i}`, { aux: true }) })) };
+      sound.call(id, 'happy');
+    }
+    if (kind === 'hit') sound.play(`${id}.step`, { aux: true });
+    if (kind === 'pout') sound.callAt = -1e9;  // 戳太多下，一定要抗議
+    const mood = { coy: 'cuddle', pet: 'petted', pout: 'protest' }[kind];
+    if (mood) sound.call(id, mood);
+  });
   stage.on('poke', () => {
     const id = stage.def.id;
     if (stage.petState === 'comfort') { sound.call(id, 'comfort'); return; } // 安撫時不鬧牠
+    if (stage.moves?.kind) return;             // 由上面的 move 出聲
     if (stage.pet.act < 0) { sound.call(id, 'happy'); return; }
     const v = VOICES[id], first = stage.pet.act < 0.05;
     if (!first) return;                        // 正在表演時再點，不重來
-    show = { id, last: -1, cues: v.action.cues.map(([at], i) => ({ at, run: () => sound.play(`${id}.web${i}`, { aux: true }) })) };
+    show = { id, last: -1, at: () => stage.pet.act, cues: v.action.cues.map(([at], i) => ({ at, run: () => sound.play(`${id}.web${i}`, { aux: true }) })) };
     show.cues.push({ at: PICKS.timing === 'start' ? 0 : v.peak, run: () => sound.call(id, 'happy') });
   });
   // 表情由訊號或按鈕改變時叫一聲；訊號在門檻上下跳時，30 秒內不重複同一種
@@ -68,8 +82,9 @@ export function attachPet(stage) {
     requestAnimationFrame(tick);
     const pet = stage.pet;
     if (show) {
-      if (stage.def.id !== show.id || pet.act < 0) show = null;
-      else { for (const c of show.cues) if (c.at <= pet.act && c.at > show.last) c.run(); show.last = pet.act; }
+      const k = stage.def.id === show.id ? show.at() : -1;
+      if (k < 0) show = null;
+      else { for (const c of show.cues) if (c.at <= k && c.at > show.last) c.run(); show.last = k; }
     }
     if (pet.mood !== mood) { mood = pet.mood; if (mood === 'curious') feel('curious'); if (mood === 'sleep' && performance.now() - loaded > 3000) feel('sleepy'); }
     // 開心時身高是 |sin(4.2t)|（core.js），每過一個半週期落地一次；只有前三下出聲
