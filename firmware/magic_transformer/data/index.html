@@ -4,6 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>魔法變身器｜身體與心靈的覺察</title>
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="style.css?v=16">
   <link rel="stylesheet" href="outfit.css?v=2">
   <link rel="stylesheet" href="favorites.css?v=2">
@@ -44,7 +45,7 @@
         "./js/pets/species/snail.js": "./js/pets/species/snail.js?v=3",
         "./js/pets/species/sprout.js": "./js/pets/species/sprout.js?v=2",
         "./js/pets/favorites.js": "./js/pets/favorites.js?v=3",
-        "./js/pets/stage.js": "./js/pets/stage.js?v=11",
+        "./js/pets/stage.js": "./js/pets/stage.js?v=12",
         "./js/pets/meshio.js": "./js/pets/meshio.js?v=2",
         "./js/pets/stp.js": "./js/pets/stp.js?v=2",
         "./js/pets/species/ray.js": "./js/pets/species/ray.js?v=7",
@@ -155,6 +156,13 @@
         <div id="favs" class="dark"></div>
       </div>
 
+      <!-- 訊號變化持續一段時間，主動跳出的建議（js/explore.js） -->
+      <div class="card advice nudge hidden" id="nudge" role="status">
+        <b id="nudgeTitle"></b>
+        <p id="nudgeText"></p>
+        <div class="picks" id="nudgePicks"></div>
+      </div>
+
       <!-- Phase panels -->
       <div class="card panel" data-panel="baseline">
         <h2>1. 建立基準 Baseline</h2>
@@ -179,16 +187,37 @@
 
       <div class="card panel hidden" data-panel="exploration">
         <h2>3. 情境探索 Exploration</h2>
-        <p>選一個情境，觀察 30 秒內身體訊號怎麼變化。</p>
-        <div class="scenarios" id="scenarios">
-          <button class="btn" data-scenario="breath">🌬️ 深呼吸</button>
-          <button class="btn" data-scenario="happy">🌈 想一件開心的事</button>
-          <button class="btn" data-scenario="math">🧮 心算挑戰</button>
-          <button class="btn" data-scenario="music">🎵 聽一段音樂</button>
+        <!-- 練習進行中（js/explore.js） -->
+        <div id="runBox" class="run-box hidden">
+          <b id="runName"></b>
+          <div class="run-orb"><i id="runOrb"></i><strong id="runCount"></strong></div>
+          <p class="prompt" id="scenarioPrompt" aria-live="polite"></p>
+          <div class="progress"><div id="scenarioBar"></div></div>
+          <div class="picks">
+            <button type="button" class="btn primary hidden" id="runNext">下一步</button>
+            <button type="button" class="btn" id="runPause">暫停</button>
+            <button type="button" class="btn" id="runStop">結束</button>
+          </div>
+          <p class="muted small" id="runLink" role="status"></p>
+          <p class="muted small">不舒服就停下來，照平常的方式呼吸。</p>
         </div>
-        <div class="progress"><div id="scenarioBar"></div></div>
-        <p class="muted" id="scenarioInfo">尚未開始</p>
-        <p class="prompt" id="scenarioPrompt"></p>
+        <div id="exploreHome">
+          <p id="scenarioInfo" class="run-done" role="status"></p>
+          <div id="advice" class="advice">
+            <small id="adviceFrom">依即時感測</small>
+            <b id="adviceTitle"></b>
+            <p id="adviceText"></p>
+            <div class="picks" id="advicePicks"></div>
+            <small id="adviceWhy"></small>
+          </div>
+          <details id="feelBox" class="feel-box" open>
+            <summary>和你的感覺不一樣？自己選</summary>
+            <div class="chips" id="feels"></div>
+            <p class="muted small">以你選的為準。只在這次使用，不會儲存或傳出去。</p>
+          </details>
+          <h3>觀察身體怎麼變化（30 秒）</h3>
+          <div class="scenarios" id="scenarios"></div>
+        </div>
       </div>
 
       <div class="card panel hidden" data-panel="reflection">
@@ -387,6 +416,6 @@
     ・ 115-1 類比電子學實務 第一組
   </footer>
 
-  <script type="module" src="js/main.js?v=17"></script>
+  <script type="module" src="js/main.js?v=18"></script>
 </body>
 </html>

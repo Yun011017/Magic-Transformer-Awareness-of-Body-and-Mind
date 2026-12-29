@@ -38,6 +38,7 @@ const MOVES = [
 
 // ---------- 場景：快轉到那個時候 ----------
 const STRETCH_MIN = 10;
+const CLOCK = '從角色旁邊往右滑一次就到，會一直開著。點一下可以換字；時間由手機網頁對。';
 const HEALTH = '左右滑換頁，點一下到下一頁，30 秒沒碰會自己回到角色。這是示範資料。';
 const SCENES = [
   ['沒接感測器', (s) => { s.board = 0; skip(s, 3); }],
@@ -60,6 +61,11 @@ const SCENES = [
   ['健康紀錄：今天', (s) => health(s, 1), HEALTH],
   ['健康紀錄：本週', (s) => health(s, 2), HEALTH],
   ['健康紀錄：本月', (s) => health(s, 3), HEALTH],
+  ['時鐘', (s) => health(s, 5), CLOCK],
+  ['時鐘：點陣字', (s) => clock(s, 233), CLOCK],
+  ['時鐘：指針', (s) => clock(s, 350), CLOCK],
+  ['時鐘：電子字', (s) => clock(s, 116), CLOCK],
+  ['時鐘設定', (s) => health(s, 4), '在時鐘上點一下就到這裡，可以選三種字。'],
 ];
 // 健康紀錄用示範資料；真的螢幕由網頁對時後，顯示自己記下來的
 function health(s, page) {
@@ -68,17 +74,20 @@ function health(s, page) {
   s._sim_page(page);
 }
 
+// 到設定頁選一種字，再回到時鐘
+function clock(s, x) { health(s, 4); press1(s, x, 169); skip(s, 0.3); s._sim_page(5); }
+
 // ---------- 陪伴流程：照著點螢幕上的按鈕，跳到那一步（編號是 care.h 的感受順序） ----------
 const YES = [168, 382], NO = [298, 382];
-function feel(s, i) {        // 點「陪我」，翻到那一頁，選一種感受
-  press1(s, 392, 322);
+function feel(s, i) {        // 點最下面有小愛心的狀態，翻到那一頁，選一種感受
+  press1(s, 233, 428);
   for (let p = 0; p < Math.floor(i / 3); p++) press1(s, 320, 361);
   press1(s, 233, [144, 215, 286][i % 3]);
 }
 function practice(s, i, other = 0) { feel(s, i); while (other--) press1(s, 298, 368); press1(s, 168, 368); }
 const CARE = [
-  ['角色先問', (s) => { calm(s); s.gsr = 0.07; s.bpm = 86; skip(s, 19); }, '心跳和皮膚電都有變化，持續 12 秒才問。不回答的話 20 秒後自己收起來。'],
-  ['選感受', (s) => { calm(s); press1(s, 392, 322); skip(s, 0.5); }, '左右箭頭換頁，一共 14 種。'],
+  ['角色先問', (s) => { calm(s); s.gsr = 0.07; s.bpm = 86; skip(s, 19); }, '心跳和皮膚電都有變化，持續 12 秒才問。不回答的話 40 秒後自己收起來。'],
+  ['選感受', (s) => { calm(s); press1(s, 233, 428); skip(s, 0.5); }, '左右箭頭換頁，一共 14 種。'],
   ['一起呼吸', (s) => { calm(s); practice(s, 9); }, '節奏和輪數照「螢幕設定」，可以暫停或結束。'],
   ['五感練習', (s) => { calm(s); practice(s, 2); }, '做完一步自己點「下一步」，不趕時間。'],
   ['放鬆肩膀', (s) => { calm(s); practice(s, 1); }, '外圈是這一步剩下的進度，做三輪。'],

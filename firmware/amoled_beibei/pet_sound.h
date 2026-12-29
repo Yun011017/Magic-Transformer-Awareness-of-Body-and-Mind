@@ -300,7 +300,7 @@ void calmWatch(uint32_t now) {
   static uint32_t at = 0;
   if (sig.collecting != was) {
     was = sig.collecting;
-    if (gig.on) showStop(now, false);
+    if (gig.on) showStop(now, gig.calm && now - gig.at >= song().calmMs);
     at = was && !(sig.board && sig.progress > 20) ? now + 500 : 0;   // 螢幕中途才連上就不唱了
   }
   if (!at || now < at) return;
@@ -308,7 +308,7 @@ void calmWatch(uint32_t now) {
   if (!breathing && !careActive() && !careQuiet()) { humStop(); calmSing(now); }
 }
 float showHumMs() { return song().humMs; }
-uint32_t gigMs() { return gig.calm ? song().calmMs + 200u : gig.hum ? song().humMs + 300u : song().ms + 700u; }
+uint32_t gigMs() { return gig.calm ? song().calmMs + 1500u : gig.hum ? song().humMs + 300u : song().ms + 700u; }
 
 void updateShow(uint32_t now) {
   calmWatch(now);
@@ -358,7 +358,7 @@ void soundSettings(const Settings &was) {
 void soundForLine(const char *m) {
   if (careQuiet()) return;   // 安靜陪伴時不出聲
   static const struct { const char *text; uint8_t s; } LINES[] = {
-    {"共鳴連結成功", SS_FINGER}, {"正在認識你", SS_BEGIN}, {"記住你的平靜", SS_BASE}, {"想聊聊", SS_INVITE}, {"想停一下", SS_INVITE}, {"慢慢吸氣", SS_IN},
+    {"共鳴連結成功", SS_FINGER}, {"正在認識你", SS_BEGIN}, {"記住你的平靜", SS_BASE}, {"想聊聊", SS_INVITE}, {"我陪你一下", SS_INVITE}, {"慢慢吸氣", SS_IN},
     {"慢慢吐氣", SS_OUT6}, {"現在跟剛才比", SS_CALM}, {"起來伸展", SS_STRETCH},
   };
   for (auto &l : LINES) if (strstr(m, l.text)) {

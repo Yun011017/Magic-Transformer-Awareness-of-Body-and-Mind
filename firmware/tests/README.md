@@ -6,6 +6,7 @@
 | --- | --- | --- | --- |
 | `step10_esp32_read` | 10 | 讀取 PPG_ADC、GSR_ADC、PULSE_OUT，輸出到 Serial Plotter | — |
 | `wear_detect` | — | 在電腦上測試「手指套好、放好」的判斷，不需要板子（指令在 `test.cpp` 開頭） | — |
+| `signal_log` | — | 在電腦上測試每 10 秒一筆的脈搏和計時紀錄，不需要板子（指令在 `test.cpp` 開頭） | — |
 | `ws_join` | — | 在電腦上測試「把被拆開的 Wi-Fi 訊息接回來」，不需要板子（指令在 `test.cpp` 開頭） | — |
 | `health_log` | — | 在電腦上測試健康紀錄的存檔、對時和累計，不需要板子（指令在 `test.cpp` 開頭） | — |
 | `step11_ws2812b` | 11 | 燈環隨心跳亮起、GSR 決定顏色 | Adafruit NeoPixel |

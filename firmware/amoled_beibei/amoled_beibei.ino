@@ -44,7 +44,7 @@
 #include "pet_lines.h"
 #include "care_rules.h"
 
-#define FW_VERSION "2.3"
+#define FW_VERSION "2.8"
 
 #define SCR 466
 #define CX  (SCR / 2)
@@ -586,6 +586,7 @@ void onSettingsMessage(const char *json, uint32_t now) {
 
 // 網頁對時、要健康紀錄（health_log.h）。從哪條線來就從哪條線回
 extern bool hlDemo;
+bool careFromWeb(const char *json, uint32_t now);   // care.h
 bool onHealthMessage(const char *json, bool usb) {
   if (strstr(json, "\"cmd\":\"clock\"")) {
     hl.goalWear = constrain(hlNum(json, "\"wear\":", hl.goalWear), 5u, 600u);
@@ -598,6 +599,7 @@ bool onHealthMessage(const char *json, bool usb) {
     return true;
   }
   if (!strstr(json, "\"cmd\":\"health\"")) return false;
+  if (careFromWeb(json, millis())) return true;
   static char out[2000];
   if (strstr(json, "\"clear\":true")) hl.clear();
   hl.chunk(hlNum(json, "\"from\":", 0), out, sizeof(out));
@@ -820,6 +822,15 @@ const char *LINES_0[] = {"你的訊號很平穩，我也跟著放鬆了～", "�
 const char *LINES_1[] = {"我感覺到你的訊號在變化！", "還好嗎？慢慢來，我在這裡"};
 const char *LINES_2[] = {"哇！訊號變化好明顯，貝殼都打開了！", "沒關係，先停下來感受一下身體"};
 
+// 剛開機、感測器還在暖機時說的話：專心歡迎，不提暖機。每 7 秒換一句，中斷過就從第一句開始
+const char *LINES_WELCOME[] = {"嗨～你來啦！我好開心", "今天辛苦了，坐一下吧", "慢慢來，我會陪著你"};
+const char *welcomeLine(uint32_t now) {
+  static uint32_t from = 0, seen = 0;
+  if (!seen || now - seen > 5000) from = now;
+  seen = now;
+  return LINES_WELCOME[(now - from) / 7000 % 3];
+}
+
 // withNick：有設定暱稱時在句首加上「暱稱，」
 void say(const char *m, uint32_t now, bool withNick = false) {
   char b[sizeof(msg)];
@@ -866,9 +877,10 @@ void updateCare(uint32_t now) {
     snprintf(stretchMsg, sizeof(stretchMsg), "已經陪你 %d 分鐘了，起來伸展一下吧", S.stretchMin);
     return say(stretchMsg, now);
   }
-  if (mode == CONNECTING) return say("", now);   // 沒接感測器：不說和訊號有關的話，只顯示小圖示
+  static const uint32_t bootAt = now;
+  if (mode == CONNECTING) return say(now - bootAt < 14000 ? welcomeLine(now) : "", now);   // 沒接感測器：開機先打招呼，之後不說和訊號有關的話，只顯示小圖示
   bool linking = on && sig.board && now - sig.fingerSince < 3000;
-  if (sig.settle > 0 && !linking) return say("指套正在暖機，等我一下喔", now);
+  if (sig.settle > 0 && !linking) return say(welcomeLine(now), now);
   if (!on) return say(L ? L->sleep[0] : "把手指輕輕放上感測區，讓我感受你～", now, true);
   if (sig.collecting) return say("正在認識你…保持放鬆", now);
   if (!sig.hasBaseline) return say(sig.board && !linking ? "先放鬆一下，等心跳穩定" : "共鳴連結成功！", now);
@@ -905,7 +917,7 @@ Scene readScene(uint32_t now) {
   s.live = mode != CONNECTING && fingerOn(now);
   s.numbers = s.live;
   s.breathing = breathing;
-  s.waiting = mode != CONNECTING && !s.live;
+  s.waiting = mode != CONNECTING && !s.live && sig.settle == 0;   // 暖機時在說歡迎的話，眼睛要睜開，不打瞌睡
   s.linked = s.live && !sig.collecting && (sig.board ? now - sig.fingerSince < 3000 : !sig.hasBaseline || now - sig.fingerSince < 1500);
   s.care = careActive();
   if (s.care) {                            // 流程中只聽流程的：不打瞌睡、不縮起來、不因訊號換場景
@@ -1104,13 +1116,13 @@ void drawHud(uint32_t now, const Scene &s, RGB col) {
     }
   }
   // 狀態
-  static char warm[32];
-  snprintf(warm, sizeof(warm), "暖機中 %d 秒", sig.settle);
-  const char *st = sig.settle > 0 ? warm : !s.live ? "等待手指" : sig.collecting ? "建立基準中" : !sig.hasBaseline ? (sig.board ? "等待穩定" : "已連結") : LEVEL_TEXT[level()];
-  int sw = textWidth(BB_FONT_S, st), dw = mode == DEMO ? textWidth(BB_FONT_S, "模擬") + 12 : 0;
+  const char *st = !s.live ? "等待手指" : sig.collecting ? "建立基準中" : !sig.hasBaseline ? (sig.board ? "等待穩定" : "已連結") : LEVEL_TEXT[level()];
+  if (sig.settle > 0) return;              // 感測器還在暖機：不顯示狀態，專心歡迎（倒數在手機網頁上看）
+  int sw = textWidth(BB_FONT_S, st) + 24, dw = mode == DEMO ? textWidth(BB_FONT_S, "模擬") + 12 : 0;
   int sx = CX - (sw + dw) / 2;
   shadeRoundRect(sx - 14, 411, sw + dw + 28, BB_FONT_S.h + 4, 16, PANEL, 18);
-  drawText(BB_FONT_S, sx, 413, st, s.live && sig.hasBaseline ? mix(col, WHITE_, 0.25f) : TEXT_DIM);
+  heart(sx + 7, 426, 6, c565(mix(PANEL, HEART, 0.75f)));   // 小愛心：點這裡可以自己打開「陪我」
+  drawText(BB_FONT_S, sx + 24, 413, st, s.live && sig.hasBaseline ? mix(col, WHITE_, 0.25f) : TEXT_DIM);
   if (dw) drawText(BB_FONT_S, sx + sw + 12, 413, "模擬", STAR);
   // 建立基準進度
   if (sig.collecting) {
@@ -1200,8 +1212,11 @@ void drawSyncedPet(uint32_t now, RGB col) {
 #include "health_view.h"
 
 void drawFrame(uint32_t now) {
+  if (hlPage != HL_CLOCK || clockFace != 2) dialFree();
   if (hlPage) {
-    drawHealth(now);
+    if (hlPage == HL_CLOCK) drawClock(now, levelColor(smoothI));
+    else if (hlPage == HL_SETUP) drawSetup(now, levelColor(smoothI));
+    else drawHealth(now);
     if (S.flip) std::reverse(fb, fb + SCR * SCR);
     gfx->flush();
     return;
@@ -1242,9 +1257,8 @@ void drawFrame(uint32_t now) {
   }
 
   if (care.stage == CF_FEEL) shadeRoundRect(0, 0, SCR, SCR, CX, PANEL, 24);   // 選單：後面的角色變暗
-  drawBubble(now);
-  if (careActive()) drawCare(now, col);
-  else { drawHud(now, scene, col); drawCareEntry(col); }
+  if (care.stage != CF_ASK) drawBubble(now);
+  if (careActive()) drawCare(now, col); else drawHud(now, scene, col);
 
   if (S.flip) std::reverse(fb, fb + SCR * SCR);   // 整張畫面轉 180 度
   gfx->flush();
@@ -1335,6 +1349,7 @@ void setup() {
   }
   hl.begin(lookStorage);
   int gw = 0, gb = 0;
+  clockFace = constrain(atoi(prefs.getString("face", "0").c_str()), 0, 2);
   if (sscanf(prefs.getString("goal", "").c_str(), "%d,%d", &gw, &gb) == 2) { hl.goalWear = gw; hl.goalBreath = gb; }
   Serial.printf("# health log %d slots\n", hl.n);
   applyLook();
@@ -1471,7 +1486,7 @@ void loop() {
     if (!wasTouching) {
       pressAt = now;
       longDone = screenOff;                                       // 關著的時候，第一下只喚醒
-      canSwipe = !longDone && !careActive() && (hlPage || (!inBeibei(tx, ty) && !careEntryHit(tx, ty)));   // 從角色旁邊開始滑才算換頁，在角色身上是撫摸
+      canSwipe = !longDone && !careActive() && (hlPage || !inBeibei(tx, ty));   // 從角色旁邊開始滑才算換頁，在角色身上是撫摸
       downX = tx; downY = ty;
       if (gig.on) { showStop(now, false); longDone = true; canSwipe = false; }   // 表演中碰一下：停下來
       if (!hlPage && look.active && !longDone && !careActive() && inBeibei(tx, ty)) gestureDown(tx, ty, now);
@@ -1493,7 +1508,9 @@ void loop() {
     bool claimed = gestureClaims();                               // 撫摸、拖曳過就不算點擊
     gestureUp(now);
     if (!claimed && !longDone && now - pressAt < 600) {
-      if (hlPage) hlTurn(1, now); else onTap(touchX, touchY, now);
+      if (hlPage == HL_CLOCK) hlTurn(-1, now);                    // 時鐘上點一下：去設定選字
+      else if (hlPage == HL_SETUP) setupTap(touchX, touchY, now);
+      else if (hlPage) hlTurn(1, now); else onTap(touchX, touchY, now);
     }
   }
   wasTouching = touching;
@@ -1507,7 +1524,7 @@ void loop() {
   if (mode == DEMO) hlDemo = true;
   else if (demoWas) hlDemo = false;
   demoWas = mode == DEMO;
-  if (hlPage && (careActive() || breathing || now - hlTouchAt > HL_BACK_MS)) hlPage = HL_PET;
+  if (hlPage && (careActive() || breathing || (hlPage != HL_CLOCK && now - hlTouchAt > HL_BACK_MS))) hlPage = HL_PET;
 
   // 動畫數值
   smoothI += (intensity() - smoothI) * (1 - expf(-dt * 2));
