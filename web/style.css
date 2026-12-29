@@ -111,7 +111,7 @@ input[type=text] { width: 9.5rem; }
 .status.wait, .status.warn, .status.sim { background: rgba(255, 211, 110, .18); color: var(--gold); }
 .status.eco { background: rgba(140, 230, 140, .18); color: #a6ecab; }
 
-.phases { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(5, 1fr); gap: .6rem; }
+.phases { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(4, 1fr); gap: .6rem; }
 .phase {
   background: var(--card); border: 1px solid var(--line); color: var(--muted);
   border-radius: var(--radius); padding: .6rem; font: inherit; cursor: pointer;
@@ -400,6 +400,20 @@ input[type=text] { width: 9.5rem; }
 .pet-canvas[data-bg="black"] ~ .stage-hud { background: none; }
 
 /* ---------- 目前搭配預覽與同步（主畫面） ---------- */
+/* 平常收成一顆按鈕，每一步都在同一個位置 */
+.look-toggle {
+  display: flex; align-items: center; gap: .6rem; width: 100%; min-height: 54px; padding: .5rem .6rem .5rem .9rem;
+  border: none; border-radius: var(--radius); cursor: pointer; font: inherit; color: #1b1230; text-align: left;
+  background: linear-gradient(135deg, var(--pink), var(--violet)); transition: filter .15s;
+}
+.look-toggle:hover { filter: brightness(1.08); }
+.look-toggle:focus-visible { outline: 3px solid var(--teal); outline-offset: 2px; }
+.look-toggle svg { flex: none; width: 28px; height: 28px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.look-name { white-space: nowrap; font-weight: 700; font-size: 1.05rem; }
+.look-toggle .status { background: rgba(27, 18, 48, .82); color: #f4f1ff; white-space: nowrap; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.look-toggle .status.on { color: var(--teal); }
+.look-toggle .status:is(.wait, .warn) { color: var(--gold); }
+.look-act { margin-left: auto; padding: .3rem .8rem; border-radius: 10px; background: rgba(255, 255, 255, .5); font-weight: 700; font-size: .9rem; white-space: nowrap; }
 .look-card { display: grid; grid-template-columns: 190px minmax(0, 1fr); gap: 1.1rem; align-items: center; }
 .look-card .screen-preview { width: 176px; margin: .2rem auto .8rem; box-shadow: 0 0 0 6px #1a1a22, 0 0 0 7px #333344, 0 10px 24px rgba(0, 0, 0, .45); }
 .look-card .preview-level { flex-wrap: nowrap; gap: .25rem; }
@@ -431,7 +445,7 @@ summary::-webkit-details-marker { display: none; }
 }
 
 /* ---------- 手機版 ----------
-   主畫面由上到下：角色和即時數值 → 五個階段和內容 → 波形（收合） */
+   主畫面由上到下：角色和即時數值 → 搭配與同步按鈕（打開的內容接在下面）→ 四個階段和內容 → 波形（只在即時感知） */
 @media (max-width: 900px) {
   .topbar { padding: .55rem .8rem; gap: .45rem; }
   .logo { width: 30px; height: 30px; font-size: 1rem; }
@@ -444,9 +458,11 @@ summary::-webkit-details-marker { display: none; }
   .layout { display: flex; flex-direction: column; gap: .7rem; padding: .7rem .8rem; }
   .side { display: contents; }
   .stage { order: 1; align-self: stretch; height: clamp(380px, 54vh, 520px); min-height: 0; }
-  .phases { order: 2; gap: .35rem; margin-top: .3rem; }
-  [data-panel] { order: 3; }
-  .charts-card { order: 4; }
+  .look-toggle { order: 2; }
+  .look-card, .fav-card { order: 3; }
+  .phases { order: 4; gap: .35rem; }
+  [data-panel] { order: 5; }
+  .charts-card { order: 6; }
   .card { padding: .8rem .9rem; }
   .stage.card { padding: 0; }
   .phase { flex-direction: column; gap: .2rem; padding: .45rem .2rem; font-size: .8rem; border-radius: 12px; }
