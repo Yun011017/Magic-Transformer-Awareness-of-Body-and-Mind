@@ -54,8 +54,8 @@ export function drawPpg(canvas, data, now) {
   label(ctx, '黃色區段：LM393 脈衝 HIGH', w - 150, h - 3, 'rgba(255,211,110,0.8)');
 }
 
-// 心跳節奏：每偵測到一次心跳（GPIO6 的比較器脈衝）畫一個波。
-// 波的時間是真的，形狀和高度是固定的示意，不代表脈搏強弱；不使用 GPIO4（PPG_ADC）。
+// 心跳節奏：每次心跳（GPIO6 的比較器脈衝，含板子補上的漏拍）畫一個波。
+// 形狀和高度是固定的示意，不代表脈搏強弱；不使用 GPIO4（PPG_ADC）。
 // steady = false（還沒有可靠的心率）時畫平線，避免雜訊脈衝看起來像心跳
 const BEAT_MS = 520;
 function beatShape(ms) {
@@ -82,7 +82,7 @@ export function drawBeats(canvas, data, now, steady) {
     if (x) ctx.lineTo(x, y); else ctx.moveTo(x, y);
   }
   ctx.stroke();
-  label(ctx, steady ? '每個波 = 偵測到一次心跳（波形為示意）' : '還沒有穩定的心跳，請輕放手指', 6, h - 5);
+  label(ctx, steady ? '每個波 = 一次心跳（波形為示意，漏拍會補上）' : '還沒有穩定的心跳，請輕放手指', 6, h - 5);
 }
 
 // GSR 趨勢 + 基準線 + 分級門檻
