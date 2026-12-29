@@ -62,6 +62,7 @@ uint32_t packId = 0;
 size_t packGot = 0, packTotal = 0;
 uint32_t packAt = 0;            // 最後收到一塊的時間（同步中不關螢幕）
 bool lookStorage = false;
+enum { PACK_IDLE, PACK_OPEN, PACK_SAVE } packStage = PACK_IDLE;   // 收完之後：解壓、分段存檔（finishPack）
 
 inline uint32_t spread565(uint16_t c) { return ((uint32_t)c | ((uint32_t)c << 16)) & 0x07E0F81F; }
 inline uint16_t pack565(uint32_t s) { return (uint16_t)(s | (s >> 16)); }
@@ -159,6 +160,15 @@ bool storeFrame(int f, int ref, uint8_t *cur, uint8_t *old, size_t &used) {
   return n > 0;
 }
 
+// 解壓一份要好幾秒，同步時每隔一下就收一次感測器資料；太久不收，感測器板會以為螢幕不見了而斷線
+void pollSensor();
+void breathe() {
+  static uint32_t at = 0;
+  if (packStage != PACK_OPEN || millis() - at < 100) return;   // 開機載入時還沒連線，不用收
+  pollSensor();
+  at = millis();
+}
+
 // 檢查並解開整份檔案。格式不對時不動原本的角色；開始解壓後才失敗的話，由呼叫端重新載入舊檔
 bool openPack(const uint8_t *p, size_t len) {
   const int HEAD = 48, FRAME = 10;
@@ -197,6 +207,7 @@ bool openPack(const uint8_t *p, size_t len) {
         if (f < frames && fill == size) {
           ok = storeFrame(f, info[f * FRAME], cur, old, used);
           f++; fill = 0;
+          breathe();
           if (!ok) break;
         }
       }
@@ -264,10 +275,10 @@ void loadPack() {
 
 // 分段存檔：beginSave() 之後一直呼叫 saveSome()，寫完或失敗時 packStage 回到 PACK_IDLE，回傳成功與否
 #define SAVE_STEP (64 * 1024)   // 一次寫多少，約 0.3 秒
-enum { PACK_IDLE, PACK_OPEN, PACK_SAVE } packStage = PACK_IDLE;
 File packFile;
 size_t packSaved = 0;
-uint32_t packDoneId = 0;
+uint32_t packDoneId = 0;         // 最後收完的那一份，和它的結果（網頁沒收到回覆時會再問一次）
+long packDoneNext = 0;
 
 bool beginSave() {
   if (!lookStorage) return false;
@@ -345,14 +356,15 @@ void finishPack() {
   bool ok;
   packAt = millis();
   if (packStage == PACK_OPEN) {
-    packStage = PACK_IDLE;
     ok = openPack(packBuf, packTotal);
     if (ok) onLookChanged();
     ok = ok && beginSave();
   } else ok = saveSome();
   if (ok && packStage == PACK_SAVE) return;
+  packStage = PACK_IDLE;
   if (!ok) { loadPack(); resetPet(millis()); }
-  sendLookAck(packDoneId, ok ? (long)packTotal : -1);
+  packDoneNext = ok ? (long)packTotal : -1;
+  sendLookAck(packDoneId, packDoneNext);
 }
 
 // 每收一塊就回 {"evt":"lookAck","id":N,"next":已收到的位元組數}；不能接收時 next = -1
@@ -363,8 +375,9 @@ void receiveLook(const char *msg) {
   long next = -1;
   if (packStage != PACK_IDLE) {                   // 上一份還在存：不收新的，回 -1
     if (id == packDoneId) return;                 // 同一份重送的：存完會回覆
-  }
-  else if (strstr(msg, "\"reset\":true")) {            // 恢復預設貝貝：重開機後也維持
+  } else if (packDoneId && id == packDoneId) {    // 存完的回覆剛好遇到斷線：再回一次
+    next = packDoneNext;
+  } else if (strstr(msg, "\"reset\":true")) {            // 恢復預設貝貝：重開機後也維持
     bool gone = !lookStorage || !LittleFS.exists(PET_FILE) || LittleFS.remove(PET_FILE);
     if (gone) {
       look.active = false;

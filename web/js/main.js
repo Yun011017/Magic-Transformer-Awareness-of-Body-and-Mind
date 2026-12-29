@@ -15,6 +15,7 @@ import { appearancePixels, lookPoses, sendAppearance } from './screen_appearance
 import { LookState, LOOK_TEXT, lookSig } from './look_state.js';
 import { mountOutfitPanel } from './pets/outfit_ui.js';
 import { mountFavorites } from './pets/favorites.js';
+import { mountHealth } from './health_page.js';
 import { sound, attachPet, mountSoundControl, mountTaps } from './sound/game.js';
 
 const $ = (id) => document.getElementById(id);
@@ -47,8 +48,16 @@ function setStatus(kind, text) {
   el.textContent = sim ? '模擬訊號' : text;
 }
 
-let lastFrameAt = -Infinity;
-function onFrame(f) { state.push(f); lastFrameAt = performance.now(); }
+let lastFrameAt = -Infinity, loggedAt = 0;
+function onFrame(f) {
+  state.push(f);
+  lastFrameAt = performance.now();
+  // 接著真的感測器時，每秒記一次健康紀錄；跟著資料走，分頁在背景也會記
+  const sec = Math.floor(lastFrameAt / 1000);
+  if (sec === loggedAt || source instanceof SimSource) return;
+  loggedAt = sec;
+  health.tick({ worn: state.fingerOn(), bpm: state.bpm || 0, level: state.baseline ? state.level() : null });
+}
 
 state.on('beat', () => pet.beat());
 
@@ -271,6 +280,7 @@ function updateScenario() {
     scenarioResults[scenarioRun.key] = { bpm: mean(scenarioRun.bpm), gsrMean: mean(scenarioRun.gsr), gsrPeak: maxAbs(scenarioRun.gsr) };
     $('scenarioInfo').textContent = `「${sc.name}」完成！可以再試其他情境，或到「結果回顧」看看。`;
     pet.celebrate();
+    if (breath && sensorOn()) health.breathDone();
     sound.play(breath ? 'sys.calm' : 'sys.base');
     holdLine(`「${sc.name}」完成！你好棒～`, 3000);
     $('scenarioPrompt').textContent = '';
@@ -411,15 +421,16 @@ foldAll();
 let screenSettings = loadSettings();
 const form = $('screenForm');
 
-function setPage(screen) {
-  $('screenPage').classList.toggle('hidden', !screen);
-  document.querySelectorAll('[data-main]').forEach((el) => el.classList.toggle('hidden', screen));
-  $('screenPageBtn').classList.toggle('on', screen);
-  $('screenPageBtn').textContent = screen ? '← 回到主畫面' : '⌚ 螢幕設定';
+// 三個分頁：夥伴、健康紀錄、螢幕設定。網址後面的 #health、#screen 可以直接打開那一頁
+const PAGES = ['pet', 'health', 'screen'];
+function setPage() {
+  const [name, extra] = location.hash.slice(1).split('-'), page = PAGES.includes(name) ? name : 'pet';
+  document.querySelectorAll('[data-page-of]').forEach((el) => el.classList.toggle('hidden', el.dataset.pageOf !== page));
+  document.querySelectorAll('[data-page]').forEach((a) => { if (a.dataset.page === page) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
+  health.show(page === 'health', extra === 'demo');
   scrollTo(0, 0);
 }
-$('screenPageBtn').addEventListener('click', () => setPage($('screenPage').classList.contains('hidden')));
-$('goMain').addEventListener('click', () => setPage(false));
+$('goMain').addEventListener('click', () => { location.hash = '#pet'; });
 
 // 頂部固定的高度（換行時會變高），舞台和預覽黏在它下面
 const setTopHeight = () => {
@@ -460,7 +471,7 @@ function previewMessage(s) {
 // ---------- 動態預覽：跑螢幕那份程式 ----------
 if (servedByEsp) document.querySelectorAll('[data-live]').forEach((b) => b.classList.add('hidden'));   // 板子放不下那份程式
 const LIVE_TEXT = ['▶ 看會動的樣子', '準備動畫中…', '■ 停止'];
-const LIVE_NOTE = '這是螢幕那份程式在跑，可以直接點、摸、拖。';
+const LIVE_NOTE = '這是螢幕那份程式在跑，可以直接點、摸、拖；從角色旁邊往左滑是健康紀錄。';
 function showLive(i, note = '') {
   document.querySelectorAll('[data-live]').forEach((b) => { b.textContent = LIVE_TEXT[i]; b.disabled = i === 1; b.setAttribute('aria-pressed', i === 2); });
   document.querySelectorAll('[data-live-note]').forEach((p) => { p.textContent = note; });
@@ -489,6 +500,7 @@ document.querySelectorAll('[data-live]').forEach((b) => b.addEventListener('clic
 
 // ---------- 螢幕連線（和同步結果分開顯示，連線變化不會蓋掉同步失敗的原因） ----------
 const usb = new ScreenUsbLink();
+let lookBusy = false;    // 正在傳角色素材
 let wsScreen = null;     // 感測器板回報螢幕在不在線；null = 沒連上感測器板
 let wsWaiting = false;   // 正在連感測器板（第一次連；斷線重試時算未連線）
 const wsConnected = () => source instanceof WsSource && source.connected;
@@ -499,7 +511,7 @@ sound.screenPlays = () => view.live.on || (screenSettings.sound && !screenSettin
 let linkWas = false;
 function renderLink() {
   const linked = usb.connected || viaWifi();
-  if (linked !== linkWas) { linkWas = linked; sound.sys(linked ? 'link' : 'unlink'); }
+  if (linked !== linkWas) { linkWas = linked; sound.sys(linked ? 'link' : 'unlink'); if (linked) health.linked(); }
   const [kind, text, detail] = usb.connected ? ['on', 'USB 已連線', 'USB 直接連著螢幕']
     : viaWifi() ? ['on', 'Wi-Fi 已連線', '經感測器板的 Wi-Fi']
     : usb.opening || wsWaiting ? ['wait', '連線中', usb.opening ? '等待 USB 序列埠' : '正在連感測器板的 Wi-Fi']
@@ -571,7 +583,7 @@ $('usbBtn').addEventListener('click', async () => {
 });
 
 let lookListener = null, lookLink = '';   // 傳穿搭時接收螢幕回覆；只聽正在用的那條線（usb／wifi）
-usb.onLine = (o) => { if (lookLink === 'usb') lookListener?.(o); };
+usb.onLine = (o) => { if (o.evt === 'health') health.onScreen(o); else if (lookLink === 'usb') lookListener?.(o); };
 usb.onClose = () => {
   if (!viaWifi()) screenEco = undefined;
   renderLink();
@@ -580,6 +592,7 @@ usb.onClose = () => {
 
 // 感測器板傳來的狀態
 function onBoardEvent(e) {
+  if (e.evt === 'health') { health.onScreen(e); return; }
   if (lookLink === 'wifi') lookListener?.(e);
   if (e.evt === 'closed') { setWifi(null); return; }
   if (e.evt === 'screen') {
@@ -594,9 +607,26 @@ function setWifi(online) {
   renderLink();
 }
 
+// ---------- 健康紀錄（同一條連線；正在同步角色時先不插隊） ----------
+const health = mountHealth({
+  petName: () => pet.character.name,
+  link: {
+    name: () => (lookBusy ? '' : usb.connected ? 'USB' : viaWifi() ? 'Wi-Fi' : ''),
+    ask(m) {
+      if (lookBusy) return false;
+      if (usb.connected) { usb.write(m).catch(() => {}); return true; }
+      return viaWifi() && !!source.send?.(m);
+    },
+    async open(say) {
+      if (lookBusy) { say('', '正在同步角色，等它完成再更新'); return false; }
+      if (!usbSupported()) { say('', linkHint()); return false; }
+      return ensureUsb(say);
+    },
+  },
+});
+
 // ---------- 同步穿搭與背景（主畫面的「同步到變身器螢幕」） ----------
 const look = new LookState();
-let lookBusy = false;
 const currentBg = () => BACKGROUNDS.find((b) => b.id === pet.container.dataset.bg) || BACKGROUNDS[0];
 const currentSig = () => lookSig(pet.stage.def.id, pet.stage.wornIds(), currentBg().id);
 const timeText = (at) => new Date(at).toLocaleString('zh-TW', { hour12: false });
@@ -668,12 +698,12 @@ async function sendLook(send) {
   const sig = currentSig(), art = await lookArt();
   let quarter = 0, at = 0;
   try {
-    await sendAppearance(send, art, (fn) => { lookListener = fn; }, (n) => {
+    await sendAppearance(send, art, (fn) => { lookListener = fn; }, (n, waiting) => {
       at = n;
-      setLookMsg('wait', `同步中 ${n}%`, n);
+      setLookMsg('wait', waiting ? `連線斷了一下，等它連回來再接著傳（${n}%）` : `同步中 ${n}%`, n);
       const q = Math.min(3, Math.floor(n / 25));
       if (q > quarter) { quarter = q; sound.play(`sys.send${q - 1}`); }
-    });
+    }, lookLink === 'wifi');
   } catch (err) {
     throw new Error(`同步失敗（停在 ${at}%）：${err.message}。沒傳完時螢幕會維持原本的樣子，這套搭配也還在。`);
   }
@@ -889,6 +919,8 @@ setPreviewLevel(0);
 fillForm(screenSettings);
 lookChanged();
 renderLink();
+setPage();
+addEventListener('hashchange', setPage);
 
 // 打開網頁就自動連線：從 ESP32 開啟時接 Wi-Fi，否則先用模擬訊號
 connect();
