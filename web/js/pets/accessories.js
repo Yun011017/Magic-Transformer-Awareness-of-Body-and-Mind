@@ -9,6 +9,7 @@ import * as THREE from 'three';
 import { V, mat, lowBall, starGeometry, tube } from './core.js';
 import { FANTASY_ITEMS, FANTASY_SETS } from './fantasy.js';
 import { FESTIVAL_ITEMS, FESTIVAL_SETS } from './festival.js';
+import { HOLIDAY_ITEMS, HOLIDAY_SETS } from './holiday.js';
 
 // ---------- 柔和粉彩色票（取自參考圖） ----------
 const GOLD = '#f1d488', LAV = '#cdb7f0', LAV_D = '#b39be3', PURPLE = '#ad94e0', MINT = '#9de6cf', PINK = '#f5b3cc',
@@ -2008,7 +2009,7 @@ function capeCloth(g, spot, h, t0, t1, color, trim) {
   strip(side(n - e), side(n));
 }
 
-ITEMS.push(...FANTASY_ITEMS, ...FESTIVAL_ITEMS);
+ITEMS.push(...FANTASY_ITEMS, ...FESTIVAL_ITEMS, ...HOLIDAY_ITEMS);
 
 // ---------- 套裝：推薦搭配（任何角色都能套用，套裝只是多款單品的預設組合） ----------
 export const SETS = [
@@ -2031,7 +2032,7 @@ export const SETS = [
   { id: 'set_star_cartographer', name: '星圖測繪員', pet: 'ray', items: ['chart_astrolabe', 'chart_star_map', 'chart_tail_compass'] },
   { id: 'set_snail_bakery', name: '移動點心屋', pet: 'snail', items: ['bakery_awning', 'bakery_croissant_case', 'bakery_oven_door'] },
   // 第三批：華麗加飾版（每套 A 主服裝＋B、C 配飾＋D 新增配飾）
-  ...FANTASY_SETS, ...FESTIVAL_SETS,
+  ...FANTASY_SETS, ...FESTIVAL_SETS, ...HOLIDAY_SETS,
 ];
 for (const s of SETS) for (const id of s.items) { const it = ITEMS.find((x) => x.id === id); it.set = s.id; it.pet = s.pet; }
 

@@ -499,3 +499,6 @@ for (const { pet, name, parts } of sets) {
   });
   FESTIVAL_SETS.push({ id: 'set_festival_' + pet, pet, name, items, special: true });
 }
+
+// 讓後續系列沿用相同的幾何尺寸、掛點與替代位置。
+export { oval, box, ring, rod, group, surface, mount, belt, shell };
