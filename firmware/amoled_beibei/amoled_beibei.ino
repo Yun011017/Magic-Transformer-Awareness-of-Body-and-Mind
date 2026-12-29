@@ -44,7 +44,7 @@
 #include "pet_lines.h"
 #include "care_rules.h"
 
-#define FW_VERSION "2.3"
+#define FW_VERSION "2.4"
 
 #define SCR 466
 #define CX  (SCR / 2)
@@ -586,6 +586,7 @@ void onSettingsMessage(const char *json, uint32_t now) {
 
 // 網頁對時、要健康紀錄（health_log.h）。從哪條線來就從哪條線回
 extern bool hlDemo;
+bool careFromWeb(const char *json, uint32_t now);   // care.h
 bool onHealthMessage(const char *json, bool usb) {
   if (strstr(json, "\"cmd\":\"clock\"")) {
     hl.goalWear = constrain(hlNum(json, "\"wear\":", hl.goalWear), 5u, 600u);
@@ -598,6 +599,7 @@ bool onHealthMessage(const char *json, bool usb) {
     return true;
   }
   if (!strstr(json, "\"cmd\":\"health\"")) return false;
+  if (careFromWeb(json, millis())) return true;
   static char out[2000];
   if (strstr(json, "\"clear\":true")) hl.clear();
   hl.chunk(hlNum(json, "\"from\":", 0), out, sizeof(out));

@@ -85,6 +85,8 @@ struct CareFlow {
   uint8_t page = 0, feel = 0, pick = 0;
   CarePractice what = CP_NONE;
   uint8_t step = 0, round = 0;
+  uint8_t rounds = 0;           // 呼吸做幾輪；0 = 照「螢幕設定」（網頁帶的時候可以指定）
+  bool web = false;             // 這次是網頁帶的：步驟變了要告訴網頁
   uint32_t stepAt = 0, held = 0;   // 這一步的開始時間；暫停時已經過了多久
   bool lost = false;            // 因為斷線才暫停
   uint32_t restUntil = 0;       // 剛活動過：先不判讀
@@ -102,11 +104,26 @@ bool careActive() { return care.stage != CF_OFF; }
 bool careRunning() { return care.stage == CF_RUN || care.stage == CF_MEASURE; }
 bool careQuiet() { return care.stage == CF_WORSE || ((care.stage == CF_RUN || care.stage == CF_PAUSE) && care.what < CP_NONE && (CARE_PLANS[care.what].flags & CPF_SILENT)); }
 
+int breathRounds() { return care.rounds ? care.rounds : S.rounds; }
+
+// 網頁用的練習名稱，順序和 CarePractice 相同
+const char *CARE_KEYS[CP_NONE] = {"breath", "senses", "shoulder", "hands", "feet", "stretch", "walk", "water", "talk", "quiet", "hug", "joy", "rest"};
+// 告訴網頁做到哪了。借用健康紀錄的訊息名稱，感測器板才會轉送（不必更新感測器板）
+void careTell(const char *stage) {
+  char out[96];
+  snprintf(out, sizeof(out), "{\"evt\":\"health\",\"care\":\"%s\",\"what\":\"%s\"}", stage, care.what < CP_NONE ? CARE_KEYS[care.what] : "");
+  ws.sendTXT(out);
+  Serial.println(out);
+}
+
 void careGo(CareStage s, uint32_t now) {
   care.stage = s;
   care.at = now;
   static const char *NAMES[] = {"off", "ask", "feel", "reply", "run", "pause", "after", "worse", "again", "measure", "end"};
   Serial.printf("# care %s\n", NAMES[s]);   // 只記步驟，不記選了什麼感受
+  // 只有網頁帶的那個練習才回報，做完就不再回報：之後選的感覺、自己點的練習都不傳出去
+  if (care.web && s != CF_RUN && s != CF_PAUSE) { care.web = false; careTell(s == CF_AFTER || s == CF_END ? "done" : "off"); }
+  else if (care.web) careTell(NAMES[s]);
 }
 
 void careMove(uint8_t clip, uint32_t now) { if (look.active) playMove(clip, now); }
@@ -115,7 +132,7 @@ void careMove(uint8_t clip, uint32_t now) { if (look.active) playMove(clip, now)
 void careOpen(CareStage s, uint32_t now) {
   if (!judge.ready) care.before = 0;
   else { care.before = judge.nowBpm; care.beforeBase = judge.baseBpm; }
-  care.page = 0;
+  care.page = care.rounds = 0;
   tapMsg = nullptr;
   gestureUp(now);
   careMove(CLIP_LISTEN_R, now);
@@ -152,6 +169,7 @@ void careStart(CarePractice p, uint32_t now) {
 // 練習做完（或主人按結束）
 void careFinish(bool done, uint32_t now) {
   bool noAfter = CARE_PLANS[care.what].flags & CPF_NO_AFTER;
+  if (care.web && !done) { care.web = false; careTell("off"); }   // 在螢幕上按了結束
   breathing = false;
   if (done && care.what == CP_BREATH) breathDoneUntil = now + 5000;   // 健康紀錄用這個數完成的呼吸練習
   if (noAfter) { careEnd(care.what == CP_REST ? "休息好了，想量的時候再放上手指" : "記得這個好心情喔", care.what == CP_JOY, now); return; }
@@ -286,6 +304,31 @@ bool careTap(int16_t x, int16_t y, uint32_t now) {
   return true;                  // 流程中點其他地方不做事，才不會誤觸
 }
 
+// 網頁帶的練習：{"cmd":"health","care":"shoulder"}，care 是 CARE_KEYS 其中一個，或 "pause"、"resume"、"stop"；
+// 呼吸可以加 "rounds":3。回報 {"evt":"health","care":"run"／"pause"／"done"／"off","what":"shoulder"}，不能做時回 "no"
+bool careFromWeb(const char *json, uint32_t now) {
+  const char *k = strstr(json, "\"care\":\"");
+  if (!k) return false;
+  k += 8;
+  auto is = [&](const char *name) { size_t n = strlen(name); return !strncmp(k, name, n) && k[n] == '"'; };
+  if (is("stop")) { if (care.web) careClose(now); else careTell("off"); return true; }
+  if (is("pause")) { if (care.web && care.stage == CF_RUN) carePause(now); return true; }
+  if (is("resume")) { if (care.web && care.stage == CF_PAUSE) careResume(now); return true; }
+  for (int i = 0; i < CP_NONE; i++) if (is(CARE_KEYS[i])) {
+    if (packStage != PACK_IDLE || (packId && now - packAt < 3000)) { careTell("no"); return true; }   // 正在同步角色：先不要換畫面
+    care.web = false;
+    wake(now);
+    careOpen(CF_REPLY, now);
+    care.feel = 9; care.pick = 0;               // 9：想慢下來（暫停後「換一個」用）
+    care.rounds = constrain((int)jsonNum(json, "\"rounds\":", 0), 0, 10);
+    care.web = true;
+    careStart((CarePractice)i, now);
+    return true;
+  }
+  careTell("no");
+  return true;
+}
+
 // 每次迴圈：判讀訊號、推進練習
 void careTick(uint32_t now) {
   bool on = mode != CONNECTING && fingerOn(now);
@@ -308,7 +351,7 @@ void careTick(uint32_t now) {
     case CF_END: if (e > care.endMs) careClose(now); break;
     case CF_RUN: {
       const CarePlan &p = CARE_PLANS[care.what];
-      if (care.what == CP_BREATH) { if (now - breathStart >= breathCycle() * S.rounds) careFinish(true, now); }
+      if (care.what == CP_BREATH) { if (now - breathStart >= breathCycle() * breathRounds()) careFinish(true, now); }
       else if (p.steps[care.step].sec) { if (now - care.stepAt >= p.steps[care.step].sec * 1000UL) careNext(now); }
       else if (e > (p.flags & CPF_OPEN ? 900000UL : 180000UL)) careClose(now);   // 走開了就自己收起來
       break;
@@ -371,8 +414,8 @@ void drawCare(uint32_t now, RGB col) {
   }
   float p = -1;
   if (care.stage == CF_RUN && care.what == CP_BREATH) {
-    p = (now - breathStart) / (float)(breathCycle() * S.rounds);
-    snprintf(s, sizeof(s), "%d/%d", min<int>(S.rounds, (now - breathStart) / breathCycle() + 1), S.rounds);
+    p = (now - breathStart) / (float)(breathCycle() * breathRounds());
+    snprintf(s, sizeof(s), "%d/%d", min<int>(breathRounds(), (now - breathStart) / breathCycle() + 1), breathRounds());
   } else if (care.stage == CF_RUN) {
     const CarePlan &q = CARE_PLANS[care.what];
     if (q.steps[care.step].sec) p = (now - care.stepAt) / (q.steps[care.step].sec * 1000.0f);
