@@ -440,7 +440,7 @@ function previewMessage(s) {
 // ---------- 動態預覽：跑螢幕那份程式 ----------
 if (servedByEsp) document.querySelectorAll('[data-live]').forEach((b) => b.classList.add('hidden'));   // 板子放不下那份程式
 const LIVE_TEXT = ['▶ 看會動的樣子', '準備動畫中…', '■ 停止'];
-const LIVE_NOTE = '這是螢幕那份程式在跑，可以直接點、摸、拖；從角色旁邊往左滑是健康紀錄。';
+const LIVE_NOTE = '這是螢幕那份程式在跑，可以直接點、摸、拖；從角色旁邊往左滑是健康紀錄，往右滑是時鐘。';
 function showLive(i, note = '') {
   document.querySelectorAll('[data-live]').forEach((b) => { b.textContent = LIVE_TEXT[i]; b.disabled = i === 1; b.setAttribute('aria-pressed', i === 2); });
   document.querySelectorAll('[data-live-note]').forEach((p) => { p.textContent = note; });
