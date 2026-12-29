@@ -151,6 +151,19 @@ int main() {
     printf("INFO 剛通電、PPG 亂跳 75 秒 ×1000：觸發 %d 次\n", n); check(n <= 2, "剛通電、PPG 亂跳：幾乎不觸發"); }
   { int n = 0; for (int i = 0; i < 100; i++) { Sim s; cold(s, 100000, 3.245f, none); cold(s, 120000, 3.245f, heart); n += s.starts; }
     check(n == 0, "穩定之後只放手指：不觸發"); }
+  // 用電池：5 V 高約 4%，沒戴 3.36 V、戴著 3.30 V
+  { int ok = 0, usb = 0, off = 0; uint32_t slowest = 0;
+    for (int i = 0; i < 100; i++) { Sim s; s.w.setBattery(true); cold(s, 100000, 3.30f, noise); int early = s.starts; cold(s, 40000, 3.30f, heart);
+      ok += s.starts == 1; if (!early && s.firstAt > slowest) slowest = s.firstAt; cold(s, 120000, 3.30f, heart); ok += s.starts == 1 && s.w.worn();
+      cold(s, 60000, 3.36f, none); off += !s.w.worn();
+      Sim u; cold(u, 100000, 3.30f, noise); cold(u, 40000, 3.30f, heart); usb += u.starts > 0; }
+    printf("INFO 電池、第一分鐘脈搏很亂 ×100：觸發並持續 %d、拿下正確 %d，最慢 %.1f 秒（沒設定電池時觸發 %d 次）\n", ok, off, slowest / 1000.0f, usb);
+    check(ok >= 196 && off == 100, "電池、第一分鐘就戴著但脈搏很亂：之後還是會觸發"); }
+  { int n = 0; for (int i = 0; i < 300; i++) { Sim s; s.w.setBattery(true); cold(s, 300000, 3.36f, noise); n += s.starts > 0; }
+    printf("INFO 電池、沒戴、PPG 亂跳 5 分鐘 ×300：觸發 %d 次\n", n); check(n <= 3, "電池、沒戴、PPG 亂跳：幾乎不觸發"); }
+  { int n = 0; for (int i = 0; i < 100; i++) { Sim s; s.w.setBattery(true); cold(s, 100000, 3.36f, none); cold(s, 40000, 3.30f, heart); cold(s, 60000, 3.36f, none);
+      int a = s.starts; cold(s, 60000, 3.36f, heart); n += a == 1 && s.starts == 1; }
+    check(n == 100, "電池、戴過又拿下：之後只放手指不觸發"); }
   { int ok[3] = {0}; int at[3] = {20000, 45000, 58000};   // 通電後過一陣子才戴
     for (int k = 0; k < 3; k++) for (int i = 0; i < 50; i++) { Sim s; cold(s, at[k], 3.245f, none); cold(s, 20000, 3.20f, heart); ok[k] += s.starts == 1; }
     printf("INFO 通電 20、45、58 秒後戴 ×50：20 秒內觸發 %d、%d、%d 次\n", ok[0], ok[1], ok[2]);
