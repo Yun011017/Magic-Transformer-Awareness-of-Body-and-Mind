@@ -44,7 +44,7 @@
 #include "pet_lines.h"
 #include "care_rules.h"
 
-#define FW_VERSION "2.6"
+#define FW_VERSION "2.7"
 
 #define SCR 466
 #define CX  (SCR / 2)
@@ -1212,6 +1212,7 @@ void drawSyncedPet(uint32_t now, RGB col) {
 #include "health_view.h"
 
 void drawFrame(uint32_t now) {
+  if (hlPage != HL_CLOCK || clockFace != 2) dialFree();
   if (hlPage) {
     if (hlPage == HL_CLOCK) drawClock(now, levelColor(smoothI));
     else if (hlPage == HL_SETUP) drawSetup(now, levelColor(smoothI));

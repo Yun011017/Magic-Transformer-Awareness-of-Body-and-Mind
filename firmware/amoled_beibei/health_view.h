@@ -254,7 +254,7 @@ void drawHealth(uint32_t now) {
 }
 
 // ---------- 時鐘：電子鐘的樣子，三種字，在設定頁選 ----------
-// 0 = 七段數字，1 = 點陣燈，2 = 圓滑的字。沒亮的筆畫留一點淡淡的底，像真的電子鐘
+// 0 = 七段數字，1 = 點陣燈，2 = 羅馬數字的指針鐘。沒亮的筆畫留一點淡淡的底，像真的電子鐘
 uint8_t clockFace = 0;
 void setClockFace(int f) {
   if (f == clockFace) return;
@@ -306,25 +306,107 @@ void ledSeg(float x, float y, float w, float h, float k, char ch, RGB on, RGB of
     else ledBar(i == 1 || i == 2 ? r : l, i == 1 || i == 5 ? (t0 + c) / 2 : (b + c) / 2, vh, k, true, c, q);
   }
 }
-// 放大的圓滑字（字型只有 72 級，放大時補邊緣）
-void bigDigit(float x, float y, float k, char ch, RGB col) {
-  const BbGlyph *g = findGlyph(BB_FONT_X, ch);
-  if (!g) return;
-  const uint8_t *d = BB_FONT_X.data + g->off;
-  const int W = g->adv, H = BB_FONT_X.h;
+// ---------- 羅馬數字的指針鐘 ----------
+const RGB GOLD = {0xe9, 0xc2, 0x62}, BRONZE = {0x7a, 0x54, 0x3a}, DIAL = {0x22, 0x19, 0x38};
+// 圓頭的粗線，w1 是另一頭的粗細
+void inkLine(float x0, float y0, float x1, float y1, float w, float w1, RGB col) {
   uint32_t c = spread565(c565(col));
-  auto at = [&](int i, int j) { if (i < 0 || j < 0 || i >= W || j >= H) return 0; int n = j * W + i; return (n & 1) ? d[n >> 1] & 15 : d[n >> 1] >> 4; };
-  for (int j = 0; j < H * k; j++) for (int i = 0; i < W * k; i++) {
-    float u = i / k, v = j / k;
-    int a = u, b = v;
-    u -= a; v -= b;
-    float q = (at(a, b) * (1 - u) + at(a + 1, b) * u) * (1 - v) + (at(a, b + 1) * (1 - u) + at(a + 1, b + 1) * u) * v;
-    if (q > 0.4f) blendPx(x + i, y + j, c, (int)(q * 32 / 15));
+  float dx = x1 - x0, dy = y1 - y0, L = max(0.01f, dx * dx + dy * dy), m = max(w, w1) / 2 + 1;
+  for (int y = (int)(min(y0, y1) - m); y <= max(y0, y1) + m; y++) for (int x = (int)(min(x0, x1) - m); x <= max(x0, x1) + m; x++) {
+    float k = constrain(((x - x0) * dx + (y - y0) * dy) / L, 0.0f, 1.0f), ex = x - x0 - dx * k, ey = y - y0 - dy * k;
+    float r = (w + (w1 - w) * k) / 2 + 0.5f;
+    if (ex * ex + ey * ey >= r * r) continue;
+    blendPx(x, y, c, (int)(min(1.0f, r - sqrtf(ex * ex + ey * ey)) * 32));
   }
+}
+// 羅馬數字：以 (cx, cy) 為中心，頂端朝向角度 a，h 是字高
+void roman(float cx, float cy, float a, float h, const char *s, RGB col) {
+  float k = h / 40, sn = sinf(a), cs = cosf(a), u = 0;
+  for (const char *q = s; *q; q++) u -= (*q == 'I' ? 15 : 31) * k / 2;
+  auto ln = [&](float u0, float v0, float u1, float v1, float w) {   // u 往右、v 往上
+    inkLine(cx + u0 * cs + v0 * sn, cy + u0 * sn - v0 * cs, cx + u1 * cs + v1 * sn, cy + u1 * sn - v1 * cs, w * k, w * k, col);
+  };
+  float v = h / 2 - 2 * k;
+  for (; *s; s++) {
+    float w = (*s == 'I' ? 15 : 31) * k, m = u + w / 2, d = 9.5f * k, e = 4.5f * k;
+    if (*s == 'I') { ln(m, -v, m, v, 6); ln(m - e, v, m + e, v, 3); ln(m - e, -v, m + e, -v, 3); }
+    else {
+      ln(m - d, v, *s == 'X' ? m + d : m, -v, 6.5f);
+      ln(m + d, v, *s == 'X' ? m - d : m, -v, 3.5f);
+      ln(m - d - e, v, m - d + e, v, 3); ln(m + d - e, v, m + d + e, v, 3);
+      if (*s == 'X') { ln(m - d - e, -v, m - d + e, -v, 3); ln(m + d - e, -v, m + d + e, -v, 3); }
+    }
+    u += w;
+  }
+}
+void gear(int cx, int cy, float r, int teeth, float turn, RGB col) {
+  uint32_t c = spread565(c565(col));
+  for (int y = -r - 5; y <= r + 5; y++) for (int x = -r - 5; x <= r + 5; x++) {
+    float d = sqrtf((float)(x * x + y * y));
+    if (d > r + 5) continue;
+    float q = atan2f((float)y, (float)x) - turn, edge = r + constrain(sinf(q * teeth) * 3, -1.0f, 1.0f) * 3.5f;
+    float a = min(edge - d, d - r * 0.68f);                                  // 外圈和齒
+    a = max(a, min(r * 0.3f - d, d - r * 0.12f));                            // 軸
+    if (d < r * 0.75f && d > r * 0.2f) a = max(a, r * 0.075f - fabsf(sinf(q * 2)) * d * 0.5f);   // 四根輻條
+    if (a > -0.5f) blendPx(cx + x, cy + y, c, (int)(min(1.0f, a + 0.5f) * 32));
+  }
+}
+// 錶盤不會動：畫一次存起來，離開這一頁就還回記憶體
+uint16_t *dialPic = nullptr;
+void dialFree() { if (dialPic) { free(dialPic); dialPic = nullptr; } }
+void drawDial() {
+  if (dialPic) { memcpy(fb, dialPic, SCR * SCR * 2); return; }
+  static const char *HOURS[12] = {"XII", "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X", "XI"};
+  gfx->fillScreen(0);
+  hlArc(CX, CX, 199, 62, 1, DIAL);
+  hlArc(CX, CX, 230, 4, 1, GOLD);
+  hlArc(CX, CX, 167, 3, 1, mix(DIAL, GOLD, 0.7f));
+  for (int i = 0; i < 12; i++) { float a = i * TWO_PI / 12; roman(CX + sinf(a) * 199, CX - cosf(a) * 199, a, 42, HOURS[i], GOLD); }
+  dialPic = (uint16_t *)ps_malloc(SCR * SCR * 2);                             // 記憶體不夠就每次重畫，只是慢一點
+  if (dialPic) memcpy(dialPic, fb, SCR * SCR * 2);
+}
+// 縮小的角色站在 (x, floor)，高度最多 h
+void clockPet(int x, int floor, float h, RGB col) {
+  if (!look.active) return;
+  auto keep = pa;
+  float k = min(0.62f, h / look.h);
+  pa.sx *= k; pa.sy *= k;
+  pa.foot = floor - (pa.ground - pa.foot) * k;
+  pa.cx = x + (pa.cx - CX) * k;
+  softEllipse(pa.cx, floor, look.w * 0.42f * pa.sx, 7, col, 7);
+  blitPet();
+  pa = keep;
+}
+void drawRomanClock(uint32_t now, RGB col) {
+  drawDial();
+  float turn = t * 0.25f;
+  gear(CX, 176, 33, 14, turn * 40 / 33, mix(BLACK_, BRONZE, 0.75f));
+  gear(CX - 60, 224, 40, 17, -turn, mix(BLACK_, BRONZE, 0.6f));
+  gear(CX + 56, 228, 34, 14, -turn * 40 / 34, mix(BLACK_, BRONZE, 0.6f));
+  clockPet(CX, 384, 104, col);
+  if (now - hlTouchAt < 4000) hlDots(80);
+  if (!hl.clock) { hlLine(CX, 98, "開網頁對時", STAR); return; }                // 沒對時就不畫指針
+  uint32_t s = hl.sec % 86400;
+  char b[24];
+  int y, m, d;
+  hlDate(hl.sec / 86400, y, m, d);
+  snprintf(b, sizeof(b), "%d/%d 週%s", m, d, WEEKDAY[hlWeekday(hl.sec / 86400)]);
+  hlLine(CX, 98, b, WHITE_);
+  auto hand = [&](float turns, float len, float tail, float w, float w1, RGB c) {
+    float a = turns * TWO_PI, sn = sinf(a), cs = cosf(a);
+    inkLine(CX - sn * tail, CX + cs * tail, CX + sn * len, CX - cs * len, w, w1, c);
+  };
+  for (int pass = 0; pass < 2; pass++) {                                      // 先描一圈深色，疊在角色上也看得清楚
+    float o = pass ? 0 : 5;
+    hand(s / 43200.0f, 92, 18, 13 + o, 6 + o, pass ? WHITE_ : BLACK_);
+    hand(s % 3600 / 3600.0f, 146, 22, 9 + o, 4 + o, pass ? WHITE_ : BLACK_);
+  }
+  hand(s % 60 / 60.0f, 152, 30, 3, 2, col);
+  hlDot(CX, CX, 10, GOLD);
+  hlDot(CX, CX, 4, BLACK_);
 }
 // 一排小數字，以 cx 置中；空白只佔位置
 void ledSmall(int cx, int y, const char *s, RGB col) {
-  if (clockFace == 2) { drawText(BB_FONT_S, cx - textWidth(BB_FONT_S, s) / 2, y - 6, s, col); return; }
   int step = clockFace ? 20 : 19, n = strlen(s), x = cx - (n * step - 4) / 2;
   for (; *s; s++, x += step) {
     if (clockFace) ledDots(x, y, 3, *s, col, BLACK_, false);
@@ -333,6 +415,7 @@ void ledSmall(int cx, int y, const char *s, RGB col) {
 }
 
 void drawClock(uint32_t now, RGB col) {
+  if (clockFace == 2) return drawRomanClock(now, col);
   gfx->fillScreen(0);
   float p = min(1.0f, (now - hlPageAt) / 220.0f);
   int dx = (int)(hlDir * 150 * (1 - p) * (1 - p)), cx = CX + dx;
@@ -350,13 +433,7 @@ void drawClock(uint32_t now, RGB col) {
   }
   // 時間
   RGB dot = mix(off, WHITE_, hl.clock ? 0.55f + 0.45f * cosf(t * PI) : 0.25f);
-  if (clockFace == 2) {
-    const float K = 1.6f, w = 43 * K;
-    const float at[4] = {-2 * w - 15, -w - 15, 15, w + 15};
-    for (int i = 0; i < 4; i++) bigDigit(cx + at[i] + (hm[i] == '-' ? w / 4 : 0), 80, K, hm[i], col);
-    hlDot(cx, 136, 6, dot);
-    hlDot(cx, 172, 6, dot);
-  } else if (clockFace) {
+  if (clockFace) {
     const int P = 14, x = cx - 25 * P / 2, y = 102, at[4] = {0, 6, 14, 20};
     for (int i = 0; i < 4; i++) ledDots(x + at[i] * P, y, P, hm[i], col, off, true);
     for (int r : {2, 4}) gfx->fillRect(x + 12 * P, y + r * P, P - 2, P - 2, c565(dot));
@@ -370,22 +447,11 @@ void drawClock(uint32_t now, RGB col) {
   static const char *DAYS[7] = {"MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"};
   for (int i = 0; i < 7; i++) {
     RGB q = i == wd ? col : mix(BLACK_, WHITE_, 0.4f);
-    if (clockFace == 2) drawText(BB_FONT_S, cx + (i - 3) * 48 - 12, 226, WEEKDAY[i], q);
-    else for (int k = 0; k < 3; k++) ledDots(cx + (i - 3) * 61 - 26 + k * 18, 232, 3, DAYS[i][k], q, BLACK_, false);
+    for (int k = 0; k < 3; k++) ledDots(cx + (i - 3) * 61 - 26 + k * 18, 232, 3, DAYS[i][k], q, BLACK_, false);
   }
 
   // 下面：小小的角色陪著，左邊心跳，右邊秒數
-  if (look.active) {
-    auto keep = pa;
-    float k = min(0.62f, 130.0f / look.h);
-    pa.sx *= k; pa.sy *= k;
-    int floor = hl.clock ? 408 : 390;
-    pa.foot = floor - (pa.ground - pa.foot) * k;
-    pa.cx = cx + (pa.cx - CX) * k;
-    softEllipse(pa.cx, floor, look.w * 0.42f * pa.sx, 7, col, 7);
-    blitPet();
-    pa = keep;
-  }
+  clockPet(cx, hl.clock ? 408 : 390, 130, col);
   if (now - hlTouchAt < 4000) hlDots(34);      // 剛滑過來時提示還有別頁
   if (!hl.clock) { hlLine(cx, 398, "打開手機網頁就會對時", STAR); return; }
   bool live = mode != CONNECTING && fingerOn(now) && sig.bpm > 0;
@@ -416,10 +482,10 @@ void drawSetup(uint32_t now, RGB col) {
     hlBar(x - 3, SET_TILE_Y - 3, 114, 96, 25, on ? col : HL_TRACK);
     hlBar(x, SET_TILE_Y, 108, 90, 22, on ? mix(BLACK_, col, 0.16f) : RGB{0x12, 0x12, 0x1a});
     RGB q = on ? col : TEXT_DIM;
-    for (int k = 0; k < 2; k++) {
+    if (i == 2) roman(x + 54, SET_TILE_Y + 45, 0, 46, "XII", q);
+    else for (int k = 0; k < 2; k++) {
       if (i == 0) ledSeg(x + 17 + k * 40, SET_TILE_Y + 19, 33, 52, 7, "12"[k], q, BLACK_, false);
-      else if (i == 1) ledDots(x + 15 + k * 42, SET_TILE_Y + 21, 7, "12"[k], q, BLACK_, false);
-      else bigDigit(x + 16 + k * 38, SET_TILE_Y + 4, 0.88f, "12"[k], q);
+      else ledDots(x + 15 + k * 42, SET_TILE_Y + 21, 7, "12"[k], q, BLACK_, false);
     }
   }
   char b[4][24];
