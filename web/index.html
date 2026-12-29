@@ -4,10 +4,11 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>魔法變身器｜身體與心靈的覺察</title>
-  <link rel="stylesheet" href="style.css?v=12">
+  <link rel="stylesheet" href="style.css?v=13">
   <link rel="stylesheet" href="outfit.css?v=2">
   <link rel="stylesheet" href="favorites.css">
   <link rel="stylesheet" href="bgfx.css?v=1">
+  <link rel="stylesheet" href="health.css?v=1">
   <!-- 改過的模組加版本號，重新整理時瀏覽器才不會拿到暫存的舊檔 -->
   <script type="importmap">
     {
@@ -18,9 +19,12 @@
         "./js/pet3d.js": "./js/pet3d.js?v=4",
         "./js/signal.js": "./js/signal.js?v=2",
         "./js/sources.js": "./js/sources.js?v=2",
-        "./js/screen_settings.js": "./js/screen_settings.js?v=4",
+        "./js/screen_settings.js": "./js/screen_settings.js?v=5",
         "./js/screen_preview.js": "./js/screen_preview.js?v=3",
-        "./js/screen_live.js": "./js/screen_live.js?v=3",
+        "./js/screen_live.js": "./js/screen_live.js?v=4",
+        "./js/health_log.js": "./js/health_log.js?v=1",
+        "./js/health_charts.js": "./js/health_charts.js?v=1",
+        "./js/health_page.js": "./js/health_page.js?v=1",
         "./js/screen_usb.js": "./js/screen_usb.js?v=2",
         "./js/screen_appearance.js": "./js/screen_appearance.js?v=6",
         "./js/pets/core.js": "./js/pets/core.js?v=6",
@@ -76,11 +80,15 @@
     <span class="device"><span>螢幕</span><b id="screenLink" class="status off" role="status">未連線</b></span>
     <span class="device"><span>感測器</span><b id="connStatus" class="status off">未連線</b></span>
     <span class="sound-box" id="soundBox"></span>
-    <button id="screenPageBtn" class="btn">⌚ 螢幕設定</button>
+    <nav class="tabs" id="tabs" aria-label="頁面">
+      <a href="#pet" data-page="pet">夥伴</a>
+      <a href="#health" data-page="health">健康紀錄</a>
+      <a href="#screen" data-page="screen">螢幕設定</a>
+    </nav>
   </div>
   </div>
 
-  <main class="layout" data-main>
+  <main class="layout" data-page-of="pet">
     <nav class="phases" id="phases">
       <button data-phase="baseline" class="phase active"><b>1</b> 建立基準<small>Baseline</small></button>
       <button data-phase="perception" class="phase"><b>2</b> 即時感知<small>Perception</small></button>
@@ -214,8 +222,80 @@
   </main>
 
 
+  <!-- 健康紀錄：每天、每週、每月。內容由 js/health_page.js 填 -->
+  <main class="health-page hidden" id="healthPage" data-page-of="health">
+    <div class="h-bar">
+      <div class="h-seg" id="hKind" role="group" aria-label="期間">
+        <button type="button" data-kind="day">日</button>
+        <button type="button" data-kind="week">週</button>
+        <button type="button" data-kind="month">月</button>
+      </div>
+      <div class="h-nav">
+        <button type="button" class="btn" id="hPrev" aria-label="往前">‹</button>
+        <h2><span id="hName"></span><small id="hSub"></small></h2>
+        <button type="button" class="btn" id="hNext" aria-label="往後">›</button>
+        <button type="button" class="link-btn" id="hNow">回到今天</button>
+      </div>
+      <div class="h-src">
+        <span id="hSrc" class="muted small" role="status"></span>
+        <button type="button" class="btn" id="hPull">從螢幕更新</button>
+      </div>
+    </div>
+    <p class="h-demo hidden" id="hDemo"><b>示範資料</b><span>這不是你的紀錄，只是讓你看頁面的樣子。</span><button type="button" class="btn" id="hDemoOff">關閉示範</button></p>
+
+    <section class="card h-empty hidden" id="hEmpty">
+      <h2>這段時間沒有紀錄</h2>
+      <p>戴上指套和感測手指後就會自動記錄。螢幕開著時由螢幕記，網頁接著感測器時也會記。</p>
+      <button type="button" class="btn primary" id="hDemoOn">看示範資料</button>
+    </section>
+
+    <div class="h-grid" id="hBody">
+      <section class="card h-goal">
+        <div class="h-rings" id="hRings"></div>
+        <ul class="h-goals" id="hGoals"></ul>
+      </section>
+      <section class="h-tiles" id="hTiles"></section>
+      <section class="card h-chart">
+        <h3>心率 <small id="hHeartNote"></small></h3>
+        <div id="hHeart"></div>
+      </section>
+      <section class="card h-chart">
+        <h3>變化程度 <small id="hLevelNote"></small></h3>
+        <ul class="h-legend" id="hLegend"></ul>
+        <div id="hLevel"></div>
+      </section>
+      <section class="card h-list" id="hListCard">
+        <h3 id="hListName"></h3>
+        <div id="hList"></div>
+      </section>
+      <section class="card h-say">
+        <h3 id="hSayName"></h3>
+        <ul id="hSay"></ul>
+      </section>
+    </div>
+
+    <details class="card h-more">
+      <summary>看每一筆數字</summary>
+      <div class="h-table" id="hTable"></div>
+    </details>
+    <details class="card h-more">
+      <summary>目標和資料管理</summary>
+      <form id="hGoalForm" class="h-form" autocomplete="off">
+        <label>每天配戴 <input type="number" name="wear" min="5" max="600" step="5"> 分鐘</label>
+        <label>每天深呼吸 <input type="number" name="breath" min="1" max="20" step="1"> 次</label>
+      </form>
+      <div class="row">
+        <button type="button" class="btn" id="hCsv">下載全部紀錄（CSV）</button>
+        <button type="button" class="btn" id="hClear">清除全部紀錄</button>
+      </div>
+      <p class="muted small" id="hClearNote" role="status">紀錄只存在這個瀏覽器和你的螢幕裡，不會上傳。</p>
+      <p class="muted small">在螢幕上，從角色旁邊往左滑就能看今天、本週、本月的簡易版；也可以在「螢幕設定」把 BOOT 鍵設成健康紀錄。</p>
+    </details>
+    <p class="muted small h-foot">心率是配戴時測到的數字。變化程度是和你自己的基準比，平穩、有變化、變化明顯都不代表特定情緒，也不能用來診斷。這套裝置沒有測步數和睡眠的感測器，所以沒有這兩項。</p>
+  </main>
+
   <!-- 螢幕設定：亮度、顏色、提醒這些；角色、配件、背景在主畫面搭配 -->
-  <main class="screen-page hidden" id="screenPage">
+  <main class="screen-page hidden" id="screenPage" data-page-of="screen">
     <section class="card screen-preview-card">
       <h2>目前搭配預覽</h2>
       <canvas id="screenPreview" class="screen-preview" role="img" aria-label="目前搭配在圓形螢幕上的預覽"></canvas>
@@ -319,6 +399,6 @@
     ・ 115-1 類比電子學實務 第一組
   </footer>
 
-  <script type="module" src="js/main.js?v=10"></script>
+  <script type="module" src="js/main.js?v=11"></script>
 </body>
 </html>

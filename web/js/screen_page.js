@@ -1,6 +1,8 @@
 // 圓形螢幕動作預覽（screen.html）：跑螢幕那份程式（screen_sim.js），看九隻角色的動作、觸碰反應和各種場景。
 // 角色素材（screen/*.bin）和「同步到變身器螢幕」傳的是同一種，事先拍好，打開才不用等。
 // 改了螢幕韌體要重跑 tools/screen_sim/build.sh；改了角色、配件或 screen_moves.js 要重跑 tools/screen_sim/packs.js。
+import { localSec } from './health_log.js';
+
 const $ = (id) => document.getElementById(id);
 const SCR = 466, MID = SCR / 2;
 // 每隻角色：原地歪頭時的樣子、招牌動作
@@ -50,7 +52,17 @@ const SCENES = [
   ['13 伸展提醒', (s) => { sendSettings(s); const from = s.time; calm(s); skip(s, STRETCH_MIN * 60 + 0.5 - (s.time - from) / 1000); }],
   ['14 點角色', (s) => { calm(s); tap(s); }],
   ['15 長按重新認識', (s) => { calm(s); s._sim_touch(MID, 260, 1); skip(s, 1.7); s._sim_touch(MID, 260, 0); skip(s, 0.1); }],
+  ['健康紀錄：今天', (s) => health(s, 1)],
+  ['健康紀錄：本週', (s) => health(s, 2)],
+  ['健康紀錄：本月', (s) => health(s, 3)],
 ];
+const HEALTH = SCENES.length - 3;   // 健康紀錄從第幾個場景開始
+// 健康紀錄用示範資料；真的螢幕由網頁對時後，顯示自己記下來的
+function health(s, page) {
+  s.ccall('sim_serial', null, ['string'], [JSON.stringify({ cmd: 'clock', now: localSec(), demo: true })]);
+  calm(s);
+  s._sim_page(page);
+}
 
 const sims = [], packs = new Map();
 let pet = PETS[0], wear = true, eco = false, pair = true, slow = false, busy = true, rev = 0, demo = null, job = 0;
@@ -67,7 +79,7 @@ function step(s, ms) {
   s._sim_step(ms);
 }
 function skip(s, sec) { s._sim_skip(1); for (let i = 0; i < sec * 50; i++) step(s, 20); s._sim_skip(0); }
-function fresh(s) { s.board = 0; skip(s, 3.2); Object.assign(s, { board: 1, finger: 1, bpm: 70, gsr: 0 }); }   // 剛接上感測器、剛放手指
+function fresh(s) { s._sim_page(0); s.board = 0; skip(s, 3.2); Object.assign(s, { board: 1, finger: 1, bpm: 70, gsr: 0 }); }   // 剛接上感測器、剛放手指
 function calm(s) { fresh(s); skip(s, 19); }                                                                     // 建立好基準、訊號平穩
 function tap(s) { s._sim_touch(MID, 260, 1); skip(s, 0.08); s._sim_touch(MID, 260, 0); skip(s, 0.06); }
 function sendSettings(s) {
@@ -159,7 +171,7 @@ function buttons(box, names, click) {
 function doMove(i) {
   if (busy) return;
   // 動作和場景分開看：先回到沒接感測器的待機
-  if (sims[0].board) { for (const s of sims) { s.board = 0; skip(s, 3.4); } markScene(-1); }
+  if (sims[0].board || sims[0]._sim_page(-1)) { for (const s of sims) { s._sim_page(0); s.board = 0; skip(s, 3.4); } markScene(-1); }
   demo = null;
   sims[0]._sim_touch(0, 0, 0);
   const [, run, text] = MOVES[i];
@@ -171,7 +183,7 @@ function doScene(i) {
   demo = null;
   for (const s of sims) SCENES[i][1](s);
   markScene(i);
-  $('state').textContent = '';
+  $('state').textContent = i >= HEALTH ? '左右滑換頁，點一下到下一頁，30 秒沒碰會自己回到角色。這是示範資料。' : '';
 }
 buttons('pets', PETS.map((p) => p.name), (i) => { if (!sims.length || pet === PETS[i]) return; pet = PETS[i]; markScene(-1); change(); });
 [...$('pets').children].forEach((b, i) => { b.dataset.id = PETS[i].id; });
@@ -211,7 +223,8 @@ try {
   }
   await change();
   requestAnimationFrame(frame);
-  if (!matchMedia('(prefers-reduced-motion: reduce)').matches) doMove(0);
+  if (location.hash === '#health') { pair = false; show(); doScene(HEALTH); }
+  else if (!matchMedia('(prefers-reduced-motion: reduce)').matches) doMove(0);
 } catch (err) {
   console.error(err);
   $('load').textContent = '這個瀏覽器無法執行預覽';

@@ -43,6 +43,7 @@ export const BUTTONS = {
   breath: '開始／停止深呼吸引導',
   base: '重新建立基準（沒連感測器時切換模擬數值）',
   eco: '省電模式開關',
+  health: '健康紀錄（今天 → 本週 → 本月）',
 };
 
 // 預設值和 firmware/amoled_beibei/config.h 相同

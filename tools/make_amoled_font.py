@@ -30,8 +30,8 @@ CANDIDATES = [
     '/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc',       # Linux
 ]
 
-# 字型大小（像素）：S 用在對話框與狀態，L 用在大數字
-SIZES = {'S': 24, 'L': 36}
+# 字型大小（像素）：S 用在對話框與狀態，L 用在大數字，X 用在健康紀錄的心率
+SIZES = {'S': 24, 'L': 36, 'X': 72}
 ASCII = ''.join(chr(c) for c in range(0x20, 0x7F))
 L_CHARS = '0123456789.-'
 

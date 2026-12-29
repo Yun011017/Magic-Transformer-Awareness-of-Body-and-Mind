@@ -266,6 +266,7 @@ void feedbackUpdate() {
 // 螢幕連上時送 {"cmd":"hello","device":"amoled","settingsRev":N}：板子存的比較新就推給它
 // 螢幕套用後送 {"cmd":"settingsAck","rev":N}：轉告網頁
 // 網頁送 {"cmd":"getScreen"}：回報螢幕狀態
+// 網頁送 {"cmd":"clock"}、{"cmd":"health"}：對時、要健康紀錄，轉給螢幕（螢幕的 health_log.h）
 #define SETTINGS_FILE "/settings.json"
 #define SETTINGS_MAX_LEN 2048
 String settingsJson;          // 最新的設定（原封不動轉發）
@@ -293,6 +294,15 @@ void saveSettings(const String& json) {
   if (!f) { Serial.println("# settings save failed"); return; }
   f.print(json);
   f.close();
+}
+
+// 網頁最後一次對時的訊息；轉給螢幕時換成現在的時間
+String clockMsg;
+uint32_t clockAt = 0;
+String clockNow() {
+  int a = clockMsg.indexOf("\"now\":") + 6, b = a;
+  while (b < (int)clockMsg.length() && isDigit(clockMsg[b])) b++;
+  return clockMsg.substring(0, a) + String(jsonUInt(clockMsg, "\"now\":") + (millis() - clockAt) / 1000) + clockMsg.substring(b);
 }
 
 String screenStatusJson() {
@@ -325,8 +335,12 @@ void onWsEvent(AsyncWebSocket* server, AsyncWebSocketClient* client, AwsEventTyp
         lookAt = millis();
         if (screenClientId) ws.text(screenClientId, msg);   // 穿搭素材分塊轉給螢幕
         else client->text(screenStatusJson());
-      } else if (client->id() == screenClientId && msg.startsWith("{\"evt\":\"lookAck\",")) {
+      } else if (client->id() == screenClientId && (msg.startsWith("{\"evt\":\"lookAck\",") || msg.startsWith("{\"evt\":\"health\","))) {
         ws.textAll(msg);
+      } else if (msg.startsWith("{\"cmd\":\"clock\",") || msg.startsWith("{\"cmd\":\"health\",")) {
+        // 健康紀錄存在螢幕：網頁對時、要紀錄都轉給它。時間自己也記著，螢幕重開時再告訴它
+        if (msg[8] == 'c') { clockMsg = msg; clockAt = millis(); }
+        if (screenClientId) ws.text(screenClientId, msg);
       } else if (msg.indexOf("\"cmd\":\"baseline\"") >= 0) {
         baseline.request();                                 // 網頁或螢幕送來 {"cmd":"baseline"}
       } else if (msg.indexOf("\"cmd\":\"settings\"") >= 0) {
@@ -345,6 +359,7 @@ void onWsEvent(AsyncWebSocket* server, AsyncWebSocketClient* client, AwsEventTyp
         Serial.printf("# screen online (client %u, settings rev %u)\n", screenClientId, screenRev);
         // 只補送比螢幕手上更新的設定（螢幕可能已經用 USB 直接收到更新的版本）
         if (settingsJson.length() && settingsRev > screenRev) client->text(settingsJson);
+        if (clockMsg.length()) client->text(clockNow());
         ws.textAll(screenStatusJson());
       } else if (msg.indexOf("\"cmd\":\"settingsAck\"") >= 0) {
         screenRev = jsonUInt(msg, "\"rev\":");
