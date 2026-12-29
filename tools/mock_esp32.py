@@ -10,6 +10,7 @@
     python tools/mock_esp32.py --bpm 120 --gsr 2
     python tools/mock_esp32.py --settle 60             # 模擬剛開機，指套還在暖機
     python tools/mock_esp32.py --fake-screen           # 再假裝有一塊圓形螢幕連著（測「套用設定」和「同步到變身器螢幕」）
+    python tools/mock_esp32.py --tense 20 --fake-screen  # 第 30～75 秒心率多 20 下、膚電差 0.15 V（測「情境探索」的建議和一起帶練習）
     python tools/mock_esp32.py --fake-screen-after 20  # 螢幕 20 秒後才上線（測離線 → 自動補同步）
 然後打開 http://localhost:8080
 
@@ -93,6 +94,29 @@ def fake_screen_receive(rev):
     threading.Thread(target=ack, daemon=True).start()
 
 
+CARE = {"what": ""}
+CARE_SEC = {"breath": 36, "shoulder": 45, "feet": 28, "hug": 12, "joy": 7, "rest": 180}
+
+
+def fake_care(o):
+    """假螢幕 2.4：網頁帶的練習，回報 run／pause／done／off。"""
+    if not SCREEN["online"] or ARGS.old_screen:
+        return
+    def tell(stage):
+        print(f"假螢幕：練習 {CARE['what']} {stage}")
+        broadcast(json.dumps({"evt": "health", "care": stage, "what": CARE["what"]}))
+    c = o["care"]
+    CARE["id"] = CARE.get("id", 0) + 1       # 之前排的 done 作廢
+    if c in ("pause", "resume", "stop"):
+        tell({"pause": "pause", "resume": "run", "stop": "off"}[c])
+        return
+    CARE["what"] = c
+    tell("run")
+    if c in CARE_SEC:
+        me = CARE["id"]
+        threading.Timer(CARE_SEC[c], lambda: CARE["id"] == me and tell("done")).start()
+
+
 def fake_screen_come_online(delay):
     def run():
         time.sleep(delay)
@@ -159,8 +183,7 @@ class Handler(SimpleHTTPRequestHandler):
         try:
             while True:
                 t = time.time() - t0
-                freq = ARGS.bpm / 60
-                phase = (t * freq) % 1
+                phase = (t * ARGS.bpm / 60) % 1
                 if phase < last_phase:
                     beats += 1
                 last_phase = phase
@@ -168,6 +191,11 @@ class Handler(SimpleHTTPRequestHandler):
                 ppg = 430 + 211 * wave + random.uniform(-4, 4)
                 # 每 20 秒讓 GSR 上升一段，方便看到寵物變化
                 target = ARGS.gsr * (3 if (t % 40) > 20 else 1)
+                bpm = ARGS.bpm
+                if ARGS.tense:
+                    high = 30 < t < 75
+                    target = ARGS.gsr - (0.15 if high else 0)
+                    bpm += ARGS.tense if high else 0
                 gsr += (target - gsr) * (1 - math.exp(-0.04))
                 settle = max(0, math.ceil(ARGS.settle - (time.time() - STARTED)))
                 worn = t > 3
@@ -185,7 +213,7 @@ class Handler(SimpleHTTPRequestHandler):
                     "worn": int(worn), "base": base, "bv": round(base_v, 3) if base == 3 else 0,
                     "bp": min(100, int((since - 10) * 10)) if base >= 2 else 0, "hb": beats,
                     "t": int(t * 1000), "ppg": round(ppg, 1), "gsr": round(gsr, 4),
-                    "pulse": 1 if wave > 0.8 else 0, "bpm": ARGS.bpm, "beats": beats, "level": 2 if diff >= 0.10 else 1 if diff >= 0.04 else 0, "settle": settle,
+                    "pulse": 1 if wave > 0.8 else 0, "bpm": bpm, "beats": beats, "level": 2 if diff >= 0.10 else 1 if diff >= 0.04 else 0, "settle": settle,
                 }
                 if not self.send_text(json.dumps(frame)):
                     break
@@ -238,6 +266,8 @@ class Handler(SimpleHTTPRequestHandler):
             if nxt == 3 * 160 * 160:
                 print("假螢幕：收到整套穿搭")
             broadcast(json.dumps({"evt": "lookAck", "id": o.get("id"), "next": nxt}))
+        elif cmd == "health" and "care" in o:
+            fake_care(o)
         elif cmd == "getScreen":
             self.send_text(screen_status())
         elif cmd == "baseline":
@@ -257,6 +287,8 @@ def main():
     p.add_argument("--settle", type=float, default=0, help="剛開機時指套還要幾秒才穩定（測倒數）")
     p.add_argument("--bpm", type=float, default=72)
     p.add_argument("--gsr", type=float, default=0.5)
+    p.add_argument("--tense", type=float, default=0, metavar="BPM", help="第 30～75 秒模擬心率加快這麼多下、膚電也變化")
+    p.add_argument("--old-screen", action="store_true", help="假螢幕是 2.3 以下的程式，不會帶練習")
     p.add_argument("--fake-screen", action="store_true", help="假裝有一塊圓形螢幕連著，收到設定就回 ack")
     p.add_argument("--fake-screen-after", type=float, metavar="秒", help="假螢幕過幾秒才上線")
     ARGS = p.parse_args()
