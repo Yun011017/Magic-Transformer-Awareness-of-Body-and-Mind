@@ -154,6 +154,8 @@ class Handler(SimpleHTTPRequestHandler):
         beats = 0
         last_phase = 0.0
         gsr = ARGS.gsr
+        ready = None      # 戴好的時間（暖機完才開始算），之後照韌體：等穩定 10 秒 → 記錄 10 秒 → 完成
+        base_v, total = 0.0, []
         try:
             while True:
                 t = time.time() - t0
@@ -167,9 +169,23 @@ class Handler(SimpleHTTPRequestHandler):
                 # 每 20 秒讓 GSR 上升一段，方便看到寵物變化
                 target = ARGS.gsr * (3 if (t % 40) > 20 else 1)
                 gsr += (target - gsr) * (1 - math.exp(-0.04))
+                settle = max(0, math.ceil(ARGS.settle - (time.time() - STARTED)))
+                worn = t > 3
+                if BOARD.get("again") and not settle:
+                    BOARD["again"], ready, total = False, t - 10, []
+                if ready is None and worn and not settle:
+                    ready, total = t, []
+                since = t - ready if ready is not None else 0
+                base = 0 if not worn else 1 if ready is None or since < 10 else 2 if since < 20 else 3
+                if base == 2:
+                    total.append(gsr)
+                    base_v = sum(total) / len(total)
+                diff = abs(gsr - base_v) if base == 3 else 0
                 frame = {
+                    "worn": int(worn), "base": base, "bv": round(base_v, 3) if base == 3 else 0,
+                    "bp": min(100, int((since - 10) * 10)) if base >= 2 else 0, "hb": beats,
                     "t": int(t * 1000), "ppg": round(ppg, 1), "gsr": round(gsr, 4),
-                    "pulse": 1 if wave > 0.8 else 0, "bpm": ARGS.bpm, "beats": beats, "level": 0, "settle": max(0, math.ceil(ARGS.settle - (time.time() - STARTED))),
+                    "pulse": 1 if wave > 0.8 else 0, "bpm": ARGS.bpm, "beats": beats, "level": 2 if diff >= 0.10 else 1 if diff >= 0.04 else 0, "settle": settle,
                 }
                 if not self.send_text(json.dumps(frame)):
                     break
@@ -225,6 +241,7 @@ class Handler(SimpleHTTPRequestHandler):
         elif cmd == "getScreen":
             self.send_text(screen_status())
         elif cmd == "baseline":
+            BOARD["again"] = True
             print("網頁要求重新建立基準")
 
 

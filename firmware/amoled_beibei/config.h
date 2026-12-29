@@ -13,7 +13,9 @@
 #define SENSOR_PORT 80
 #define SENSOR_PATH "/ws"
 
-// ---------- 訊號分析（和網頁 web/js/signal.js 相同）----------
+#define SENSOR_LOST_MS 10000      // 超過這段時間沒收到資料才算斷線，之前先保留畫面
+
+// ---------- 訊號分析（只給模擬數值和舊版感測器板用；新版由感測器板判斷）----------
 #define NO_BEAT_TIMEOUT_MS 3000   // 超過這段時間沒心跳 = 手指離開
 #define BOARD_HOLD_MS 30000       // 感測器板還有心率時，漏拍最多容許多久（和 HR_HOLD_WORN_MS 相同）
 #define BASELINE_MS 10000         // 建立基準的時間
@@ -55,6 +57,8 @@
 #define TP_RST   16
 #define TOUCH_ADDR 0x15   // CST820
 #define BOOT_BTN 0
+#define BTN_HOLD_MS 1000     // 按住多久算長按
+#define BTN_DOUBLE_MS 350    // 放開後多久內再按算按兩下
 #define LED_PIN  5
 
 // ---------- 聲音（ES8311 音訊晶片 + 功放，喇叭接板上的 MX1.25 喇叭座）----------

@@ -16,14 +16,17 @@
         "three/addons/": "./vendor/addons/",
         "./js/backgrounds.js": "./js/backgrounds.js?v=2",
         "./js/pet3d.js": "./js/pet3d.js?v=4",
-        "./js/screen_settings.js": "./js/screen_settings.js?v=3",
+        "./js/signal.js": "./js/signal.js?v=2",
+        "./js/sources.js": "./js/sources.js?v=2",
+        "./js/screen_settings.js": "./js/screen_settings.js?v=4",
         "./js/screen_preview.js": "./js/screen_preview.js?v=3",
-        "./js/screen_live.js": "./js/screen_live.js?v=2",
+        "./js/screen_live.js": "./js/screen_live.js?v=3",
         "./js/screen_usb.js": "./js/screen_usb.js?v=2",
         "./js/screen_appearance.js": "./js/screen_appearance.js?v=5",
         "./js/pets/core.js": "./js/pets/core.js?v=6",
-        "./js/pets/accessories.js": "./js/pets/accessories.js?v=9",
-        "./js/pets/fantasy.js": "./js/pets/fantasy.js?v=4",
+        "./js/pets/accessories.js": "./js/pets/accessories.js?v=10",
+        "./js/pets/festival.js": "./js/pets/festival.js?v=1",
+        "./js/pets/fantasy.js": "./js/pets/fantasy.js?v=5",
         "./js/pets/layers.js": "./js/pets/layers.js?v=2",
         "./js/pets/fit.js": "./js/pets/fit.js?v=7",
         "./js/pets/refit.js": "./js/pets/refit.js?v=3",
@@ -256,6 +259,15 @@
           <p id="sndNote" class="note hidden"></p>
         </details>
         <details class="group" data-fold>
+          <summary>按鈕</summary>
+          <p class="field">螢幕側邊的 BOOT 鍵</p>
+          <label>短按 <select name="btnTap"></select></label>
+          <label>按兩下 <select name="btnDbl"></select></label>
+          <label>長按 1 秒 <select name="btnHold"></select></label>
+          <p class="muted small">另一顆 PWR 是電源鍵，功能不能改。用按鈕改的聲音、音量、亮度和省電會存在螢幕上；之後在這裡按「套用設定」，會以這一頁為準。</p>
+          <p id="btnNote" class="note hidden">這塊螢幕的程式還不能自訂按鈕，更新到 1.6 版後才有作用。</p>
+        </details>
+        <details class="group" data-fold>
           <summary>電源管理</summary>
           <label class="inline"><input type="checkbox" name="eco"> 省電模式</label>
           <p class="muted small">開啟時背景暫時變純黑、亮度最多 30%；關掉就恢復你選的背景和亮度。</p>
@@ -306,6 +318,6 @@
     ・ 115-1 類比電子學實務 第一組
   </footer>
 
-  <script type="module" src="js/main.js?v=9"></script>
+  <script type="module" src="js/main.js?v=10"></script>
 </body>
 </html>

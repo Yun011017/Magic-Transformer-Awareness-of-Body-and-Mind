@@ -26,6 +26,8 @@ export class SignalState {
     this.settle = 0;        // 剛開機時，指套電壓還要幾秒才穩定（0 = 已穩定）
     this.baseline = null;   // {bpm, gsr}
     this.collecting = null; // 建立基準中：{start, bpm:[], gsr:[]}
+    this.board = null;      // 感測器板的判斷 {worn, base, gsr, level, hb}；有的話就照它的，不自己算
+    this.boardDone = false; // 板子剛完成基準，等畫面處理
     this.scenario = null;
     this.listeners = { beat: [] };
     this.lastHistoryAt = 0;
@@ -39,7 +41,10 @@ export class SignalState {
     // --- 心跳偵測：使用 LM393 比較器的數位脈衝（上升緣） ---
     // ESP32 以中斷計數心跳並傳 beats；有 beats 就用計數變化判斷，不會因為傳輸頻率漏掉短脈衝
     let isBeat;
-    if (f.beats !== undefined) {
+    const hb = f.board?.hb;
+    if (hb !== undefined) {
+      isBeat = this.board?.hb !== undefined && hb !== this.board.hb;   // 和馬達、燈環同一拍
+    } else if (f.beats !== undefined) {
       isBeat = this.lastBeats !== undefined && f.beats !== this.lastBeats;
       this.lastBeats = f.beats;
     } else {
@@ -74,6 +79,7 @@ export class SignalState {
     while (this.gsr.length && t - this.gsr[0].t > 60000) this.gsr.shift();
 
     // --- 建立基準 ---
+    this.readBoard(f.board);
     if (this.collecting) {
       if (this.bpm) this.collecting.bpm.push(this.bpm);
       this.collecting.gsr.push(this.gsrNow);
@@ -92,6 +98,18 @@ export class SignalState {
     }
   }
 
+  // base：0 沒有、1 等穩定、2 正在記錄、3 完成
+  readBoard(b) {
+    const was = this.board;
+    this.board = b || null;
+    if (!b) return;
+    if (b.base === 2 && was?.base !== 2) this.startBaseline();
+    if (b.base === 3 && this.collecting) this.boardDone = true;
+    else if (b.base === 3 && !this.boardDone && this.baseline?.gsr !== b.gsr) this.baseline = { bpm: this.bpm, gsr: b.gsr };   // 打開網頁前就建立好了
+    if (b.base < 2) { this.collecting = null; this.boardDone = false; }
+    if (b.base < 3) this.baseline = null;
+  }
+
   startBaseline() {
     this.collecting = { start: performance.now(), bpm: [], gsr: [] };
   }
@@ -103,14 +121,16 @@ export class SignalState {
 
   // 回傳 true 表示基準剛建立完成
   updateBaseline() {
-    if (!this.collecting || this.baselineProgress() < 1) return false;
+    if (!this.collecting || (this.board ? !this.boardDone : this.baselineProgress() < 1)) return false;
     const mean = (a) => (a.length ? a.reduce((s, x) => s + x, 0) / a.length : null);
-    this.baseline = { bpm: mean(this.collecting.bpm), gsr: mean(this.collecting.gsr) };
+    this.baseline = { bpm: mean(this.collecting.bpm), gsr: this.board ? this.board.gsr : mean(this.collecting.gsr) };
+    this.boardDone = false;
     this.collecting = null;
     return true;
   }
 
   fingerOn() {
+    if (this.board) return this.board.worn;
     if (!this.lastBeatAt) return false;
     // 板子還有可靠的心率，就算漏幾拍也當作手指還在
     const timeout = this.boardBpm && this.bpm ? CONFIG.boardHoldMs : CONFIG.noBeatTimeoutMs;
@@ -126,6 +146,7 @@ export class SignalState {
   level() {
     const d = this.gsrDelta();
     if (d === null) return 0;
+    if (this.board) return this.board.level;
     const a = Math.abs(d);
     if (a >= CONFIG.gsrLevels[1]) return 2;
     if (a >= CONFIG.gsrLevels[0]) return 1;
