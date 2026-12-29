@@ -16,17 +16,10 @@ import { LookState, LOOK_TEXT, lookSig } from './look_state.js';
 import { mountOutfitPanel } from './pets/outfit_ui.js';
 import { mountFavorites } from './pets/favorites.js';
 import { mountHealth } from './health_page.js';
+import { mountExplore, planName } from './explore.js';
 import { sound, attachPet, mountSoundControl, mountShow, mountTaps } from './sound/game.js';
 
 const $ = (id) => document.getElementById(id);
-
-const SCENARIOS = {
-  breath: { name: '深呼吸', rounds: 3 },   // 節奏和螢幕設定的呼吸引導相同，見 breathStep()
-  happy: { name: '想開心的事', prompts: ['閉上眼睛，想一件最近讓你開心的事', '那時候你在哪裡？身邊有誰？', '感受一下現在身體的感覺'] },
-  math: { name: '心算挑戰', prompts: ['從 100 開始，每次減 7：100、93…', '繼續往下算，不要停！', '快到了，加油！'] },
-  music: { name: '聽音樂', prompts: ['播放一段你喜歡的音樂', '跟著節奏感受身體', '注意寶石顏色的變化'] },
-};
-const SCENARIO_MS = 30000;
 
 const state = new SignalState();
 const pet = new Pet3D($('petCanvas'));
@@ -38,7 +31,6 @@ let source = null;
 let lastSay = '';
 let lineHold = 0;  // 在這個時間之前，對白不會被一般狀態覆蓋
 let phase = 'baseline';
-let scenarioRun = null; // {key, start}
 const scenarioResults = {}; // key -> {bpm, gsrDelta}
 
 // ---------- 訊號來源 ----------
@@ -240,52 +232,30 @@ function baselineStarted() {
   $('baselineInfo').textContent = '記錄中，請保持放鬆…';
 }
 
-// ---------- 3. 情境探索 ----------
-document.querySelectorAll('[data-scenario]').forEach((b) => b.addEventListener('click', () => {
-  if (!state.baseline) { say('請先完成「建立基準」喔！'); setPhase('baseline'); return; }
-  if (scenarioRun?.key === 'breath') sound.stop();
-  scenarioRun = { key: b.dataset.scenario, start: performance.now(), bpm: [], gsr: [] };
-  state.scenario = scenarioRun.key;
-  document.querySelectorAll('[data-scenario]').forEach((x) => x.classList.toggle('active', x === b));
-}));
-
-// 深呼吸：吸、停、吐照螢幕設定選的節奏；換階段的那一刻出聲
-function breathStep(sc, run) {
-  const { ms } = BREATHS[screenSettings.breath], cycle = ms.reduce((a, b) => a + b, 0);
-  run.ms = cycle * sc.rounds;
-  let t = Math.min(performance.now() - run.start, run.ms - 1) % cycle, i = 0;
-  while (t >= ms[i]) t -= ms[i++];
-  if (run.step !== i) {
-    run.step = i;
-    if (i === 0 || i === 2) sound.play(`sys.${i ? 'out' : 'in'}${ms[i]}`);
-  }
-  return `${['慢慢吸氣', '停住', '慢慢吐氣', '停住'][i]} ${ms[i] / 1000} 秒…`;
-}
-
-function updateScenario() {
-  if (!scenarioRun) return;
-  const sc = SCENARIOS[scenarioRun.key], breath = scenarioRun.key === 'breath' && breathStep(sc, scenarioRun);
-  const total = scenarioRun.ms || SCENARIO_MS, k = (performance.now() - scenarioRun.start) / total;
-  $('scenarioBar').style.width = `${Math.min(100, k * 100)}%`;
-  $('scenarioPrompt').textContent = breath || sc.prompts[Math.min(sc.prompts.length - 1, Math.floor(k * sc.prompts.length))];
-  if (state.bpm) scenarioRun.bpm.push(state.bpm);
-  const d = state.gsrDelta();
-  if (d !== null) scenarioRun.gsr.push(d);
-  $('scenarioInfo').textContent = `「${sc.name}」進行中，剩 ${Math.max(0, Math.ceil((1 - k) * total / 1000))} 秒`;
-  if (k >= 1) {
-    const mean = (a) => (a.length ? a.reduce((s, x) => s + x, 0) / a.length : null);
-    const maxAbs = (a) => (a.length ? a.reduce((m, x) => (Math.abs(x) > Math.abs(m) ? x : m), 0) : null);
-    scenarioResults[scenarioRun.key] = { bpm: mean(scenarioRun.bpm), gsrMean: mean(scenarioRun.gsr), gsrPeak: maxAbs(scenarioRun.gsr) };
-    $('scenarioInfo').textContent = `「${sc.name}」完成！可以再試其他情境，或到「結果回顧」看看。`;
+// ---------- 3. 情境探索（explore.js）：依狀態給建議，和圓形螢幕一起帶練習 ----------
+const explore = mountExplore({
+  state, sound,
+  breathMs: () => BREATHS[screenSettings.breath].ms,
+  phase: () => phase,
+  go(p) { setLookOpen(false); setPhase(p); },
+  onPout: (fn) => pet.stage.on('move', (kind, auto) => { if (kind === 'pout' && !auto) fn(); }),
+  screen: { on: () => !lookBusy && (usb.connected || viaWifi()), send: sendScreen },
+  started() { lineHold = 0; },
+  done({ key, name, linked, result }) {
+    lineHold = 0;
+    if (!key) return;
+    scenarioResults[key] = result;
     pet.celebrate();
-    if (breath && sensorOn()) health.breathDone();
-    sound.play(breath ? 'sys.calm' : 'sys.base');
-    holdLine(`「${sc.name}」完成！你好棒～`, 3000);
-    $('scenarioPrompt').textContent = '';
-    document.querySelectorAll('[data-scenario]').forEach((x) => x.classList.remove('active'));
-    scenarioRun = null;
-    state.scenario = null;
-  }
+    if (key === 'breath' && sensorOn() && !linked) health.breathDone();   // 螢幕一起做的，由螢幕記
+    if (!(linked && sound.screenPlays())) sound.play(key === 'breath' ? 'sys.calm' : 'sys.base');
+    holdLine(`「${name}」完成！你好棒～`, 3000);
+  },
+});
+// 送一筆給圓形螢幕：有 USB 走 USB，不然經感測器板
+function sendScreen(m) {
+  if (lookBusy) return false;
+  if (usb.connected) { usb.write(m).catch(() => {}); return true; }
+  return viaWifi() && !!source.send?.(m);
 }
 
 // ---------- 4. 結果回顧 ----------
@@ -298,7 +268,7 @@ function renderSummary() {
   if (!b) { el.innerHTML = '<p class="muted">尚未建立基準。</p>'; drawHistory($('historyChart'), state.history, {}); return; }
   const bpms = state.history.map((h) => h.bpm).filter(Boolean);
   const rows = Object.entries(scenarioResults).map(([k, r]) => `
-    <tr><td>${SCENARIOS[k].name}</td><td>${fmtBpm(r.bpm)}${r.bpm && b.bpm ? `（${r.bpm - b.bpm >= 0 ? '+' : ''}${(r.bpm - b.bpm).toFixed(0)}）` : ''}</td>
+    <tr><td>${planName(k)}</td><td>${fmtBpm(r.bpm)}${r.bpm && b.bpm ? `（${r.bpm - b.bpm >= 0 ? '+' : ''}${(r.bpm - b.bpm).toFixed(0)}）` : ''}</td>
     <td>${fmtPct(r.gsrMean)}</td><td>${fmtPct(r.gsrPeak)}</td></tr>`).join('');
   el.innerHTML = `
     <ul class="stats">
@@ -311,7 +281,7 @@ function renderSummary() {
       : '<p class="muted">還沒有完成的情境探索。</p>'}
     <p class="muted">這些數字描述的是身體訊號相對於你自己基準的變化，不代表特定情緒。</p>`;
   const used = {};
-  for (const k of Object.keys(scenarioResults)) used[k] = SCENARIOS[k].name;
+  for (const k of Object.keys(scenarioResults)) used[k] = planName(k);
   drawHistory($('historyChart'), state.history, used);
 }
 
@@ -344,12 +314,12 @@ function rotate(arr) { return arr[Math.floor(performance.now() / 6000) % arr.len
 function petLine() {
   const L = pet.character.lines;
   if (!source) return '按右上角「連線」開始。';
+  if (explore.text) return explore.text;   // 練習中：角色也說這一步
   if (!state.fingerOn()) return rotate(L.sleep);
   if (state.collecting) return '正在認識你…保持放鬆 ✨';
   if (!state.baseline && state.settle > 0) return '指套正在暖機，等倒數完就能建立基準喔！';
   if (!state.baseline && state.board) return '先放鬆一下，等心跳穩定，就會自動建立基準。';
   if (!state.baseline) return '共鳴連結成功！按「開始建立基準」吧。';
-  if (scenarioRun) return SCENARIOS[scenarioRun.key].name + '中…我在感受你的身體訊號';
   return rotate([L.calm, L.alert, L.comfort][state.level()]);
 }
 
@@ -371,17 +341,17 @@ function tick() {
     $('baselineInfo').textContent = `基準完成：心率 ${fmtBpm(b.bpm)} BPM、GSR ${b.gsr.toFixed(2)} V`;
     baselineText = '重新建立基準';
     document.querySelector('[data-phase=baseline]').classList.add('done');
-    setTimeout(() => setPhase('perception'), 800);   // 正在搭配或同步時只換步驟，不會收起搭配
+    setTimeout(() => { if (phase === 'baseline') setPhase('perception'); }, 800);   // 感測器板會自己重建基準，已經在別的步驟就不要跳走。正在搭配或同步時只換步驟，不會收起搭配
     pet.celebrate();
     sound.sys('base');
     holdLine('基準建立好了！我記住你了 ✨', 3000);
   }
   $('baselineBar').style.width = `${state.baselineProgress() * 100}%`;
-  updateScenario();
+  explore.tick(now);
 
-  pet.setState({ intensity: state.intensity(), bpm: state.bpm, active: state.fingerOn(), waiting: !!source && !state.fingerOn(), level: state.level(), scenario: scenarioRun?.key });
+  pet.setState({ intensity: state.intensity(), bpm: state.bpm, active: state.fingerOn(), waiting: !!source && !state.fingerOn(), level: state.level(), scenario: ['hug', 'joy'].includes(explore.key) ? 'happy' : explore.key });
 
-  pet.stage.quiet = state.collecting || scenarioRun?.key === 'breath'; // 這時要放鬆，角色不自動表演
+  pet.stage.quiet = state.collecting || explore.calm; // 這時要放鬆，角色不自動表演
   // 接真的板子時只用心跳脈衝（GPIO6）畫節奏；模擬訊號才有完整的 PPG 波形
   const ppgNow = state.ppg.length ? state.ppg[state.ppg.length - 1].t : now;
   if (source instanceof SimSource) drawPpg($('ppgChart'), state.ppg, ppgNow);
@@ -582,16 +552,18 @@ $('usbBtn').addEventListener('click', async () => {
 });
 
 let lookListener = null, lookLink = '';   // 傳穿搭時接收螢幕回覆；只聽正在用的那條線（usb／wifi）
-usb.onLine = (o) => { if (o.evt === 'health') health.onScreen(o); else if (lookLink === 'usb') lookListener?.(o); };
+usb.onLine = (o) => { if (o.evt === 'health') onScreenHealth(o); else if (lookLink === 'usb') lookListener?.(o); };
 usb.onClose = () => {
   if (!viaWifi()) screenEco = undefined;
   renderLink();
   if (lookLink === 'usb') lookListener?.({ evt: 'closed' });
 };
 
+// 有 care 的是「螢幕練習做到哪了」，其他是健康紀錄
+const onScreenHealth = (e) => (e.care ? explore.onScreen(e) : health.onScreen(e));
 // 感測器板傳來的狀態
 function onBoardEvent(e) {
-  if (e.evt === 'health') { health.onScreen(e); return; }
+  if (e.evt === 'health') { onScreenHealth(e); return; }
   if (lookLink === 'wifi') lookListener?.(e);
   if (e.evt === 'closed') { setWifi(null); return; }
   if (e.evt === 'screen') {
@@ -611,11 +583,7 @@ const health = mountHealth({
   petName: () => pet.character.name,
   link: {
     name: () => (lookBusy ? '' : usb.connected ? 'USB' : viaWifi() ? 'Wi-Fi' : ''),
-    ask(m) {
-      if (lookBusy) return false;
-      if (usb.connected) { usb.write(m).catch(() => {}); return true; }
-      return viaWifi() && !!source.send?.(m);
-    },
+    ask: sendScreen,
     async open(say) {
       if (lookBusy) { say('', '正在同步角色，等它完成再更新'); return false; }
       if (!usbSupported()) { say('', linkHint()); return false; }
