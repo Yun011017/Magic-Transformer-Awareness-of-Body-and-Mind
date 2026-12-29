@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>圓形螢幕動作預覽｜魔法變身器</title>
+  <link rel="stylesheet" href="screen.css?v=1" />
+</head>
+<body>
+<main id="main">
+  <nav><a href="index.html">魔法變身器主頁</a><a href="pets.html">網頁版角色動作</a></nav>
+  <h1>圓形螢幕動作預覽</h1>
+  <p>這裡跑的是圓形螢幕那份程式。左邊的螢幕可以直接點、摸、拖，右邊同時播「歪頭湊近」讓你比較。</p>
+  <div class="screens">
+    <figure>
+      <div class="device"><canvas id="a" width="466" height="466" tabindex="0" aria-label="圓形螢幕，可以點、撫摸和拖曳"></canvas><div id="load" role="status">載入中…</div></div>
+      <figcaption><b id="nameA"></b><span id="tiltA"></span></figcaption>
+    </figure>
+    <figure id="right">
+      <div class="device"><canvas id="b" width="466" height="466" aria-label="歪頭湊近，比較用"></canvas></div>
+      <figcaption>歪頭湊近<span>會靠近、變大一點</span></figcaption>
+    </figure>
+  </div>
+  <p id="state" aria-live="polite"></p>
+  <div class="cols">
+    <section>
+      <h2>角色</h2><div class="row" id="pets"></div>
+      <h2>動作</h2><div class="row" id="moves"></div>
+      <h2>切換</h2>
+      <div class="row"><button id="wear">穿搭</button><button id="eco">省電模式</button><button id="pair">並排比較</button><button id="slow">慢動作</button></div>
+    </section>
+    <section>
+      <h2>直接在左邊的螢幕上試</h2>
+      <ul>
+        <li>點角色左邊或右邊的空白處，牠往那一側歪頭聽你說。</li>
+        <li>點牠一下會跳，接著演招牌動作。連點兩下多跳一次，一直戳會鼓臉抗議。</li>
+        <li>在牠身上來回摸，牠會瞇眼往手指蹭。</li>
+        <li>按住拖著走，慢慢放會回到原位；快速甩出去會碰到圓框彈回來。</li>
+        <li>放著不碰，牠每 12 到 25 秒自己做一個小動作。</li>
+      </ul>
+      <h2>螢幕上的場景</h2><div class="row" id="scenes"></div>
+      <p class="note">訊號是模擬的。動作的流暢度和觸控手感，以實際的螢幕為準。</p>
+    </section>
+  </div>
+</main>
+<script src="js/screen_sim.js?v=1" defer></script>
+<script type="module" src="js/screen_page.js?v=1"></script>
+</body>
+</html>

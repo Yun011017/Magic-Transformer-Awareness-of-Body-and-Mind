@@ -29,6 +29,7 @@ SKIP_PATHS = (
     "pets-lowpoly.html", "js/pets/lowpoly/",
     "sound-lab.html", "sound-lab.css", "js/sound/",   # 聲音試聽室：選版用，還沒接到主頁
     "js/screen_sim.js",          # 主頁「看會動的樣子」：太大，只放公開網頁
+    "screen.html", "screen.css", "screen/", "js/screen_page.js",   # 圓形螢幕動作預覽頁也要用到它
 )
 IMG_LIMIT = 36 * 1024      # 超過這個大小的 JPG 才縮小
 IMG_MAX_SIDE = 900         # 縮小後的最長邊（px）

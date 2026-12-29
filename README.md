@@ -20,6 +20,7 @@
 
 - [魔法變身器主頁](https://yun011017.github.io/Magic-Transformer-Awareness-of-Body-and-Mind/)：3D 夥伴、即時波形與四階段體驗
 - [角色試做頁](https://yun011017.github.io/Magic-Transformer-Awareness-of-Body-and-Mind/pets.html)：九款角色，可以換裝、換背景（[詳細說明](docs/pets.md)）
+- [圓形螢幕動作預覽](https://yun011017.github.io/Magic-Transformer-Awareness-of-Body-and-Mind/screen.html)：不用接螢幕，就能看九款角色在圓形螢幕上的動作、觸碰反應和各種場景
 - [3D 列印輸出平台](https://yun011017.github.io/Magic-Transformer-Awareness-of-Body-and-Mind/print.html)：把搭配好的角色匯出成 3MF、STL、STEP（[使用教學](https://yun011017.github.io/Magic-Transformer-Awareness-of-Body-and-Mind/print-guide.html)・[詳細說明](docs/print.md)）
 
 ## 實體裝置：3D 列印外殼

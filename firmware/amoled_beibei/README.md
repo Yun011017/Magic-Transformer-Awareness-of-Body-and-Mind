@@ -157,7 +157,15 @@ Arduino 的 Serial Monitor 開著時序列埠會被占用，要先關掉。用 U
 tools/screen_sim/build.sh    # 需要 Emscripten 和 arduino-cli
 ```
 
-再把 `web/js/screen_live.js` 裡的 `screen_sim.js?v=` 加一。版面位置（腳底、文字框）有改時，靜態預覽 `web/js/screen_preview.js` 也要跟著改。
+再把 `web/js/screen_live.js` 和 `web/screen.html` 裡的 `screen_sim.js?v=` 加一。版面位置（腳底、文字框）有改時，靜態預覽 `web/js/screen_preview.js` 也要跟著改。
+
+[圓形螢幕動作預覽](https://yun011017.github.io/Magic-Transformer-Awareness-of-Body-and-Mind/screen.html)（`web/screen.html`）用同一份程式，角色素材是事先拍好的 `web/screen/*.bin`。改了角色、配件或 `web/js/screen_moves.js`，要重拍：
+
+```bash
+node tools/screen_sim/packs.js    # 需要 Node.js 和 Playwright，九隻約三分鐘
+```
+
+再把 `web/js/screen_page.js` 的 `PACKS` 加一。
 
 ## 改台詞之後
 
