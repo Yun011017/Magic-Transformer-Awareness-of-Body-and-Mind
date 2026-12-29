@@ -556,9 +556,12 @@ const base64 = (bytes) => btoa(String.fromCharCode(...bytes));
 const NO_REPLY = '螢幕未回應，請確認兩塊板的連線與韌體後重試';
 const REJECTED = '螢幕無法接收素材，請重試';
 const TRIES = 5;                 // 同一塊最多送幾次
+const PATIENCE = 45000;          // Wi-Fi 斷線時，最多等多久接著傳
+const LOST = 'lost';
 
 // send(obj)：送一筆訊息（Wi-Fi 或 USB）；listen(fn)：登記接收螢幕回覆的函式
-export async function sendAppearance(send, look, listen, progress) {
+// progress(百分比, 是否在等連線)；resume：斷線後等它自己連回來，從斷掉的那一塊接著傳（Wi-Fi 用）
+export async function sendAppearance(send, look, listen, progress, resume = false) {
   let extra = false;             // 這塊螢幕收得下加長動作（回覆裡有 show）
   const newId = () => crypto.getRandomValues(new Uint32Array(1))[0] || 1;
   // 送一筆並等螢幕的下一個回覆；等不到就回傳 null。回覆的 next 小於等於 after 是之前重送留下來的，不算
@@ -566,15 +569,28 @@ export async function sendAppearance(send, look, listen, progress) {
     let timer;
     const finish = (error, next) => { clearTimeout(timer); listen(null); error ? reject(error) : resolve(next); };
     listen((e) => {
-      if (e.evt === 'closed' || (e.evt === 'screen' && !e.online)) finish(new Error('連線中斷，請重新同步'));
+      if (e.evt === 'closed' || (e.evt === 'screen' && !e.online)) resume ? finish(null, LOST) : finish(new Error('連線中斷，請重新同步'));
       else if (e.evt === 'lookAck' && e.id === msg.id && (e.next < 0 || e.next > after)) { extra ||= !!e.show; finish(null, e.next); }
     });
     timer = setTimeout(() => finish(null, null), ms);
-    if (msg.cmd) Promise.resolve(send(msg)).catch(() => finish(new Error('傳送失敗，請確認連線後重試')));
+    if (msg.cmd) Promise.resolve(send(msg)).catch(() => (resume ? finish(null, LOST) : finish(new Error('傳送失敗，請確認連線後重試'))));
+  });
+  // 等手機和螢幕都連回感測器板：每 2 秒問一次螢幕在不在
+  const waitBack = (until) => new Promise((resolve) => {
+    let timer;
+    const finish = (ok) => { clearTimeout(timer); listen(null); resolve(ok); };
+    const poll = () => {
+      if (Date.now() > until) return finish(false);
+      timer = setTimeout(poll, 2000);
+      Promise.resolve(send({ cmd: 'getScreen' })).catch(() => {});
+    };
+    listen((e) => { if (e.evt === 'screen' && e.online) finish(true); });
+    timer = setTimeout(poll, 500);
   });
 
   let data = look.pack, done = 0;
   const whole = () => look.pack.length + (extra && look.show ? look.show.length : 0);
+  const percent = (at) => Math.min(99, Math.floor((100 * (done + at)) / whole()));
   // 傳完整份。成功回傳 'ok'；第一塊就不收（舊韌體）回傳 'old'；中途兩邊對不上、要從頭再傳回傳 'again'
   const sendAll = async () => {
     const id = newId();
@@ -583,13 +599,21 @@ export async function sendAppearance(send, look, listen, progress) {
       const end = Math.min(data.length, at + CHUNK), last = end === data.length;
       const msg = { cmd: 'look', id, v: 2, total: data.length, offset: at, n: end - at, b64: base64(data.subarray(at, end)) };
       let got = false, silent = false, refused = 0, sent = 0;
+      const until = Date.now() + PATIENCE;
       while (!got) {
-        if (sent === (at ? TRIES : 3)) { if (!at) return 'old'; throw new Error(NO_REPLY); }
+        if (sent >= (at ? TRIES : 3) && !(resume && at && Date.now() < until)) { if (!at) return 'old'; throw new Error(NO_REPLY); }
         sent++; late++;
         // 最後一塊：螢幕要存檔和解壓縮，等久一點
         const ms = last ? 25000 : 2500;
         let next = await ask(msg, ms, at);
         while (next === -1 && late > 1 && sent === 1) { late--; next = await ask({ id }, ms, at); }   // 上一塊重送的回覆晚到
+        if (next === LOST) {                                  // 這一塊可能收到了，也可能沒有：連回來再送一次就知道
+          progress(percent(at), true);
+          if (!(await waitBack(until))) throw new Error('連線中斷太久，請確認兩塊板都有電、手機還連著 MagicTransformer');
+          silent = true;
+          if (!at) sent = 0;
+          continue;
+        }
         if (next === null) { silent = true; continue; }
         late--;
         if (next === end) got = true;
@@ -598,7 +622,7 @@ export async function sendAppearance(send, look, listen, progress) {
         else if (++refused === 2 || last) return at ? 'again' : 'old';
       }
       at = end;
-      progress(Math.min(99, Math.floor((100 * (done + at)) / whole())));
+      progress(percent(at));
     }
     return 'ok';
   };
@@ -609,14 +633,14 @@ export async function sendAppearance(send, look, listen, progress) {
   if (result === 'old') {
     const step = async (msg, next, ms) => {
       const got = await ask(msg, ms);
-      if (got !== next) throw new Error(got === null ? NO_REPLY : REJECTED);
+      if (got !== next) throw new Error(got === null || got === LOST ? NO_REPLY : REJECTED);
     };
     return sendLegacy(await look.legacy(), newId(), step, progress);
   }
   // 角色已經換好了。加長動作另外傳；傳不完也不影響這次同步，螢幕會演原本的招牌動作
   if (extra && look.show) {
     done = data.length; data = look.show;
-    try { if ((await sendAll()) !== 'ok') await sendAll(); } catch (err) { if (/連線中斷/.test(err.message)) throw err; console.warn('加長動作沒傳完：', err.message); }
+    try { if ((await sendAll()) !== 'ok') await sendAll(); } catch (err) { console.warn('加長動作沒傳完：', err.message); }
   }
   progress(100);
 }

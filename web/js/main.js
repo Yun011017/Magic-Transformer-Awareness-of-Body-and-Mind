@@ -699,12 +699,12 @@ async function sendLook(send) {
   const sig = currentSig(), art = await lookArt();
   let quarter = 0, at = 0;
   try {
-    await sendAppearance(send, art, (fn) => { lookListener = fn; }, (n) => {
+    await sendAppearance(send, art, (fn) => { lookListener = fn; }, (n, waiting) => {
       at = n;
-      setLookMsg('wait', `同步中 ${n}%`, n);
+      setLookMsg('wait', waiting ? `連線斷了一下，等它連回來再接著傳（${n}%）` : `同步中 ${n}%`, n);
       const q = Math.min(3, Math.floor(n / 25));
       if (q > quarter) { quarter = q; sound.play(`sys.send${q - 1}`); }
-    });
+    }, lookLink === 'wifi');
   } catch (err) {
     throw new Error(`同步失敗（停在 ${at}%）：${err.message}。沒傳完時螢幕會維持原本的樣子，這套搭配也還在。`);
   }

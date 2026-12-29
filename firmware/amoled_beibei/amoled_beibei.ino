@@ -44,7 +44,7 @@
 #include "pet_lines.h"
 #include "care_rules.h"
 
-#define FW_VERSION "2.1"
+#define FW_VERSION "2.2"
 
 #define SCR 466
 #define CX  (SCR / 2)
@@ -689,6 +689,19 @@ void pollSensor() {
     if (!wsConnected || !packId || millis() - packAt > 500 || ++waited > 40) break;
     delay(1);
   }
+}
+
+// 顧著和感測器板的連線
+void linkWatch() {
+  static uint32_t seen = 0, at = 0;
+  static bool fast = false;
+  uint32_t now = millis();
+  // 感測器板一直都有資料；連著卻很久沒收到，代表那條連線其實已經斷了（例如板子重開），重新連
+  if (!wsConnected || rxCount != seen) { seen = rxCount; at = now; }
+  else if (now - at > SENSOR_LOST_MS) { at = now; Serial.println("# link silent, reconnecting"); ws.disconnect(); }
+  // 同步角色時 Wi-Fi 不打瞌睡：每一塊都要等回覆，平常省電的收法會多等很久
+  bool want = wsConnected && packAt && now - packAt < 3000;
+  if (want != fast) { fast = want; WiFi.setSleep(!want); }
 }
 
 // ============================
@@ -1443,6 +1456,8 @@ void loop() {
   ecoWifi(now);
   if (wifiOn && (wsConnected || WiFi.status() == WL_CONNECTED)) pollSensor();
   pollSerialSettings(now);
+  finishPack();
+  linkWatch();
   now = millis();   // 上面收資料時會用當下的時間記錄，要重新讀；不然 now 比收到的時間早，相減會變成很大的數，誤判成斷線
 
   // 訊號來源狀態

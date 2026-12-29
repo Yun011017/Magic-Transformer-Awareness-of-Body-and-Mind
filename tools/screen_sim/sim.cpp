@@ -19,7 +19,7 @@ void sim_board(int on){if(on==simBoard)return;simBoard=on;ws.h(on?WStype_CONNECT
 void sim_frame(float gsr,float bpm,int beats){char b[160];snprintf(b,160,"{\"t\":1,\"ppg\":500,\"gsr\":%.3f,\"pulse\":0,\"bpm\":%.1f,\"beats\":%d,\"level\":0}",gsr,bpm,beats);ws.in=b;}
 void sim_data(const char*s){ws.in=s;}   // 感測器板送來的整筆 JSON
 void sim_serial(const char*s){Serial.in+=s;Serial.in+="\n";}
-int sim_load(const uint8_t*p,int n){memcpy(packBuf,p,n);packTotal=n;return acceptPack();}
+int sim_load(const uint8_t*p,int n){memcpy(packBuf,p,n);packTotal=n;packStage=PACK_OPEN;while(packStage!=PACK_IDLE)finishPack();return packDoneNext>0;}
 int sim_bright(){return simOff?0:simBright;}
 int sim_clip(){return look.active?pa.clip:-1;}
 const char*sim_out(){static std::string o;o=simOut;simOut.clear();return o.c_str();}
