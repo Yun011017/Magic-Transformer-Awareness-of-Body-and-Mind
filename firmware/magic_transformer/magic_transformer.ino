@@ -394,9 +394,14 @@ void setupServer() {
   // 有 .gz 檔時會自動送壓縮版（three.js 壓縮後約 170 KB）
   server.serveStatic("/", LittleFS, "/").setDefaultFile("index.html").setCacheControl("max-age=600");
   server.on("/api/status", HTTP_GET, [](AsyncWebServerRequest* req) {
-    char buf[160];
-    snprintf(buf, sizeof(buf), "{\"bpm\":%.1f,\"gsr\":%.3f,\"baseline\":%.3f,\"level\":%d,\"clients\":%u}",
-             bpm, gsrSmooth, gsrBaseline, gsrLevel(), ws.count());
+    // restarts：通電後當機重開的次數。用電池時看不到 Serial，可以從這裡查
+    char buf[288];
+    snprintf(buf, sizeof(buf),
+             "{\"bpm\":%.1f,\"gsr\":%.3f,\"baseline\":%.3f,\"level\":%d,\"clients\":%u,"
+             "\"uptime\":%lu,\"restarts\":%u,\"resetReason\":%d,\"crashReason\":%u,\"crashStep\":%u,\"crashUptime\":%u,\"tickGlitches\":%u}",
+             bpm, gsrSmooth, gsrBaseline, gsrLevel(), (unsigned)ws.count(), (unsigned long)(millis() / 1000),
+             (unsigned)saved.restarts, (int)esp_reset_reason(), (unsigned)saved.crashReason, (unsigned)saved.crashStep,
+             (unsigned)(saved.crashUptimeMs / 1000), (unsigned)(tg.osJumps + tg.timerJumps + tg.stalls));
     req->send(200, "application/json", buf);
   });
   server.onNotFound([](AsyncWebServerRequest* req) { req->send(404, "text/plain", "Not found"); });
