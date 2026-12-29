@@ -53,6 +53,8 @@ portMUX_TYPE beatMux = portMUX_INITIALIZER_UNLOCKED;
 volatile uint32_t beatAt = 0;     // 最新一次的時間
 volatile uint32_t beatCount = 0;
 SignalLog signalLog;              // 每 10 秒一筆，查漏拍原因用（/api/log）
+volatile uint32_t wsOnN = 0, wsOffN = 0, staOnN = 0, staOffN = 0, staWhy = 0;   // 連線、斷線次數
+NetCount net = NetCount();
 
 void pulseTask(void*) {
   PulseFilter filter;
@@ -323,9 +325,11 @@ void onWsEvent(AsyncWebSocket* server, AsyncWebSocketClient* client, AwsEventTyp
                void* arg, uint8_t* data, size_t len) {
   if (type == WS_EVT_CONNECT) {
     Serial.printf("# ws client %u connected\n", client->id());
+    wsOnN = wsOnN + 1;
     client->setCloseClientOnQueueFull(false);   // 收得慢的裝置只略過自己的幾筆，不影響別的裝置，也不斷線
   } else if (type == WS_EVT_DISCONNECT) {
     Serial.printf("# ws client %u disconnected\n", client->id());
+    wsOffN = wsOffN + 1;
     if (client->id() == screenClientId) {
       screenClientId = 0;
       ws.textAll(screenStatusJson());
@@ -404,6 +408,11 @@ void setupWifi() {
   }
   Serial.println("# STA failed, fallback to AP");
 #endif
+  WiFi.onEvent([](arduino_event_id_t, arduino_event_info_t) { staOnN = staOnN + 1; }, ARDUINO_EVENT_WIFI_AP_STACONNECTED);
+  WiFi.onEvent([](arduino_event_id_t, arduino_event_info_t info) {
+    staOffN = staOffN + 1;
+    staWhy = info.wifi_ap_stadisconnected.reason;
+  }, ARDUINO_EVENT_WIFI_AP_STADISCONNECTED);
   WiFi.mode(WIFI_AP);
   bool apOk = WiFi.softAP(AP_SSID, AP_PASSWORD, AP_CHANNEL);
   applyTxPower();
@@ -438,7 +447,7 @@ void setupServer() {
   server.on("/api/log", HTTP_GET, [](AsyncWebServerRequest* req) {
     AsyncResponseStream* res = req->beginResponseStream("text/plain");
     res->print(SignalLog::header());
-    char buf[160];
+    char buf[256];
     for (uint32_t i = 0, n = signalLog.count(); i < n; i++) {
       SignalLog::print(buf, sizeof(buf), signalLog.row(i));
       res->print(buf);
@@ -459,6 +468,25 @@ void setupServer() {
   });
   server.onNotFound([](AsyncWebServerRequest* req) { req->send(404, "text/plain", "Not found"); });
   server.begin();
+}
+
+// 連線狀況，給 signalLog 用；訊號強度每 5 秒查一次就好
+const NetCount& netNow(uint32_t now) {
+  net.wsOn = wsOnN; net.wsOff = wsOffN;
+  net.staOn = staOnN; net.staOff = staOffN; net.staWhy = staWhy;
+  static uint32_t at = 0;
+  if (now - at >= 5000) {
+    at = now;
+    wifi_sta_list_t list;
+    net.stations = 0;
+    net.rssi = 0;
+    if (esp_wifi_ap_get_sta_list(&list) == ESP_OK) {
+      net.stations = list.num;
+      for (int i = 0; i < list.num; i++) if (list.sta[i].rssi < net.rssi) net.rssi = list.sta[i].rssi;
+    }
+    net.heapKb = ESP.getFreeHeap() / 1024;
+  }
+  return net;
 }
 
 // ---------- setup / loop ----------
@@ -549,7 +577,7 @@ void loop() {
     bpm = wear.worn() ? heartRate.bpm() : 0;   // 還沒戴好時的脈衝多半是雜訊，不顯示
     if (beatFill.update(now, wear.worn() ? heartRate.steadyBpm(now) : 0)) feedbackBeat();   // 漏拍：照目前的節奏補震
 
-    signalLog.update(now, elapsed, tg.osJumps, tg.timerJumps, tg.stalls, bpm, gsrSmooth, wear.worn(), now - pluggedAt <= 3000, ws.count());
+    signalLog.update(now, elapsed, tg.osJumps, tg.timerJumps, tg.stalls, bpm, gsrSmooth, wear.worn(), now - pluggedAt <= 3000, ws.count(), netNow(now));
 
     // 基準
     if (baseline.update(now, wear.worn(), wear.cold(), bpm, gsrSmooth)) {
@@ -597,7 +625,9 @@ void loop() {
                "\"worn\":%d,\"base\":%d,\"bv\":%.3f,\"bp\":%d,\"hb\":%lu}",
                (unsigned long)now, ppgMv, gsrV, pulseLevel, bpm, (unsigned long)beatCount, gsrLevel(), wear.settleSeconds(),
                wear.worn(), baseline.state(), max(0.0f, baseline.value()), baseline.progress(now), (unsigned long)feltBeats);
-      ws.textAll(buf);
+      if (screenClientId && !ws.availableForWrite(screenClientId)) net.scrFull++;
+      if (ws.textAll(buf) != AsyncWebSocket::ENQUEUED) net.drop++;
+      net.sent++;
     }
   }
 
