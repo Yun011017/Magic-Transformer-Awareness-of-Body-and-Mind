@@ -56,3 +56,14 @@
 #define TOUCH_ADDR 0x15   // CST820
 #define BOOT_BTN 0
 #define LED_PIN  5
+
+// ---------- 聲音（ES8311 音訊晶片 + 功放，喇叭接板上的 MX1.25 喇叭座）----------
+#define CODEC_EN   18     // 音訊晶片電源
+#define PA_EN      46     // 功放開關
+#define I2S_MCLK   38
+#define I2S_BCLK   39
+#define I2S_WS     40
+#define I2S_DOUT   41     // 到 ES8311 的 DSDIN
+#define CODEC_ADDR 0x18   // 和觸控共用 I2C
+#define CODEC_VOLUME 0xBF // 晶片音量，0xBF = 0 dB；整體太小聲時可以加到 0xCB（+6 dB）
+#define SOUND_BOOST 1.4f  // 音量 100% 時再放大幾倍；破音就調小

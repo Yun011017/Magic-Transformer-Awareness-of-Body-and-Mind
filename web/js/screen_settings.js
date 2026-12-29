@@ -50,11 +50,16 @@ export const DEFAULTS = {
   bright: 78,
   flip: true,
   dim: true,
+  sound: true,
+  vol: 60,
+  sndPet: true,
+  sndSys: true,
+  sndHeart: false,
   eco: false,   // 省電模式：1.2 版以前的螢幕程式會忽略這一欄
   nick: '',
 };
 
-const RANGES = { stretchMin: [1, 120], bpmHigh: [60, 180], rounds: [1, 10], bright: [5, 100] };
+const RANGES = { stretchMin: [1, 120], bpmHigh: [60, 180], rounds: [1, 10], bright: [5, 100], vol: [0, 100] };
 const CHOICES = { character: CHARACTERS, palette: PALETTES, bg: BACKGROUNDS, breath: BREATHS };
 export const NICK_MAX = 8;
 

@@ -15,11 +15,12 @@ import { appearancePixels, lookPoses, sendAppearance } from './screen_appearance
 import { LookState, LOOK_TEXT, lookSig } from './look_state.js';
 import { mountOutfitPanel } from './pets/outfit_ui.js';
 import { mountFavorites } from './pets/favorites.js';
+import { sound, attachPet, mountSoundControl, mountTaps } from './sound/game.js';
 
 const $ = (id) => document.getElementById(id);
 
 const SCENARIOS = {
-  breath: { name: '深呼吸', prompts: ['慢慢吸氣 4 秒…', '停住 2 秒…', '慢慢吐氣 6 秒…'] },
+  breath: { name: '深呼吸', rounds: 3 },   // 節奏和螢幕設定的呼吸引導相同，見 breathStep()
   happy: { name: '想開心的事', prompts: ['閉上眼睛，想一件最近讓你開心的事', '那時候你在哪裡？身邊有誰？', '感受一下現在身體的感覺'] },
   math: { name: '心算挑戰', prompts: ['從 100 開始，每次減 7：100、93…', '繼續往下算，不要停！', '快到了，加油！'] },
   music: { name: '聽音樂', prompts: ['播放一段你喜歡的音樂', '跟著節奏感受身體', '注意寶石顏色的變化'] },
@@ -28,6 +29,9 @@ const SCENARIO_MS = 30000;
 
 const state = new SignalState();
 const pet = new Pet3D($('petCanvas'));
+attachPet(pet.stage);
+mountTaps();
+mountSoundControl($('soundBox'), () => sound.call(pet.stage.def.id, 'greet'));
 let source = null;
 let lastSay = '';
 let lineHold = 0;  // 在這個時間之前，對白不會被一般狀態覆蓋
@@ -219,6 +223,7 @@ $('baselineBtn').addEventListener('click', () => {
   if (state.settle > 0) return;
   state.startBaseline();
   source?.send?.({ cmd: 'baseline' });
+  sound.sys('begin');
   renderBaselineBtn();
   $('baselineInfo').textContent = '記錄中，請保持放鬆…';
 });
@@ -226,27 +231,42 @@ $('baselineBtn').addEventListener('click', () => {
 // ---------- 3. 情境探索 ----------
 document.querySelectorAll('[data-scenario]').forEach((b) => b.addEventListener('click', () => {
   if (!state.baseline) { say('請先完成「建立基準」喔！'); setPhase('baseline'); return; }
+  if (scenarioRun?.key === 'breath') sound.stop();
   scenarioRun = { key: b.dataset.scenario, start: performance.now(), bpm: [], gsr: [] };
   state.scenario = scenarioRun.key;
   document.querySelectorAll('[data-scenario]').forEach((x) => x.classList.toggle('active', x === b));
 }));
 
+// 深呼吸：吸、停、吐照螢幕設定選的節奏；換階段的那一刻出聲
+function breathStep(sc, run) {
+  const { ms } = BREATHS[screenSettings.breath], cycle = ms.reduce((a, b) => a + b, 0);
+  run.ms = cycle * sc.rounds;
+  let t = Math.min(performance.now() - run.start, run.ms - 1) % cycle, i = 0;
+  while (t >= ms[i]) t -= ms[i++];
+  if (run.step !== i) {
+    run.step = i;
+    if (i === 0 || i === 2) sound.play(`sys.${i ? 'out' : 'in'}${ms[i]}`);
+  }
+  return `${['慢慢吸氣', '停住', '慢慢吐氣', '停住'][i]} ${ms[i] / 1000} 秒…`;
+}
+
 function updateScenario() {
   if (!scenarioRun) return;
-  const k = (performance.now() - scenarioRun.start) / SCENARIO_MS;
-  const sc = SCENARIOS[scenarioRun.key];
+  const sc = SCENARIOS[scenarioRun.key], breath = scenarioRun.key === 'breath' && breathStep(sc, scenarioRun);
+  const total = scenarioRun.ms || SCENARIO_MS, k = (performance.now() - scenarioRun.start) / total;
   $('scenarioBar').style.width = `${Math.min(100, k * 100)}%`;
-  $('scenarioPrompt').textContent = sc.prompts[Math.min(sc.prompts.length - 1, Math.floor(k * sc.prompts.length))];
+  $('scenarioPrompt').textContent = breath || sc.prompts[Math.min(sc.prompts.length - 1, Math.floor(k * sc.prompts.length))];
   if (state.bpm) scenarioRun.bpm.push(state.bpm);
   const d = state.gsrDelta();
   if (d !== null) scenarioRun.gsr.push(d);
-  $('scenarioInfo').textContent = `「${sc.name}」進行中，剩 ${Math.max(0, Math.ceil((1 - k) * SCENARIO_MS / 1000))} 秒`;
+  $('scenarioInfo').textContent = `「${sc.name}」進行中，剩 ${Math.max(0, Math.ceil((1 - k) * total / 1000))} 秒`;
   if (k >= 1) {
     const mean = (a) => (a.length ? a.reduce((s, x) => s + x, 0) / a.length : null);
     const maxAbs = (a) => (a.length ? a.reduce((m, x) => (Math.abs(x) > Math.abs(m) ? x : m), 0) : null);
     scenarioResults[scenarioRun.key] = { bpm: mean(scenarioRun.bpm), gsrMean: mean(scenarioRun.gsr), gsrPeak: maxAbs(scenarioRun.gsr) };
     $('scenarioInfo').textContent = `「${sc.name}」完成！可以再試其他情境，或到「結果回顧」看看。`;
     pet.celebrate();
+    sound.play(breath ? 'sys.calm' : 'sys.base');
     holdLine(`「${sc.name}」完成！你好棒～`, 3000);
     $('scenarioPrompt').textContent = '';
     document.querySelectorAll('[data-scenario]').forEach((x) => x.classList.remove('active'));
@@ -319,9 +339,13 @@ function petLine() {
   return rotate([L.calm, L.alert, L.comfort][state.level()]);
 }
 
-let lastUi = 0;
+let lastUi = 0, fingerWas = false, fingerAt = -1e9;
 function tick() {
   const now = performance.now();
+  if (state.fingerOn() !== fingerWas) {      // 接觸不穩時，10 秒內不重複響
+    fingerWas = !fingerWas;
+    if (fingerWas && now - fingerAt > 10000) { fingerAt = now; sound.sys('finger'); }
+  }
   if (state.updateBaseline()) {
     const b = state.baseline;
     $('baselineInfo').textContent = `基準完成：心率 ${fmtBpm(b.bpm)} BPM、GSR ${b.gsr.toFixed(2)} V`;
@@ -329,6 +353,7 @@ function tick() {
     document.querySelector('[data-phase=baseline]').classList.add('done');
     setTimeout(() => setPhase('perception'), 800);
     pet.celebrate();
+    sound.sys('base');
     holdLine('基準建立好了！我記住你了 ✨', 3000);
   }
   $('baselineBar').style.width = `${state.baselineProgress() * 100}%`;
@@ -444,6 +469,7 @@ document.querySelectorAll('[data-live]').forEach((b) => b.addEventListener('clic
     const sig = currentSig(), art = await lookArt();
     if (sig !== currentSig()) { showLive(0); return; }   // 準備的時候又換裝了
     setPreviewLevel(0);
+    view.live.onSound = (name) => sound.play(name, { aux: /\.(step|act|heart)/.test(name) });
     await view.live.start(art.pack, screenSettings);
     showLive(2, LIVE_NOTE + (sensorOn() ? '數字跟著現在的感測器。' : '數字是示意，用上面的按鈕切換狀態。'));
   } catch (err) { view.live.stop(); showLive(0, err.message); }
@@ -456,7 +482,12 @@ let wsWaiting = false;   // 正在連感測器板（第一次連；斷線重試�
 const wsConnected = () => source instanceof WsSource && source.connected;
 const viaWifi = () => wsConnected() && wsScreen === true;
 
+// 螢幕會自己出聲時，兩邊都有的提示就讓螢幕放。經 Wi-Fi 時讀不到螢幕有沒有喇叭，照設定當作有
+sound.screenPlays = () => view.live.on || (screenSettings.sound && !screenSettings.eco && (usb.connected ? usb.info?.snd === 1 : viaWifi()));
+let linkWas = false;
 function renderLink() {
+  const linked = usb.connected || viaWifi();
+  if (linked !== linkWas) { linkWas = linked; sound.sys(linked ? 'link' : 'unlink'); }
   const [kind, text, detail] = usb.connected ? ['on', 'USB 已連線', 'USB 直接連著螢幕']
     : viaWifi() ? ['on', 'Wi-Fi 已連線', '經感測器板的 Wi-Fi']
     : usb.opening || wsWaiting ? ['wait', '連線中', usb.opening ? '等待 USB 序列埠' : '正在連感測器板的 Wi-Fi']
@@ -472,6 +503,9 @@ function renderLink() {
   const hint = linkHint();
   document.querySelectorAll('[data-link-hint]').forEach((el) => { el.textContent = hint; el.closest('.hint-box')?.classList.toggle('hidden', !hint); });
   renderEco();
+  const old = usb.connected && usb.info?.snd === undefined;
+  $('sndNote').textContent = old ? '這塊螢幕的程式還不會出聲，更新螢幕程式後才有聲音。' : '螢幕回報音訊晶片沒有回應，所以不會出聲。';
+  $('sndNote').classList.toggle('hidden', !(usb.connected && !usb.info?.snd));
 }
 
 function linkHint() {
@@ -598,6 +632,7 @@ async function lookJob(run) {
     return true;
   } catch (err) {
     setLookMsg('err', err.message);
+    sound.sys('fail');
     return false;
   } finally {
     lookListener = null;
@@ -618,12 +653,18 @@ async function sendLook(send) {
   await new Promise((r) => setTimeout(r, 50));     // 先讓「準備素材」顯示出來
   // 從這裡開始固定成現在這一套；傳送途中再換裝，算下一次的變更
   const sig = currentSig(), art = await lookArt();
+  let quarter = 0;
   try {
-    await sendAppearance(send, art, (fn) => { lookListener = fn; }, (n) => setLookMsg('wait', `同步中 ${n}%`, n));
+    await sendAppearance(send, art, (fn) => { lookListener = fn; }, (n) => {
+      setLookMsg('wait', `同步中 ${n}%`, n);
+      const q = Math.min(3, Math.floor(n / 25));
+      if (q > quarter) { quarter = q; sound.play(`sys.send${q - 1}`); }
+    });
   } catch (err) {
     throw new Error(`同步失敗：${err.message}。沒傳完時螢幕會維持原本的樣子，這套搭配也還在。`);
   }
   look.done(sig);
+  sound.sys('done');
   setLookMsg('ok', sig === currentSig() ? '✓ 螢幕已收到這套搭配' : '✓ 剛才那套已經傳到螢幕；之後換的還沒同步');
 }
 
@@ -654,6 +695,7 @@ $('lookReset').addEventListener('click', () => lookJob(async (send) => {
   });
   if (next !== 0) throw new Error('這塊螢幕的程式還不支援恢復預設貝貝，更新螢幕程式後才能用。螢幕畫面沒有變動。');
   look.doneBuiltin();
+  sound.sys('done');
   setLookMsg('ok', '✓ 螢幕已換回預設貝貝；網頁的搭配和收藏都還在');
 }));
 
@@ -699,6 +741,8 @@ function refreshForm() {
   $('nickErr').textContent = errs.join('；');
   if (errs.length) $('nickErr').closest('details').open = true;   // 手機上這一組可能收著
   $('brightOut').textContent = s.eco && s.bright > ECO_BRIGHT ? `${s.bright}%（省電中最多 ${ECO_BRIGHT}%）` : `${s.bright}%`;
+  $('volOut').textContent = `${s.vol}%`;
+  for (const k of ['vol', 'sndPet', 'sndSys', 'sndHeart']) form.querySelector(`[name=${k}]`).disabled = !s.sound;
   form.querySelector('[name=bpmHigh]').disabled = !s.careBpm;
   form.querySelector('[name=stretchMin]').disabled = !s.careStretch;
   form.querySelector('[name=rounds]').disabled = !s.careBreath;
@@ -764,6 +808,7 @@ function settingsDone() {
   applied = { at: Date.now(), rev: waiting.rev, set: waiting.set };
   waiting = null;
   setConfirmed = true;
+  sound.sys('set');
   saveLastSync(applied);
   $('syncBtn').disabled = false;
   if (eco && screenEco === undefined) setSyncMsg('ok', '✓ 設定已套用；省電模式要更新螢幕程式後才會生效');
@@ -777,6 +822,7 @@ function settingsFailed(text) {
   waiting = null;
   $('syncBtn').disabled = false;
   setSyncMsg('err', text);
+  sound.sys('fail');
   renderSet();
 }
 

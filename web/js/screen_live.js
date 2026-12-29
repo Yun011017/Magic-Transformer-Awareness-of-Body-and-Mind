@@ -9,7 +9,7 @@ function loadSim() {
   // screen_sim.js 約 0.5 MB，按了才下載
   return (loading ??= new Promise((resolve, reject) => {
     const s = document.createElement('script');
-    s.src = new URL('./screen_sim.js?v=1', import.meta.url).href;
+    s.src = new URL('./screen_sim.js?v=2', import.meta.url).href;
     s.onload = () => resolve(window.makeSim);
     s.onerror = () => { s.remove(); loading = null; reject(new Error('動態預覽載入失敗，請重新整理再試；從感測器板打開的網頁沒有這項功能。')); };
     document.head.append(s);
@@ -55,9 +55,11 @@ export class ScreenLive {
   touch(x, y, down) { if (this.on) this.sim._sim_touch(Math.round(x), Math.round(y), down ? 1 : 0); }
 
   skip(sec) {
+    this.quiet = true;
     this.sim._sim_skip(1);
     for (let i = 0; i < sec * 50; i++) this.step(20);
     this.sim._sim_skip(0);
+    this.quiet = false;
   }
   step(ms) {
     const s = this.sim, real = this.feed?.();
@@ -72,6 +74,8 @@ export class ScreenLive {
       else s._sim_frame(0.52 + RISE[this.level], RATE[this.level], this.beats);
     }
     s._sim_step(ms);
+    // 螢幕程式每次發聲會印一行「# sound: 名字」
+    for (const line of s.ccall('sim_out', 'string', [], []).split('\n')) if (!this.quiet && line.startsWith('# sound: ')) this.onSound?.(line.slice(9).trim());
   }
   // 每一幀呼叫；約 30 FPS，接近真的螢幕。兩個預覽共用，同一時刻只會前進一次
   tick(now) {

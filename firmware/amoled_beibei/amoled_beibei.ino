@@ -20,6 +20,7 @@
 //   - 長按貝貝 1.5 秒：重新建立基準
 //   - 點旁邊：貝貝看向你點的位置；同步的角色會往那一側歪頭聽你說
 //   - 同步的角色還可以撫摸（來回摸）、拖著走、快滑後放開（會碰到圓框彈回來）
+//   - 聲音：角色叫聲、動作音、系統音效從板上的喇叭播放（pet_sound.h），省電模式不出聲
 //   - BOOT 鍵：連線時重新建立基準；沒連線時開關模擬數值（自動 → 平穩 → 有變化 → 變化明顯 → 關）
 //
 // 需要的函式庫：GFX Library for Arduino（Moon On Our Nation）、WebSockets（Markus Sattler）
@@ -38,7 +39,7 @@
 #include "beibei_font.h"
 #include "pet_lines.h"
 
-#define FW_VERSION "1.4"
+#define FW_VERSION "1.5"
 
 #define SCR 466
 #define CX  (SCR / 2)
@@ -130,10 +131,30 @@ struct Settings {
   uint8_t bright = BRIGHTNESS * 100 / 255;   // %
   bool flip = FLIP_180;
   bool dim = true;
-  bool eco = false;                          // 省電模式：暫時覆蓋背景、亮度、待機時間
+  bool eco = false;                          // 省電模式：暫時覆蓋背景、亮度、待機時間，並且不出聲
+  bool sound = true;                         // 聲音總開關
+  uint8_t vol = 60;                          // 音量 %
+  bool sndPet = true, sndSys = true, sndHeart = false;   // 角色聲音、提示與引導、心跳聲
   char nick[40] = "";
 };
 Settings S;
+
+// 聲音（pet_sound.h）
+// 每隻角色的聲音，順序和 tools/make_screen_sounds.mjs 的 CALLS 相同
+enum PetSnd { PS_GREET, PS_CURIOUS, PS_HAPPY, PS_PROTEST, PS_PETTED, PS_CUDDLE, PS_COMFORT, PS_STEP };
+// 系統音效，順序和 tools/make_screen_sounds.mjs 的 SYS 相同
+enum SysSnd { SS_LINK, SS_UNLINK, SS_DONE, SS_SET, SS_FINGER, SS_BEGIN, SS_BASE, SS_HEART, SS_HEART1, SS_HEART2, SS_INVITE,
+              SS_IN, SS_OUT6, SS_OUT4, SS_CALM, SS_CARE, SS_STRETCH, SS_BOOT, SS_ECO, SS_COUNT };
+void playSys(int s, bool aux = false);
+void petCall(PetSnd c, uint32_t now);
+extern uint32_t poutUntil;
+void soundForLine(const char *m);
+void soundBeat();
+void soundLook();
+void soundLink(bool on);
+void soundSettings(const Settings &was);
+bool soundOk();
+
 Preferences prefs;
 
 float jsonNum(const char *s, const char *key, float def) {
@@ -202,6 +223,11 @@ Settings parseSettings(const char *j) {
   x.flip = jsonBool(j, "\"flip\":", x.flip);
   x.dim = jsonBool(j, "\"dim\":", x.dim);
   x.eco = jsonBool(j, "\"eco\":", x.eco);
+  x.sound = jsonBool(j, "\"sound\":", x.sound);
+  x.vol = constrain((int)jsonNum(j, "\"vol\":", x.vol), 0, 100);
+  x.sndPet = jsonBool(j, "\"sndPet\":", x.sndPet);
+  x.sndSys = jsonBool(j, "\"sndSys\":", x.sndSys);
+  x.sndHeart = jsonBool(j, "\"sndHeart\":", x.sndHeart);
   if (jsonStr(j, "\"nick\":\"", x.nick, sizeof(x.nick)) && !nickSupported(x.nick)) {
     Serial.printf("# nick \"%s\" has glyphs not in font, using default\n", x.nick);
     x.nick[0] = 0;
@@ -398,6 +424,7 @@ void startBaseline(uint32_t now) {
 }
 
 void onBeat(uint32_t now) {
+  soundBeat();
   beatGlow = 1;
   digitalWrite(LED_PIN, HIGH);
   for (auto &r : rings) {
@@ -451,18 +478,20 @@ void onLookChanged() {
   resetPet(now);
   wake(now);
   cheer(now, false);
+  soundLook();
 }
 
 void makeHello(char *out, size_t n) {
-  snprintf(out, n, "{\"cmd\":\"hello\",\"device\":\"amoled\",\"fw\":\"" FW_VERSION "\",\"settingsRev\":%u,\"eco\":%d}", S.rev, S.eco);
+  snprintf(out, n, "{\"cmd\":\"hello\",\"device\":\"amoled\",\"fw\":\"" FW_VERSION "\",\"settingsRev\":%u,\"eco\":%d,\"snd\":%d}", S.rev, S.eco, soundOk());
 }
 
 void onSettingsMessage(const char *json, uint32_t now) {
   // 不完整的訊息（沒有 rev 或沒有結尾）就不理，保留原本的設定
   if (!strstr(json, "\"rev\":") || !strchr(json, '}')) { Serial.println("# bad settings ignored"); return; }
-  Settings x = parseSettings(json);
+  Settings x = parseSettings(json), was = S;
   S = x;
   applyLook();
+  soundSettings(was);
   prefs.putString("json", json);
   char ack[64];
   snprintf(ack, sizeof(ack), "{\"cmd\":\"settingsAck\",\"rev\":%u}", S.rev);
@@ -517,8 +546,10 @@ void onWsEvent(WStype_t type, uint8_t *payload, size_t len) {
     char hello[128];
     makeHello(hello, sizeof(hello));
     ws.sendTXT(hello);
+    soundLink(true);
     Serial.println("# sensor connected");
   } else if (type == WStype_DISCONNECTED) {
+    if (wsConnected) soundLink(false);
     wsConnected = false;
     if (mode == LIVE) { mode = CONNECTING; clearSignal(); }
     Serial.println("# sensor disconnected");
@@ -643,6 +674,9 @@ void onTap(int16_t x, int16_t y, uint32_t now) {
     return;
   }
   if (look.active) countPokes(now);
+  static uint32_t tapAt = 0;
+  if (now >= poutUntil) petCall(!tapAt || now - tapAt > 60000 ? PS_GREET : PS_HAPPY, now);   // 隔一陣子才來摸：先打招呼
+  tapAt = now;
   cheer(now, true);
   const PetLines *L = petLines();
   tapMsg = L ? L->poke[random(0, 3)] : TAP_LINES[random(0, 3)];
@@ -664,7 +698,7 @@ void say(const char *m, uint32_t now, bool withNick = false) {
   char b[sizeof(msg)];
   if (withNick && S.nick[0]) snprintf(b, sizeof(b), "%s，%s", S.nick, m);
   else snprintf(b, sizeof(b), "%s", m);
-  if (strcmp(b, msg)) { strcpy(msg, b); msgSince = now; Serial.printf("# say: %s\n", msg); }
+  if (strcmp(b, msg)) { strcpy(msg, b); msgSince = now; Serial.printf("# say: %s\n", msg); soundForLine(msg); }
 }
 
 void updateCare(uint32_t now) {
@@ -880,6 +914,7 @@ void drawBeibei(uint32_t now, RGB col) {
 }
 
 #include "pet_player.h"
+#include "pet_sound.h"
 
 const RGB TEXT_DIM = {0xc4, 0xc6, 0xdc};
 
@@ -1155,6 +1190,8 @@ void setup() {
   applyLook();
   nextStretchAt = S.stretchMin * 60000UL;
   touchInit();
+  soundInit();
+  playSys(SS_BOOT);
 
   for (auto &s : stars) {
     float a = random(0, 628) / 100.0f, r = random(60, 225);
@@ -1262,7 +1299,7 @@ void loop() {
   float drawDt = min(0.1f, (now - drawnAt) / 1000.0f);
   drawnAt = now;
   scene = readScene(now);
-  if (look.active) updatePet(now, drawDt, scene);
+  if (look.active) { updatePet(now, drawDt, scene); updatePetSound(now); }
   drawFrame(now);
 
   frames++;

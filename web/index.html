@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>魔法變身器｜身體與心靈的覺察</title>
-  <link rel="stylesheet" href="style.css?v=11">
+  <link rel="stylesheet" href="style.css?v=12">
   <link rel="stylesheet" href="outfit.css?v=2">
   <link rel="stylesheet" href="favorites.css">
   <link rel="stylesheet" href="bgfx.css?v=1">
@@ -16,9 +16,9 @@
         "three/addons/": "./vendor/addons/",
         "./js/backgrounds.js": "./js/backgrounds.js?v=2",
         "./js/pet3d.js": "./js/pet3d.js?v=4",
-        "./js/screen_settings.js": "./js/screen_settings.js?v=2",
+        "./js/screen_settings.js": "./js/screen_settings.js?v=3",
         "./js/screen_preview.js": "./js/screen_preview.js?v=3",
-        "./js/screen_live.js": "./js/screen_live.js?v=1",
+        "./js/screen_live.js": "./js/screen_live.js?v=2",
         "./js/screen_usb.js": "./js/screen_usb.js?v=2",
         "./js/screen_appearance.js": "./js/screen_appearance.js?v=5",
         "./js/pets/core.js": "./js/pets/core.js?v=6",
@@ -71,6 +71,7 @@
   <div class="device-bar" id="deviceBar">
     <span class="device"><span>螢幕</span><b id="screenLink" class="status off" role="status">未連線</b></span>
     <span class="device"><span>感測器</span><b id="connStatus" class="status off">未連線</b></span>
+    <span class="sound-box" id="soundBox"></span>
     <button id="screenPageBtn" class="btn">⌚ 螢幕設定</button>
   </div>
   </div>
@@ -244,6 +245,17 @@
           <label class="inline"><input type="checkbox" name="flip"> <span>USB 朝下時畫面為正（取消 = USB 朝上）</span></label>
         </details>
         <details class="group" data-fold>
+          <summary>聲音</summary>
+          <label class="inline"><input type="checkbox" name="sound"> 螢幕出聲</label>
+          <label>音量 <output id="volOut"></output>
+            <input type="range" name="vol" min="0" max="100" step="5"></label>
+          <label class="inline"><input type="checkbox" name="sndPet"> 角色叫聲和動作音</label>
+          <label class="inline"><input type="checkbox" name="sndSys"> 提示、呼吸引導和關懷提醒</label>
+          <label class="inline"><input type="checkbox" name="sndHeart"> 心跳聲（每跳一下響一次）</label>
+          <p class="muted small">這是圓形螢幕喇叭的聲音；網頁的聲音在上方另外開關。省電模式開著時螢幕不出聲。</p>
+          <p id="sndNote" class="note hidden"></p>
+        </details>
+        <details class="group" data-fold>
           <summary>電源管理</summary>
           <label class="inline"><input type="checkbox" name="eco"> 省電模式</label>
           <p class="muted small">開啟時背景暫時變純黑、亮度最多 30%；關掉就恢復你選的背景和亮度。</p>
@@ -294,6 +306,6 @@
     ・ 115-1 類比電子學實務 第一組
   </footer>
 
-  <script type="module" src="js/main.js?v=8"></script>
+  <script type="module" src="js/main.js?v=9"></script>
 </body>
 </html>
