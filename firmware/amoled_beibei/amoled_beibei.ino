@@ -44,7 +44,7 @@
 #include "pet_lines.h"
 #include "care_rules.h"
 
-#define FW_VERSION "2.5"
+#define FW_VERSION "2.6"
 
 #define SCR 466
 #define CX  (SCR / 2)
@@ -1212,8 +1212,10 @@ void drawSyncedPet(uint32_t now, RGB col) {
 #include "health_view.h"
 
 void drawFrame(uint32_t now) {
-  if (hlPage && hlPage != HL_CLOCK) {
-    drawHealth(now);
+  if (hlPage) {
+    if (hlPage == HL_CLOCK) drawClock(now, levelColor(smoothI));
+    else if (hlPage == HL_SETUP) drawSetup(now, levelColor(smoothI));
+    else drawHealth(now);
     if (S.flip) std::reverse(fb, fb + SCR * SCR);
     gfx->flush();
     return;
@@ -1254,11 +1256,8 @@ void drawFrame(uint32_t now) {
   }
 
   if (care.stage == CF_FEEL) shadeRoundRect(0, 0, SCR, SCR, CX, PANEL, 24);   // 選單：後面的角色變暗
-  if (hlPage == HL_CLOCK) drawClock(now, col);
-  else {
-    if (care.stage != CF_ASK) drawBubble(now);
-    if (careActive()) drawCare(now, col); else drawHud(now, scene, col);
-  }
+  if (care.stage != CF_ASK) drawBubble(now);
+  if (careActive()) drawCare(now, col); else drawHud(now, scene, col);
 
   if (S.flip) std::reverse(fb, fb + SCR * SCR);   // 整張畫面轉 180 度
   gfx->flush();
@@ -1349,6 +1348,7 @@ void setup() {
   }
   hl.begin(lookStorage);
   int gw = 0, gb = 0;
+  clockFace = constrain(atoi(prefs.getString("face", "0").c_str()), 0, 2);
   if (sscanf(prefs.getString("goal", "").c_str(), "%d,%d", &gw, &gb) == 2) { hl.goalWear = gw; hl.goalBreath = gb; }
   Serial.printf("# health log %d slots\n", hl.n);
   applyLook();
@@ -1507,7 +1507,9 @@ void loop() {
     bool claimed = gestureClaims();                               // 撫摸、拖曳過就不算點擊
     gestureUp(now);
     if (!claimed && !longDone && now - pressAt < 600) {
-      if (hlPage) hlTurn(1, now); else onTap(touchX, touchY, now);
+      if (hlPage == HL_CLOCK) hlTurn(-1, now);                    // 時鐘上點一下：去設定選字
+      else if (hlPage == HL_SETUP) setupTap(touchX, touchY, now);
+      else if (hlPage) hlTurn(1, now); else onTap(touchX, touchY, now);
     }
   }
   wasTouching = touching;

@@ -3,9 +3,9 @@
 // 健康紀錄的畫面（簡易版）：今天、本週、本月。詳細的在網頁「健康紀錄」
 // 從角色旁邊往左右滑，或 BOOT 鍵設成「健康紀錄」：角色 → 今天 → 本週 → 本月 → 角色
 // 在這幾頁：左右滑換頁，點一下到下一頁；30 秒沒碰、或要做深呼吸時自動回到角色
-// 時鐘：從角色旁邊往右滑一次就到（本月的下一頁）。會一直開著，角色也在；要關心或做練習時才回到角色
+// 時鐘：從角色旁邊往右滑一次就到，再滑一次是設定（選時鐘的字、亮度、聲音）。時鐘會一直開著，角色也在；要關心或做練習時才回到角色
 // ============================
-enum { HL_PET, HL_TODAY, HL_WEEK, HL_MONTH, HL_CLOCK, HL_PAGES };
+enum { HL_PET, HL_TODAY, HL_WEEK, HL_MONTH, HL_SETUP, HL_CLOCK, HL_PAGES };
 #define HL_BACK_MS 30000
 
 const RGB HL_WEAR = {0xf0, 0xb4, 0x3c};     // 配戴
@@ -253,36 +253,196 @@ void drawHealth(uint32_t now) {
   hlDots(58);
 }
 
-// 時鐘：場景和角色照常，上面是時間，外圈走秒，下面是日期。還沒對時就不顯示時間
-void drawClock(uint32_t now, RGB col) {
-  float p = min(1.0f, (now - hlPageAt) / 220.0f);
-  int cx = CX + (int)(hlDir * 150 * (1 - p) * (1 - p)), y = 40;
-  uint32_t s = hl.sec % 86400;
-  RGB ink = mix(col, WHITE_, 0.35f);
-  if (hl.clock) {
-    hlArc(CX, CX, 226, 6, 1, mix(PANEL, col, 0.18f));
-    hlArc(CX, CX, 226, 6, (s % 60 + 1) / 60.0f, ink);
-  }
-  char h[4] = "--", m[4] = "--", b[48];
-  if (hl.clock) { snprintf(h, sizeof(h), "%02d", (int)(s / 3600)); snprintf(m, sizeof(m), "%02d", (int)(s / 60 % 60)); }
-  int w = textWidth(BB_FONT_X, h), W = w + 30 + textWidth(BB_FONT_X, m), x = cx - W / 2;
-  shadeRoundRect(x - 26, y + 8, W + 52, 78, 34, PANEL, 20);
-  drawText(BB_FONT_X, x, y, h, WHITE_);
-  drawText(BB_FONT_X, x + w + 30, y, m, WHITE_);
-  float beat = hl.clock ? 0.55f + 0.45f * cosf(t * PI) : 0.4f;
-  for (int i = -1; i <= 1; i += 2) hlDot(x + w + 15, y + 47 + i * 12, 4.5f, mix(PANEL, ink, beat));
+// ---------- 時鐘：電子鐘的樣子，三種字，在設定頁選 ----------
+// 0 = 七段數字，1 = 點陣燈，2 = 圓滑的字。沒亮的筆畫留一點淡淡的底，像真的電子鐘
+uint8_t clockFace = 0;
+void setClockFace(int f) {
+  if (f == clockFace) return;
+  clockFace = f;
+  const char v[2] = {(char)('0' + f), 0};
+  prefs.putString("face", v);          // 關機也記得；網頁的「套用設定」不會蓋掉
+}
 
+// 點陣字 5×7，每列一個數字
+const char LED_KEYS[] = "0123456789-MONTUEWDHFRISA";
+const uint8_t LED_ROWS[][7] = {
+  {14,17,17,17,17,17,14}, {4,12,4,4,4,4,14}, {14,17,1,2,4,8,31}, {14,17,1,6,1,17,14}, {2,6,10,18,31,2,2},
+  {31,16,30,1,1,17,14}, {6,8,16,30,17,17,14}, {31,1,2,4,8,8,8}, {14,17,17,14,17,17,14}, {14,17,17,15,1,2,12}, {0,0,0,31,0,0,0},
+  {17,27,21,21,17,17,17}, {14,17,17,17,17,17,14}, {17,25,21,19,17,17,17}, {31,4,4,4,4,4,4}, {17,17,17,17,17,17,14}, {31,16,16,30,16,16,31},
+  {17,17,17,21,21,27,17}, {30,17,17,17,17,17,30}, {17,17,17,31,17,17,17}, {31,16,16,30,16,16,16}, {30,17,17,30,20,18,17}, {14,4,4,4,4,4,14},
+  {15,16,16,14,1,1,30}, {14,17,17,31,17,17,17}};
+void ledDots(int x, int y, int pitch, char ch, RGB on, RGB off, bool ghost) {
+  const char *k = strchr(LED_KEYS, ch);
+  if (!k || !ch) return;
+  int s = pitch - max(1, pitch / 7);
+  for (int r = 0; r < 7; r++) for (int i = 0; i < 5; i++) {
+    bool lit = LED_ROWS[k - LED_KEYS][r] >> (4 - i) & 1;
+    if (lit || ghost) gfx->fillRect(x + i * pitch, y + r * pitch, s, s, c565(lit ? on : off));
+  }
+}
+// 一段筆畫：兩頭尖的長條，微微往右斜
+void ledBar(float cx, float cy, float half, float w, bool tall, float mid, RGB col) {
+  uint32_t c = spread565(c565(col));
+  float hx = tall ? w / 2 : half, hy = tall ? half : w / 2;
+  for (int y = (int)(cy - hy) - 1; y <= cy + hy + 1; y++) {
+    float lean = (mid - y) * 0.08f;
+    for (int x = (int)(cx - hx + lean) - 1; x <= cx + hx + lean + 1; x++) {
+      float u = fabsf(x - lean - cx), v = fabsf(y - cy);
+      if (tall) std::swap(u, v);
+      float a = min(w / 2 - v, (half - u - v) * 0.7f) + 0.5f;
+      if (a > 0) blendPx(x, y, c, (int)(min(1.0f, a) * 32));
+    }
+  }
+}
+void ledSeg(float x, float y, float w, float h, float k, char ch, RGB on, RGB off, bool ghost) {
+  static const uint8_t SEG[] = {0x3f, 0x06, 0x5b, 0x4f, 0x66, 0x6d, 0x7d, 0x07, 0x7f, 0x6f};   // 0～9，從低位起：上、右上、右下、下、左下、左上、中
+  uint8_t m = ch == '-' ? 0x40 : ch >= '0' && ch <= '9' ? SEG[ch - '0'] : 0;
+  float l = x + k / 2, r = x + w - k / 2, t0 = y + k / 2, b = y + h - k / 2, c = y + h / 2, hh = (r - l) / 2 - 1, vh = (c - t0) / 2 - 1;
+  for (int pass = 0; pass < 2; pass++) for (int i = 0; i < 7; i++) {
+    bool lit = m >> i & 1;
+    if (lit != (pass == 1) || (!lit && !ghost)) continue;                 // 先畫沒亮的，再畫亮的
+    RGB q = lit ? on : off;
+    if (i == 0 || i == 3 || i == 6) ledBar((l + r) / 2, i == 0 ? t0 : i == 3 ? b : c, hh, k, false, c, q);
+    else ledBar(i == 1 || i == 2 ? r : l, i == 1 || i == 5 ? (t0 + c) / 2 : (b + c) / 2, vh, k, true, c, q);
+  }
+}
+// 放大的圓滑字（字型只有 72 級，放大時補邊緣）
+void bigDigit(float x, float y, float k, char ch, RGB col) {
+  const BbGlyph *g = findGlyph(BB_FONT_X, ch);
+  if (!g) return;
+  const uint8_t *d = BB_FONT_X.data + g->off;
+  const int W = g->adv, H = BB_FONT_X.h;
+  uint32_t c = spread565(c565(col));
+  auto at = [&](int i, int j) { if (i < 0 || j < 0 || i >= W || j >= H) return 0; int n = j * W + i; return (n & 1) ? d[n >> 1] & 15 : d[n >> 1] >> 4; };
+  for (int j = 0; j < H * k; j++) for (int i = 0; i < W * k; i++) {
+    float u = i / k, v = j / k;
+    int a = u, b = v;
+    u -= a; v -= b;
+    float q = (at(a, b) * (1 - u) + at(a + 1, b) * u) * (1 - v) + (at(a, b + 1) * (1 - u) + at(a + 1, b + 1) * u) * v;
+    if (q > 0.4f) blendPx(x + i, y + j, c, (int)(q * 32 / 15));
+  }
+}
+// 一排小數字，以 cx 置中；空白只佔位置
+void ledSmall(int cx, int y, const char *s, RGB col) {
+  if (clockFace == 2) { drawText(BB_FONT_S, cx - textWidth(BB_FONT_S, s) / 2, y - 6, s, col); return; }
+  int step = clockFace ? 20 : 19, n = strlen(s), x = cx - (n * step - 4) / 2;
+  for (; *s; s++, x += step) {
+    if (clockFace) ledDots(x, y, 3, *s, col, BLACK_, false);
+    else ledSeg(x, y - 2, 14, 26, 3.6f, *s, col, BLACK_, false);
+  }
+}
+
+void drawClock(uint32_t now, RGB col) {
+  gfx->fillScreen(0);
+  float p = min(1.0f, (now - hlPageAt) / 220.0f);
+  int dx = (int)(hlDir * 150 * (1 - p) * (1 - p)), cx = CX + dx;
+  uint32_t s = hl.sec % 86400;
+  RGB off = mix(BLACK_, col, 0.09f);
+  char b[24], hm[5] = "----";
+  int wd = -1;
   if (hl.clock) {
-    int yy, mo, d;
-    hlDate(hl.sec / 86400, yy, mo, d);
-    snprintf(b, sizeof(b), "%d/%d 週%s", mo, d, WEEKDAY[hlWeekday(hl.sec / 86400)]);
-  } else strcpy(b, "打開手機網頁就會對時");
-  char hr[8] = "";
-  if (hl.clock && mode != CONNECTING && fingerOn(now) && sig.bpm > 0) snprintf(hr, sizeof(hr), "%d", (int)(sig.bpm + 0.5f));   // 手指放著時，順便看心跳
-  int tw = textWidth(BB_FONT_S, b), hw = *hr ? 40 + textWidth(BB_FONT_S, hr) : 0;
-  x = cx - (tw + hw) / 2;
-  shadeRoundRect(x - 18, 392, tw + hw + 36, BB_FONT_S.h + 6, 19, PANEL, 20);
-  x = drawText(BB_FONT_S, x, 395, b, hl.clock ? WHITE_ : STAR);
-  if (*hr) { heart(x + 24, 408, 7, c565(mix(HEART, WHITE_, beatGlow * 0.5f))); drawText(BB_FONT_S, x + 40, 395, hr, WHITE_); }
+    int y, m, d;
+    hlDate(hl.sec / 86400, y, m, d);
+    wd = hlWeekday(hl.sec / 86400);
+    snprintf(b, sizeof(b), "%04d %02d %02d", y, m, d);
+    ledSmall(cx, 56, b, WHITE_);
+    snprintf(hm, sizeof(hm), "%02d%02d", (int)(s / 3600), (int)(s / 60 % 60));
+  }
+  // 時間
+  RGB dot = mix(off, WHITE_, hl.clock ? 0.55f + 0.45f * cosf(t * PI) : 0.25f);
+  if (clockFace == 2) {
+    const float K = 1.6f, w = 43 * K;
+    const float at[4] = {-2 * w - 15, -w - 15, 15, w + 15};
+    for (int i = 0; i < 4; i++) bigDigit(cx + at[i] + (hm[i] == '-' ? w / 4 : 0), 80, K, hm[i], col);
+    hlDot(cx, 136, 6, dot);
+    hlDot(cx, 172, 6, dot);
+  } else if (clockFace) {
+    const int P = 14, x = cx - 25 * P / 2, y = 102, at[4] = {0, 6, 14, 20};
+    for (int i = 0; i < 4; i++) ledDots(x + at[i] * P, y, P, hm[i], col, off, true);
+    for (int r : {2, 4}) gfx->fillRect(x + 12 * P, y + r * P, P - 2, P - 2, c565(dot));
+  } else {
+    const int W = 72, H = 108, x = cx - 172, y = 98, at[4] = {0, 84, 188, 272};
+    for (int i = 0; i < 4; i++) ledSeg(x + at[i], y, W, H, 14, hm[i], col, off, true);
+    hlDot(cx + 2, y + 36, 6, dot);
+    hlDot(cx - 1, y + 74, 6, dot);
+  }
+  // 星期
+  static const char *DAYS[7] = {"MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"};
+  for (int i = 0; i < 7; i++) {
+    RGB q = i == wd ? col : mix(BLACK_, WHITE_, 0.4f);
+    if (clockFace == 2) drawText(BB_FONT_S, cx + (i - 3) * 48 - 12, 226, WEEKDAY[i], q);
+    else for (int k = 0; k < 3; k++) ledDots(cx + (i - 3) * 61 - 26 + k * 18, 232, 3, DAYS[i][k], q, BLACK_, false);
+  }
+
+  // 下面：小小的角色陪著，左邊心跳，右邊秒數
+  if (look.active) {
+    auto keep = pa;
+    float k = min(0.62f, 130.0f / look.h);
+    pa.sx *= k; pa.sy *= k;
+    int floor = hl.clock ? 408 : 390;
+    pa.foot = floor - (pa.ground - pa.foot) * k;
+    pa.cx = cx + (pa.cx - CX) * k;
+    softEllipse(pa.cx, floor, look.w * 0.42f * pa.sx, 7, col, 7);
+    blitPet();
+    pa = keep;
+  }
   if (now - hlTouchAt < 4000) hlDots(34);      // 剛滑過來時提示還有別頁
+  if (!hl.clock) { hlLine(cx, 398, "打開手機網頁就會對時", STAR); return; }
+  bool live = mode != CONNECTING && fingerOn(now) && sig.bpm > 0;
+  if (live) {
+    snprintf(b, sizeof(b), "%d", (int)(sig.bpm + 0.5f));
+    heart(cx - 128, 306, 9, c565(mix(HEART, WHITE_, beatGlow * 0.5f)));
+    ledSmall(cx - 128, 328, b, WHITE_);
+  }
+  snprintf(b, sizeof(b), "%02d", (int)(s % 60));
+  ledSmall(cx + 128, live ? 328 : 318, b, col);
+}
+
+// ---------- 設定：直接在螢幕上選，馬上生效，關機也記得 ----------
+#define SET_TILE_Y 124
+#define SET_ROW_Y 252
+void runButton(uint8_t what, uint32_t now);
+void drawSetup(uint32_t now, RGB col) {
+  gfx->fillScreen(0);
+  float p = min(1.0f, (now - hlPageAt) / 220.0f);
+  int cx = CX + (int)(hlDir * 150 * (1 - p) * (1 - p));
+  hlDots(34);
+  hlLine(cx, 48, "設定", WHITE_);
+  hlLine(cx, 84, "時鐘", TEXT_DIM);
+  uint8_t keep = clockFace;
+  for (int i = 0; i < 3; i++) {                // 三種字直接畫給你看，選到的有亮框
+    int x = cx - 171 + i * 117;
+    bool on = i == keep;
+    hlBar(x - 3, SET_TILE_Y - 3, 114, 96, 25, on ? col : HL_TRACK);
+    hlBar(x, SET_TILE_Y, 108, 90, 22, on ? mix(BLACK_, col, 0.16f) : RGB{0x12, 0x12, 0x1a});
+    RGB q = on ? col : TEXT_DIM;
+    for (int k = 0; k < 2; k++) {
+      if (i == 0) ledSeg(x + 17 + k * 40, SET_TILE_Y + 19, 33, 52, 7, "12"[k], q, BLACK_, false);
+      else if (i == 1) ledDots(x + 15 + k * 42, SET_TILE_Y + 21, 7, "12"[k], q, BLACK_, false);
+      else bigDigit(x + 16 + k * 38, SET_TILE_Y + 4, 0.88f, "12"[k], q);
+    }
+  }
+  char b[4][24];
+  snprintf(b[0], 24, "亮度 %d%%", S.bright);
+  if (S.sound) snprintf(b[1], 24, "音量 %d%%", S.vol); else strcpy(b[1], "音量 --");
+  strcpy(b[2], S.sound ? "聲音 開" : "聲音 關");
+  strcpy(b[3], S.eco ? "省電 開" : "省電 關");
+  const bool on[4] = {false, false, S.sound, S.eco};
+  for (int i = 0; i < 4; i++) {
+    int x = cx + (i % 2 ? 6 : -168), y = SET_ROW_Y + i / 2 * 70;
+    hlBar(x, y, 162, 58, 29, on[i] ? mix(BLACK_, col, 0.38f) : HL_TRACK);
+    drawText(BB_FONT_S, x + 81 - textWidth(BB_FONT_S, b[i]) / 2, y + 12, b[i], WHITE_);
+  }
+}
+void setupTap(int x, int y, uint32_t now) {
+  if (y >= SET_TILE_Y - 6 && y < SET_TILE_Y + 100) {
+    int i = (x - (CX - 171 - 4)) / 117;
+    if (x >= CX - 175 && i < 3) setClockFace(i);
+  } else if (y >= SET_ROW_Y - 6 && y < SET_ROW_Y + 134 && abs(x - CX) < 172) {
+    static const uint8_t WHAT[4] = {BTN_BRIGHT, BTN_VOL, BTN_SOUND, BTN_ECO};
+    int i = (y >= SET_ROW_Y + 64) * 2 + (x > CX);
+    if (i == 1 && !S.sound) i = 2;             // 關著聲音時按音量：先打開聲音
+    runButton(WHAT[i], now);
+    tapMsg = nullptr;                          // 畫面上已經看得到結果，不用再說一次
+  }
 }
