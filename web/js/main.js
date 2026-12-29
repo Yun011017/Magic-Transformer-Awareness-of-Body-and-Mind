@@ -5,7 +5,7 @@ import { Pet3D } from './pet3d.js';
 import { PETS, petById } from './pets/data.js';
 import { BACKGROUNDS, bgCss } from './backgrounds.js';
 import {
-  PALETTES, BREATHS, DEFAULTS, ECO_BRIGHT, normalize, validate, toMessage,
+  PALETTES, BREATHS, BUTTONS, DEFAULTS, ECO_BRIGHT, normalize, validate, toMessage,
   loadSettings, saveSettings, loadLastSync, saveLastSync,
 } from './screen_settings.js';
 import { ScreenPreview, POSES } from './screen_preview.js';
@@ -169,6 +169,7 @@ async function connect() {
     source = new SerialSource(onFrame, setStatus);
   }
   state.settle = 0;
+  if (state.board) { state.board = null; state.baseline = state.collecting = null; state.lastBeatAt = 0; }   // 換來源：不留上一塊板子的判斷
   wsScreen = null;
   wsWaiting = kind === 'ws';
   if (wsWaiting) { look.newDevice(); renderLook(); }   // 可能換了一塊板子
@@ -221,12 +222,16 @@ function renderBaselineBtn() {
 }
 $('baselineBtn').addEventListener('click', () => {
   if (state.settle > 0) return;
-  state.startBaseline();
   source?.send?.({ cmd: 'baseline' });
+  if (state.board) return;   // 感測器板會開始記錄，畫面跟著它送回來的狀態
+  state.startBaseline();
+});
+// 開始記錄：自己按的，或感測器板戴好後自動開始
+function baselineStarted() {
   sound.sys('begin');
   renderBaselineBtn();
   $('baselineInfo').textContent = '記錄中，請保持放鬆…';
-});
+}
 
 // ---------- 3. 情境探索 ----------
 document.querySelectorAll('[data-scenario]').forEach((b) => b.addEventListener('click', () => {
@@ -334,19 +339,26 @@ function petLine() {
   if (!state.fingerOn()) return rotate(L.sleep);
   if (state.collecting) return '正在認識你…保持放鬆 ✨';
   if (!state.baseline && state.settle > 0) return '指套正在暖機，等倒數完就能建立基準喔！';
+  if (!state.baseline && state.board) return '先放鬆一下，等心跳穩定，就會自動建立基準。';
   if (!state.baseline) return '共鳴連結成功！按「開始建立基準」吧。';
   if (scenarioRun) return SCENARIOS[scenarioRun.key].name + '中…我在感受你的身體訊號';
   return rotate([L.calm, L.alert, L.comfort][state.level()]);
 }
 
-let lastUi = 0, fingerWas = false, fingerAt = -1e9;
+let lastUi = 0, collectWas = null, fingerWas = false, fingerAt = -1e9;
 function tick() {
   const now = performance.now();
   if (state.fingerOn() !== fingerWas) {      // 接觸不穩時，10 秒內不重複響
     fingerWas = !fingerWas;
     if (fingerWas && now - fingerAt > 10000) { fingerAt = now; sound.sys('finger'); }
   }
+  if (state.collecting !== collectWas) {
+    collectWas = state.collecting;
+    if (collectWas) baselineStarted();
+    else if (!state.board || state.board.base < 2) $('baselineInfo').textContent = '尚未建立基準';   // 記錄到一半拿下手指
+  }
   if (state.updateBaseline()) {
+    collectWas = null;
     const b = state.baseline;
     $('baselineInfo').textContent = `基準完成：心率 ${fmtBpm(b.bpm)} BPM、GSR ${b.gsr.toFixed(2)} V`;
     baselineText = '重新建立基準';
@@ -459,7 +471,7 @@ let beatCount = 0;
 state.on('beat', () => beatCount++);
 // 接著真的感測器就跟著量測走；沒有的話用示意訊號，由「平穩／有變化／變化明顯」切換
 const sensorOn = () => !!source && !(source instanceof SimSource) && performance.now() - lastFrameAt < 2000;
-view.live.feed = () => sensorOn() ? { gsr: state.gsrNow, bpm: state.fingerOn() ? state.bpm || 0 : 0, beats: beatCount } : null;
+view.live.feed = () => sensorOn() ? { gsr: state.gsrNow, bpm: state.fingerOn() ? state.bpm || 0 : 0, beats: beatCount, board: state.board, settle: state.settle } : null;
 document.querySelectorAll('[data-live]').forEach((b) => b.addEventListener('click', async () => {
   if (view.live.on) { stopLive(); return; }
   if (lookBusy) return;
@@ -497,6 +509,7 @@ function renderLink() {
   $('screenLink').textContent = text;
   $('screenLink').title = detail;
   $('linkDetail').textContent = detail;
+  $('btnNote').classList.toggle('hidden', !(usb.connected && parseFloat(usb.info?.fw || 0) < 1.6));
   $('fwVer').textContent = usb.info?.fw || (viaWifi() ? 'Wi-Fi 連線時讀不到' : '--');
   $('usbBtn').textContent = usb.connected ? '中斷 USB 連線' : '用 USB 連接螢幕';
   $('usbBtn').disabled = !usbSupported() || !!usb.opening;
@@ -706,6 +719,7 @@ const OPTION_SETS = {
   palette: Object.entries(PALETTES).map(([k, p]) => [k, swatch(p.colors) + p.name]),
   breath: Object.entries(BREATHS).map(([k, b]) => [k, b.name]),
 };
+for (const k of ['btnTap', 'btnDbl', 'btnHold']) form.querySelector(`[name=${k}]`).innerHTML = Object.entries(BUTTONS).map(([v, t]) => `<option value="${v}">${t}</option>`).join('');
 for (const [name, opts] of Object.entries(OPTION_SETS)) {
   form.querySelector(`[data-name=${name}]`).innerHTML = opts.map(([k, html]) =>
     `<label><input type="radio" name="${name}" value="${k}"><span>${html}</span></label>`).join('');
@@ -729,7 +743,7 @@ function readForm() {
     if (!els.length) continue;
     if (els[0].type === 'radio') o[k] = els.find((e) => e.checked)?.value;
     else if (els[0].type === 'checkbox') o[k] = els[0].checked;
-    else if (els[0].type === 'text') o[k] = els[0].value;
+    else if (els[0].type === 'text' || els[0].tagName === 'SELECT') o[k] = els[0].value;
     else o[k] = Number(els[0].value);
   }
   return normalize(o);

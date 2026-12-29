@@ -30,6 +30,7 @@
 #include <AsyncTCP.h>
 #include <ESPAsyncWebServer.h>
 #include "config.h"
+#include "baseline_flow.h"
 #include "crash_guard.h"
 #include "heart_rate.h"
 #include "tick_guard.h"
@@ -72,14 +73,11 @@ int pulseLevel = 0;
 float bpm = 0;            // 顯示用的心率，0 = 還沒有可靠的數字
 HeartRate heartRate;
 BeatFill beatFill;
-uint32_t fillAt = 0;   // 最近一次補震的時間
+uint32_t feltAt = 0;   // 最近一次算是心跳的時間（含補上的漏拍），燈環跟著它閃
 uint32_t lastBeatSeen = 0;
 
-float gsrBaseline = -1;
-bool collecting = false;
-uint32_t baselineStart = 0;
-double baselineSum = 0;
-uint32_t baselineN = 0;
+BaselineFlow baseline;       // 個人基準，螢幕和網頁也用這一份
+uint32_t feltBeats = 0;      // 確定是心跳的次數（濾掉亂跳、補上漏拍），螢幕、網頁和馬達同一拍
 
 uint32_t lastSample = 0, lastSend = 0, lastClean = 0;
 uint32_t motorOffAt = 0;
@@ -90,27 +88,17 @@ WearDetector wear;
 
 // ---------- 小工具 ----------
 int gsrLevel() {
-  if (gsrBaseline < 0) return 0;
-  float d = fabs(gsrSmooth - gsrBaseline);   // 與基準的電壓差（V）
+  if (baseline.value() < 0) return 0;
+  float d = fabs(gsrSmooth - baseline.value());   // 與基準的電壓差（V）
   if (d >= GSR_LEVEL2) return 2;
   if (d >= GSR_LEVEL1) return 1;
   return 0;
 }
 
-bool baselinePending = false;   // 指套電壓還沒穩定就收到「建立基準」，等穩定後再開始
-
-void startBaseline() {
-  if (wear.cold()) { baselinePending = true; return; }
-  baselinePending = false;
-  collecting = true;
-  baselineStart = millis();
-  baselineSum = 0;
-  baselineN = 0;
-  Serial.println("# baseline start");
-}
-
 // ---------- 回饋（STEP 11～13） ----------
 void feedbackBeat() {
+  feltBeats++;
+  feltAt = millis();
   if (fbState != FB_ACTIVE) return;   // 還沒放好手指、或正在播歡迎效果時不反應
 #if ENABLE_MOTOR
   // 強度依 GSR 分級：40%／50%／60%，上限 60%（馬達平均約 3 V）
@@ -192,7 +180,7 @@ void toggleTest(char c) {
   printTests();
 }
 
-// Serial Monitor 送出單獨一行 t：試播一次歡迎效果；j、k：故意讓 tick 計數器多 2^41、倒退 5 秒；h：millis() 的計數器多 2^41；
+// Serial Monitor 送出單獨一行 b：重新建立基準（網頁用 USB 時也送這個）；t：試播一次歡迎效果；j、k：故意讓 tick 計數器多 2^41、倒退 5 秒；h：millis() 的計數器多 2^41；
 // m、l、w：關掉／打開回饋馬達、燈環、Wi-Fi，c：切換 CPU 頻率，用來比較干擾和穩定度（網頁用 USB 送來的 JSON 不會誤觸）
 void pollSerialTest() {
   static char first = 0;
@@ -201,6 +189,7 @@ void pollSerialTest() {
     char c = Serial.read();
     if (c == '\r') continue;
     if (c == '\n') {
+      if (len == 1 && first == 'b') baseline.request();
       if (len == 1 && first == 't' && fbState == FB_IDLE) setFeedbackState(FB_WELCOME);
       if (len == 1 && first == 'j') tickGuardTest(SYSTIMER_COUNTER_OS_TICK, 1LL << 41);
       if (len == 1 && first == 'k') tickGuardTest(SYSTIMER_COUNTER_OS_TICK, -16000LL * 5000);
@@ -246,7 +235,7 @@ void feedbackUpdate() {
   } else {
     // 顏色依 GSR 分級：青綠 → 粉紅 → 紫；亮度在心跳後衰減
     static const uint8_t colors[3][3] = {{40, 220, 200}, {255, 110, 190}, {170, 110, 255}};
-    uint32_t since = min<uint32_t>(now - beatAt, now - fillAt);   // 補的那一拍也一起閃
+    uint32_t since = now - feltAt;   // 和馬達同一拍
     float glow = since < 400 ? 1.0f - since / 400.0f : 0.0f;
     float k = 0.15f + 0.85f * glow;
     const uint8_t* c = colors[gsrLevel()];
@@ -267,6 +256,7 @@ String settingsJson;          // 最新的設定（原封不動轉發）
 uint32_t settingsRev = 0;     // 最新設定的版本（網頁產生的時間戳）
 uint32_t screenClientId = 0;  // 螢幕的 WebSocket 連線 id，0 = 不在線
 uint32_t screenRev = 0;       // 螢幕目前套用的設定版本
+volatile uint32_t lookAt = 0;  // 最近一次轉送角色素材的時間
 
 uint32_t jsonUInt(const String& s, const char* key) {
   int i = s.indexOf(key);
@@ -301,6 +291,7 @@ void onWsEvent(AsyncWebSocket* server, AsyncWebSocketClient* client, AwsEventTyp
                void* arg, uint8_t* data, size_t len) {
   if (type == WS_EVT_CONNECT) {
     Serial.printf("# ws client %u connected\n", client->id());
+    client->setCloseClientOnQueueFull(false);   // 收得慢的裝置只略過自己的幾筆，不影響別的裝置，也不斷線
   } else if (type == WS_EVT_DISCONNECT) {
     Serial.printf("# ws client %u disconnected\n", client->id());
     if (client->id() == screenClientId) {
@@ -312,12 +303,13 @@ void onWsEvent(AsyncWebSocket* server, AsyncWebSocketClient* client, AwsEventTyp
     if (info->final && info->index == 0 && info->len == len && info->opcode == WS_TEXT && len <= SETTINGS_MAX_LEN) {
       String msg((const char*)data, len);
       if (msg.startsWith("{\"cmd\":\"look\",")) {
+        lookAt = millis();
         if (screenClientId) ws.text(screenClientId, msg);   // 穿搭素材分塊轉給螢幕
         else client->text(screenStatusJson());
       } else if (client->id() == screenClientId && msg.startsWith("{\"evt\":\"lookAck\",")) {
         ws.textAll(msg);
       } else if (msg.indexOf("\"cmd\":\"baseline\"") >= 0) {
-        startBaseline();                                    // 網頁或螢幕送來 {"cmd":"baseline"}
+        baseline.request();                                 // 網頁或螢幕送來 {"cmd":"baseline"}
       } else if (msg.indexOf("\"cmd\":\"settings\"") >= 0) {
         settingsJson = msg;
         settingsRev = jsonUInt(msg, "\"rev\":");
@@ -399,7 +391,7 @@ void setupServer() {
     snprintf(buf, sizeof(buf),
              "{\"bpm\":%.1f,\"gsr\":%.3f,\"baseline\":%.3f,\"level\":%d,\"clients\":%u,"
              "\"uptime\":%lu,\"restarts\":%u,\"resetReason\":%d,\"crashReason\":%u,\"crashStep\":%u,\"crashUptime\":%u,\"tickGlitches\":%u}",
-             bpm, gsrSmooth, gsrBaseline, gsrLevel(), (unsigned)ws.count(), (unsigned long)(millis() / 1000),
+             bpm, gsrSmooth, baseline.value(), gsrLevel(), (unsigned)ws.count(), (unsigned long)(millis() / 1000),
              (unsigned)saved.restarts, (int)esp_reset_reason(), (unsigned)saved.crashReason, (unsigned)saved.crashStep,
              (unsigned)(saved.crashUptimeMs / 1000), (unsigned)(tg.osJumps + tg.timerJumps + tg.stalls));
     req->send(200, "application/json", buf);
@@ -422,8 +414,8 @@ void setup() {
     uint32_t now = millis();
     wear.restore(saved.active, saved.gsrOn, saved.ppgOn, saved.gsrSlow, saved.gsrRef, saved.gsrBase, saved.coldAge, now);
     if (saved.bpm > 0) heartRate.restore(saved.bpm, now);
-    gsrBaseline = saved.baseline;
     if (saved.active && wear.worn()) fbState = FB_ACTIVE;
+    baseline.restore(saved.baseline, wear.worn());
     Serial.printf("# state restored: GSR %s, PPG %s, bpm %.0f\n", saved.gsrOn ? "on" : "off", saved.ppgOn ? "on" : "off", saved.bpm);
   }
 
@@ -489,18 +481,12 @@ void loop() {
     }
     heartRate.update(now, wear.gsrOn() ? HR_HOLD_WORN_MS : HR_HOLD_MS);
     bpm = wear.worn() ? heartRate.bpm() : 0;   // 還沒戴好時的脈衝多半是雜訊，不顯示
-    if (beatFill.update(now, wear.worn() ? heartRate.steadyBpm(now) : 0)) { fillAt = now; feedbackBeat(); }   // 漏拍：照目前的節奏補震
+    if (beatFill.update(now, wear.worn() ? heartRate.steadyBpm(now) : 0)) feedbackBeat();   // 漏拍：照目前的節奏補震
 
     // 基準
-    if (baselinePending && !wear.cold()) startBaseline();
-    if (collecting) {
-      baselineSum += gsrSmooth;
-      baselineN++;
-      if (now - baselineStart >= GSR_BASELINE_MS) {
-        gsrBaseline = baselineSum / max<uint32_t>(1, baselineN);
-        collecting = false;
-        Serial.printf("# baseline GSR = %.3f V\n", gsrBaseline);
-      }
+    if (baseline.update(now, wear.worn(), wear.cold(), bpm, gsrSmooth)) {
+      static const char* names[4] = {"none", "waiting for steady signal", "start", "done"};
+      Serial.printf("# baseline %s (GSR %.3f V)\n", names[baseline.state()], gsrSmooth);
     }
 
     // 存起來，當機重開後接著用
@@ -513,7 +499,7 @@ void loop() {
     saved.gsrBase = wear.gsrBase();
     saved.coldAge = wear.coldAge();
     saved.bpm = bpm;
-    saved.baseline = gsrBaseline;
+    saved.baseline = baseline.value();
 
 #if SERIAL_PLOTTER
     markStep(STEP_SERIAL);
@@ -523,20 +509,26 @@ void loop() {
     static uint32_t lastPlot = 0;
     if (Serial.availableForWrite() > 256 || now - lastPlot >= 1000) {
       lastPlot = now;
-      Serial.printf("PPG:%.1f\tGSR:%.1f\tPULSE:%d\tBPM:%.1f\n", ppgMv, gsrAdcMv, pulseLevel * 1000, bpm);
+      // 後半段（WORN 之後）是給網頁 USB 模式的判斷結果，和 WebSocket 的欄位相同
+      Serial.printf("PPG:%.1f\tGSR:%.1f\tPULSE:%d\tBPM:%.1f\tWORN:%d\tBASE:%d\tBV:%.3f\tHB:%lu\tLEVEL:%d\tSETTLE:%d\n",
+                    ppgMv, gsrAdcMv, pulseLevel * 1000, bpm, wear.worn(), baseline.state(), max(0.0f, baseline.value()),
+                    (unsigned long)feltBeats, gsrLevel(), wear.settleSeconds());
     }
 #endif
   }
 
   // --- 25 Hz 傳給網頁 ---
-  if (now - lastSend >= WS_INTERVAL_MS) {
+  // 正在同步角色時少送一點，把頻寬讓給素材
+  if (now - lastSend >= (lookAt && millis() - lookAt < 500 ? WS_INTERVAL_MS * 5 : WS_INTERVAL_MS)) {
     lastSend = now;
     markStep(STEP_WS);
-    if (ws.count() > 0 && ws.availableForWriteAll()) {
-      char buf[160];
+    if (ws.count() > 0) {   // 不等所有裝置都收完：有一個收得慢時，螢幕才不會跟著停
+      char buf[256];
       snprintf(buf, sizeof(buf),
-               "{\"t\":%lu,\"ppg\":%.1f,\"gsr\":%.4f,\"pulse\":%d,\"bpm\":%.1f,\"beats\":%lu,\"level\":%d,\"settle\":%d}",
-               (unsigned long)now, ppgMv, gsrV, pulseLevel, bpm, (unsigned long)beatCount, gsrLevel(), wear.settleSeconds());
+               "{\"t\":%lu,\"ppg\":%.1f,\"gsr\":%.4f,\"pulse\":%d,\"bpm\":%.1f,\"beats\":%lu,\"level\":%d,\"settle\":%d,"
+               "\"worn\":%d,\"base\":%d,\"bv\":%.3f,\"bp\":%d,\"hb\":%lu}",
+               (unsigned long)now, ppgMv, gsrV, pulseLevel, bpm, (unsigned long)beatCount, gsrLevel(), wear.settleSeconds(),
+               wear.worn(), baseline.state(), max(0.0f, baseline.value()), baseline.progress(now), (unsigned long)feltBeats);
       ws.textAll(buf);
     }
   }

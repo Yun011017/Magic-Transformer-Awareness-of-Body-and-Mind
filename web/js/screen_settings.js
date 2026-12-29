@@ -34,6 +34,17 @@ export const BREATHS = {
   4444: { name: '4-4-4-4 方塊呼吸', ms: [4000, 4000, 4000, 4000] },
 };
 
+// BOOT 鍵可以選的功能（和韌體 BTN_KEYS 相同）
+export const BUTTONS = {
+  none: '不做任何事',
+  sound: '聲音開關',
+  vol: '調音量（20% → 100% 循環）',
+  bright: '調亮度（25% → 100% 循環）',
+  breath: '開始／停止深呼吸引導',
+  base: '重新建立基準（沒連感測器時切換模擬數值）',
+  eco: '省電模式開關',
+};
+
 // 預設值和 firmware/amoled_beibei/config.h 相同
 export const DEFAULTS = {
   character: 'beibei',
@@ -56,11 +67,14 @@ export const DEFAULTS = {
   sndSys: true,
   sndHeart: false,
   eco: false,   // 省電模式：1.2 版以前的螢幕程式會忽略這一欄
+  btnTap: 'sound',    // BOOT 鍵：短按、按兩下、長按（1.6 版以前的螢幕會忽略）
+  btnDbl: 'breath',
+  btnHold: 'base',
   nick: '',
 };
 
 const RANGES = { stretchMin: [1, 120], bpmHigh: [60, 180], rounds: [1, 10], bright: [5, 100], vol: [0, 100] };
-const CHOICES = { character: CHARACTERS, palette: PALETTES, bg: BACKGROUNDS, breath: BREATHS };
+const CHOICES = { character: CHARACTERS, palette: PALETTES, bg: BACKGROUNDS, breath: BREATHS, btnTap: BUTTONS, btnDbl: BUTTONS, btnHold: BUTTONS };
 export const NICK_MAX = 8;
 
 // 暱稱裡螢幕字型沒有的字（英數與常用標點螢幕都有）

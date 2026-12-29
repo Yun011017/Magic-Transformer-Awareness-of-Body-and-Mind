@@ -89,6 +89,10 @@
 // ---------- GSR 分級（GSR_OUT 與基準的電壓差，單位 V） ----------
 // 實際 Grove GSR 感測器緊張時只變動約 0.1 V，所以改用絕對電壓差分級
 #define GSR_BASELINE_MS 10000
+// 戴好後先等穩定再自動建立基準（baseline_flow.h）
+#define BASE_STEADY_MS 10000   // 心率可靠、指套電壓沒有漂移，要連續這麼久
+#define BASE_STEADY_V 0.015f   // 這段時間電壓變動超過這麼多（V）就重新等
+#define BASE_WAIT_MAX_MS 60000 // 一直不穩定的話，最多等這麼久就開始
 #define GSR_LEVEL1 0.04f  // |ΔV| ≥ 0.04 V → 有變化
 #define GSR_LEVEL2 0.10f  // |ΔV| ≥ 0.10 V → 變化明顯
 
