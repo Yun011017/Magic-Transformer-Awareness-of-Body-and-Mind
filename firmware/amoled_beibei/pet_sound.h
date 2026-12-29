@@ -327,7 +327,7 @@ void soundSettings(const Settings &was) {
 void soundForLine(const char *m) {
   if (careQuiet()) return;   // 安靜陪伴時不出聲
   static const struct { const char *text; uint8_t s; } LINES[] = {
-    {"共鳴連結成功", SS_FINGER}, {"正在認識你", SS_BEGIN}, {"記住你的平靜", SS_BASE}, {"想聊聊", SS_INVITE}, {"想停一下", SS_INVITE}, {"慢慢吸氣", SS_IN},
+    {"共鳴連結成功", SS_FINGER}, {"正在認識你", SS_BEGIN}, {"記住你的平靜", SS_BASE}, {"想聊聊", SS_INVITE}, {"我陪你一下", SS_INVITE}, {"慢慢吸氣", SS_IN},
     {"慢慢吐氣", SS_OUT6}, {"現在跟剛才比", SS_CALM}, {"起來伸展", SS_STRETCH},
   };
   for (auto &l : LINES) if (strstr(m, l.text)) {
