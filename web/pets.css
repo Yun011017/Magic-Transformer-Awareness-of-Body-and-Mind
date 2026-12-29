@@ -51,6 +51,9 @@ button.on { background: var(--accent); color: #fff; border-color: var(--accent);
 .present { position: absolute; bottom: 18px; right: 14px; z-index: 3; font-size: .85rem; }
 
 .panel { overflow: auto; padding: 1rem 1.1rem 2rem; background: #f8f5fd; border-left: 1px solid var(--line); }
+.to-pages { display: flex; gap: .5rem; margin-bottom: 1.1rem; }
+.to-pages a { flex: 1; padding: .5rem .4rem; border: 1px solid var(--line); border-radius: 12px; background: #fff; color: var(--ink); font-size: .88rem; text-align: center; text-decoration: none; }
+.to-pages a:hover { border-color: var(--accent); }
 .panel h2 { font-size: .95rem; margin: 1.1rem 0 .5rem; color: var(--muted); }
 .panel h2:first-child { margin-top: 0; }
 .pets { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
@@ -65,7 +68,9 @@ button.on { background: var(--accent); color: #fff; border-color: var(--accent);
 /* 展示模式：只留角色與狀態文字 */
 /* 聲音開關：在「展示模式」上面 */
 .sound-box { position: absolute; bottom: 60px; right: 14px; z-index: 3; display: flex; align-items: center; gap: 6px; }
-.sound-box button { font-size: .85rem; } .sound-vol { width: 84px; }
+.sound-box button { font-size: .85rem; }
+@media (min-width: 821px) { .sound-box { flex-wrap: wrap; justify-content: flex-end; max-width: 215px; } }
+.sound-vol { width: 84px; }
 .app.presenting { grid-template-columns: 1fr; }
 .app.presenting .panel, .app.presenting .cam, .app.presenting .states, .app.presenting .dock { display: none; }
 .app.presenting .present { opacity: .35; }

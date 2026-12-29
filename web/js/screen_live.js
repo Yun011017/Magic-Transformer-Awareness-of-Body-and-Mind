@@ -1,5 +1,7 @@
 // 圓形預覽的「看會動的樣子」：直接在網頁裡跑螢幕那份程式（screen_sim.js，由 firmware/amoled_beibei 編出來），
 // 放進同一份角色素材，所以動作、台詞、字的位置都和真的螢幕一樣。
+import { localSec } from './health_log.js';
+
 const SCR = 466;
 const RISE = [0, 0.07, 0.18];     // 示意訊號：平穩、有變化、變化明顯（GSR 比基準高幾伏特）
 const RATE = [72, 84, 96];
@@ -9,7 +11,7 @@ function loadSim() {
   // screen_sim.js 約 0.5 MB，按了才下載
   return (loading ??= new Promise((resolve, reject) => {
     const s = document.createElement('script');
-    s.src = new URL('./screen_sim.js?v=3', import.meta.url).href;
+    s.src = new URL('./screen_sim.js?v=5', import.meta.url).href;
     s.onload = () => resolve(window.makeSim);
     s.onerror = () => { s.remove(); loading = null; reject(new Error('動態預覽載入失敗，請重新整理再試；從感測器板打開的網頁沒有這項功能。')); };
     document.head.append(s);
@@ -33,6 +35,8 @@ export class ScreenLive {
     if (!this.sim) { this.sim = await make(); this.sim._sim_boot(); }
     const s = this.sim;
     this.apply(settings);
+    // 健康紀錄那幾頁放示範資料（真的螢幕才有自己的紀錄）
+    s.ccall('sim_serial', null, ['string'], [JSON.stringify({ cmd: 'clock', now: localSec(), demo: true })]);
     const p = s._malloc(pack.length);
     s.HEAPU8.set(pack, p);
     const ok = s._sim_load(p, pack.length);

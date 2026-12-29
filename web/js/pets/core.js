@@ -244,6 +244,7 @@ export class Creature {
     this.mood = null; // 平靜時的細部表情：'sleep' 打瞌睡（沒放手指）、'curious' 好奇（訊號有變化）
     this.react = -1; // 點擊回應進度（秒），-1 表示沒有
     this.reactDur = def.reactDur ?? 1.4;
+    this.singing = null; // 才藝表演中：{ mouth 嘴巴有沒有張開 }，由 stage.startShow() 控制
     this.act = -1; // 專屬表演進度 0→1，-1 表示沒有
     this.actDur = 4.5; // 表演秒數，各角色在 build() 裡設定
     this.actStars = null; // [起, 迄]：表演到這段時冒小星星
@@ -349,7 +350,7 @@ export class Creature {
     this.blinkAt -= dt;
     let open = 1;
     if (this.blinkAt < 0) { open = 0; if (this.blinkAt < -0.13) this.blinkAt = 2.5 + Math.random() * 3; }
-    const happyEyes = (this.w.happy > 0.5 && t % 2.4 < 1.7) || P.r > 0.35;
+    const happyEyes = (this.w.happy > 0.5 && t % 2.4 < 1.7) || P.r > 0.35 || (this.singing && t % 3.2 < 2.2);
     // 打瞌睡：多半閉著眼，偶爾撐開一半；好奇：眼睛睜大不眨
     const mood = this.w.calm > 0.6 && !happyEyes ? this.mood : null;
     const drowsy = mood === 'sleep' && t % 6 < 1.6;
@@ -357,6 +358,7 @@ export class Creature {
       open: mood === 'sleep' ? drowsy : mood === 'curious' || open > 0,
       smile: happyEyes, sulk: this.w.comfort > 0.4 && !happyEyes, rosy: this.w.happy, drowsy, curious: mood === 'curious',
     });
+    if (this.singing && this.faceParts) this.faceParts.oh.visible = this.singing.mouth; // 唱到音符時張嘴
     // 水晶：心跳時亮一下
     for (const c of this.crystals) c.material.emissiveIntensity = 0.22 + this.glow * 0.9 + this.w.happy * 0.08;
 

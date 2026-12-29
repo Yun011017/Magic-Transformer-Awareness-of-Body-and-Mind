@@ -21,6 +21,7 @@
 //   - 點旁邊：貝貝看向你點的位置；同步的角色會往那一側歪頭聽你說
 //   - 同步的角色還可以撫摸（來回摸）、拖著走、快滑後放開（會碰到圓框彈回來）
 //   - 聲音：角色叫聲、動作音、系統音效從板上的喇叭播放（pet_sound.h），省電模式不出聲
+//   - 從角色旁邊往左右滑：健康紀錄（今天、本週、本月，health_view.h）
 //   - BOOT 鍵：短按、按兩下、長按的功能在網頁「螢幕設定」選（預設：聲音開關、深呼吸、重新建立基準）
 //     「重新建立基準」在沒連感測器時改成切換模擬數值（自動 → 平穩 → 有變化 → 變化明顯 → 關）
 //
@@ -41,7 +42,7 @@
 #include "beibei_font.h"
 #include "pet_lines.h"
 
-#define FW_VERSION "1.7.1"
+#define FW_VERSION "2.0"
 
 #define SCR 466
 #define CX  (SCR / 2)
@@ -52,6 +53,7 @@ Arduino_Canvas *gfx = new Arduino_Canvas(SCR, SCR, panel, 0, 0, 0);
 uint16_t *fb = nullptr;
 WebSocketsClient ws;
 #include "appearance.h"
+#include "health_log.h"
 
 // 這一刻的狀態（readScene() 判斷），放前面是因為 Arduino 會把函式宣告自動提到最上面
 struct Scene {
@@ -90,8 +92,8 @@ const char *CHARACTER_KEYS[] = {"beibei"};   // 之後加角色：在這裡和 d
 enum { CH_BEIBEI };
 const char *BREATH_KEYS[] = {"426", "4444"};
 // BOOT 鍵可以選的功能（和網頁 web/js/screen_settings.js 的 BUTTONS 相同）
-const char *BTN_KEYS[] = {"none", "sound", "vol", "bright", "breath", "base", "eco"};
-enum { BTN_NONE, BTN_SOUND, BTN_VOL, BTN_BRIGHT, BTN_BREATH, BTN_BASE, BTN_ECO, BTN_COUNT };
+const char *BTN_KEYS[] = {"none", "sound", "vol", "bright", "breath", "base", "eco", "health", "show"};
+enum { BTN_NONE, BTN_SOUND, BTN_VOL, BTN_BRIGHT, BTN_BREATH, BTN_BASE, BTN_ECO, BTN_HEALTH, BTN_SHOW, BTN_COUNT };
 // 呼吸節奏（毫秒）：吸氣、停住、吐氣、停住
 const uint16_t BREATH_PATTERNS[][4] = { {4000, 2000, 6000, 0}, {4000, 4000, 4000, 4000} };
 
@@ -419,6 +421,20 @@ bool wasTense = false, offerBreath = false;
 int rotateIdx = 0;
 uint32_t rotateAt = 0;
 
+// 才藝表演（函式在 pet_sound.h）
+struct Gig { bool on = false; uint32_t at = 0; uint8_t pet = 0; const char *note = ""; };
+Gig gig;
+void showStart(uint32_t now);
+void showStop(uint32_t now, bool done);
+void updateShow(uint32_t now);
+const char *showLine(uint32_t now);
+float showBeat(uint32_t now);
+float showLeft(uint32_t now);
+float showPace();
+float showSway();
+float showHop();
+float showTurn(uint32_t now);
+
 // 深呼吸引導：節奏和輪數來自設定（預設吸 4、停 2、吐 6 秒 × 3 輪）
 bool breathing = false;
 uint32_t breathStart = 0, breathDoneUntil = 0;
@@ -513,6 +529,7 @@ void resetPet(uint32_t now);
 void onLookChanged() {
   uint32_t now = millis();
   lookNoticeAt = now;
+  showStop(now, false);
   tapMsg = nullptr;
   resetPet(now);
   wake(now);
@@ -543,6 +560,27 @@ void onSettingsMessage(const char *json, uint32_t now) {
                 S.rev, S.palette, S.bg, S.breath, S.nick);
 }
 
+// 網頁對時、要健康紀錄（health_log.h）。從哪條線來就從哪條線回
+extern bool hlDemo;
+bool onHealthMessage(const char *json, bool usb) {
+  if (strstr(json, "\"cmd\":\"clock\"")) {
+    hl.goalWear = constrain(hlNum(json, "\"wear\":", hl.goalWear), 5u, 600u);
+    hl.goalBreath = constrain(hlNum(json, "\"breath\":", hl.goalBreath), 1u, 20u);
+    char goal[16];
+    snprintf(goal, sizeof(goal), "%d,%d", hl.goalWear, hl.goalBreath);
+    if (prefs.getString("goal", "") != goal) prefs.putString("goal", goal);
+    hl.setClock(hlNum(json, "\"now\":", 0));
+    hlDemo = strstr(json, "\"demo\":true") != nullptr;
+    return true;
+  }
+  if (!strstr(json, "\"cmd\":\"health\"")) return false;
+  static char out[2000];
+  if (strstr(json, "\"clear\":true")) hl.clear();
+  hl.chunk(hlNum(json, "\"from\":", 0), out, sizeof(out));
+  if (usb) Serial.println(out); else ws.sendTXT(out);
+  return true;
+}
+
 // 用 USB 線直接同步：網頁（Chrome／Edge 的 Web Serial）送一行 {"cmd":"settings",...}\n
 void pollSerialSettings(uint32_t now) {
   static char line[2048];   // 一塊素材約 1450 字
@@ -554,6 +592,7 @@ void pollSerialSettings(uint32_t now) {
     if (c == '\n') {
       line[n] = 0;
       if (!overflow && strstr(line, "\"cmd\":\"settings\"")) onSettingsMessage(line, now);
+      else if (!overflow && onHealthMessage(line, true)) {}
       else if (!overflow && strstr(line, "\"cmd\":\"look\"")) receiveLook(line);
       else if (!overflow && strstr(line, "\"cmd\":\"getScreen\"")) {
         char hello[128];
@@ -597,6 +636,7 @@ void onWsEvent(WStype_t type, uint8_t *payload, size_t len) {
     buf[n] = 0;
     if (strstr(buf, "\"cmd\":\"settings\"")) { onSettingsMessage(buf, now); return; }
     if (strstr(buf, "\"cmd\":\"look\"")) { receiveLook(buf); return; }
+    if (onHealthMessage(buf, false)) return;
     if (!strstr(buf, "\"beats\":")) return;
     if (mode != LIVE) {                       // 從示範或連線中切到真實資料：重新開始
       clearSignal();
@@ -796,6 +836,7 @@ void updateCare(uint32_t now) {
     stretchUntil = 0;
   }
   const PetLines *L = petLines();
+  if (gig.on) return say(showLine(now), now);
   if (lookNoticeAt && now - lookNoticeAt < 3000) return say(L ? L->happy[0] : "我回來囉！", now);
   if (now - settingsNoticeAt < 3000 && settingsNoticeAt) return say("收到新的設定囉！", now);
   if (now < tapMsgUntil && tapMsg) return say(tapMsg, now);
@@ -908,6 +949,7 @@ void drawBeibei(uint32_t now, RGB col) {
     float p = (now - happyStart) / 600.0f;
     if (p < 1) hop = -fabsf(sinf(p * TWO_PI)) * 20;
   }
+  if (gig.on && showLeft(now) > 1) { happy = true; hop = -fabsf(sinf(PI * showBeat(now))) * 14; }   // 才藝表演
   float bob = sinf(t * max(sig.bpm, 50.0f) / 60.0f * PI) * 3 * (fingerOn(now) ? 1 : 0.4f);
   float sq = 1 + beatGlow * 0.1f + (bp >= 0 ? bp * 0.08f : 0);
   int cy = BODY_Y + (int)(bob - beatGlow * 7 + hop);
@@ -1124,7 +1166,15 @@ void drawSyncedPet(uint32_t now, RGB col) {
   drawPetFx(now, scene, col);
 }
 
+#include "health_view.h"
+
 void drawFrame(uint32_t now) {
+  if (hlPage) {
+    drawHealth(now);
+    if (S.flip) std::reverse(fb, fb + SCR * SCR);
+    gfx->flush();
+    return;
+  }
   RGB col = levelColor(smoothI);
   RGB bg = mix(BG_CALM, BG_HIGH, smoothI);
   if (look.active) drawSyncedPet(now, col);
@@ -1151,6 +1201,7 @@ void drawFrame(uint32_t now) {
     drawCharacter(now, col);
     if (S.character == CH_BEIBEI) drawShellBowl(col);
   }
+  if (gig.on && !S.eco) drawNotes(now);
 
   for (auto &h : hearts) {
     if (!h.on || now < h.t0) continue;
@@ -1248,6 +1299,10 @@ void setup() {
     S = parseSettings(saved.c_str());
     Serial.printf("# settings rev %u loaded from NVS\n", S.rev);
   }
+  hl.begin(lookStorage);
+  int gw = 0, gb = 0;
+  if (sscanf(prefs.getString("goal", "").c_str(), "%d,%d", &gw, &gb) == 2) { hl.goalWear = gw; hl.goalBreath = gb; }
+  Serial.printf("# health log %d slots\n", hl.n);
   applyLook();
   nextStretchAt = S.stretchMin * 60000UL;
   touchInit();
@@ -1309,6 +1364,12 @@ void runButton(uint8_t what, uint32_t now) {
     breathStart = now;
     offerBreath = false;
     Serial.println(breathing ? "# breathing guide start" : "# breathing guide stop");
+  } else if (what == BTN_SHOW) {
+    if (gig.on) showStop(now, false);
+    else { hlPage = HL_PET; showStart(now); }
+    return;
+  } else if (what == BTN_HEALTH) {
+    hlTurn(1, now);
   } else if (what == BTN_BASE) {
     if (mode == CONNECTING) {                 // 沒連感測器：改成開始模擬
       mode = DEMO;
@@ -1353,7 +1414,9 @@ void pollButton(uint32_t now) {
 
 void loop() {
   static uint32_t last = millis(), pressAt = 0, frames = 0, fpsAt = 0;
-  static bool wasTouching = false, longDone = false;
+  static bool wasTouching = false, longDone = false, canSwipe = false;
+  static bool demoWas = false;
+  static int16_t downX = 0, downY = 0;
   uint32_t now = millis();
   float dt = min(0.1f, (now - last) / 1000.0f);
   last = now;
@@ -1375,11 +1438,20 @@ void loop() {
     if (!wasTouching) {
       pressAt = now;
       longDone = screenOff;                                       // 關著的時候，第一下只喚醒
-      if (look.active && !longDone && !breathing && !offerBreath && inBeibei(tx, ty)) gestureDown(tx, ty, now);
+      canSwipe = !longDone && (hlPage || !inBeibei(tx, ty));      // 從角色旁邊開始滑才算換頁，在角色身上是撫摸
+      downX = tx; downY = ty;
+      if (gig.on) { showStop(now, false); longDone = true; canSwipe = false; }   // 表演中碰一下：停下來
+      if (!hlPage && look.active && !longDone && !breathing && !offerBreath && inBeibei(tx, ty)) gestureDown(tx, ty, now);
     } else gestureMove(tx, ty, now);
     wake(now);
+    if (hlPage) hlTouchAt = now;
+    if (canSwipe && abs(tx - downX) > 70 && abs(tx - downX) > abs(ty - downY) * 3 / 2) {   // 左右滑：換頁，一次滑一頁
+      canSwipe = false;
+      longDone = true;
+      hlTurn(tx < downX ? 1 : -1, now);
+    }
     touchX = tx; touchY = ty; lastTouchAt = now;
-    if (!longDone && !gestureClaims() && now - pressAt > 1500 && inBeibei(tx, ty) && mode != CONNECTING && fingerOn(now)) {
+    if (!hlPage && !longDone && !gestureClaims() && now - pressAt > 1500 && inBeibei(tx, ty) && mode != CONNECTING && fingerOn(now)) {
       longDone = true;
       startBaseline(now);
       if (sig.collecting || (sig.board && sig.settle == 0)) { tapMsg = "重新認識你…保持放鬆"; tapMsgUntil = now + 2500; }
@@ -1387,13 +1459,22 @@ void loop() {
   } else if (wasTouching) {
     bool claimed = gestureClaims();                               // 撫摸、拖曳過就不算點擊
     gestureUp(now);
-    if (!claimed && !longDone && now - pressAt < 600) onTap(touchX, touchY, now);
+    if (!claimed && !longDone && now - pressAt < 600) {
+      if (hlPage) hlTurn(1, now); else onTap(touchX, touchY, now);
+    }
   }
   wasTouching = touching;
 
   pollButton(now);
 
+  if (hlPage) showStop(now, false);
+  updateShow(now);
   updateCare(now);
+  hl.tick(now, mode == LIVE && fingerOn(now), sig.bpm, sig.hasBaseline ? level() : -1, breathDoneUntil, packAt && now - packAt < 5000);
+  if (mode == DEMO) hlDemo = true;
+  else if (demoWas) hlDemo = false;
+  demoWas = mode == DEMO;
+  if (hlPage && (offerBreath || breathing || now - hlTouchAt > HL_BACK_MS)) hlPage = HL_PET;
 
   // 動畫數值
   smoothI += (intensity() - smoothI) * (1 - expf(-dt * 2));
