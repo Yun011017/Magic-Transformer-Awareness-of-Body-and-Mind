@@ -173,7 +173,7 @@ void petCall(PetSnd c, uint32_t now) {
 void petEffect(int clip) { if (S.sndPet && !breathing) playClip(clip, true); }
 
 void soundBeat() {
-  if (!S.sndHeart || breathing || sig.collecting) return;
+  if (!S.sndHeart || breathing || careQuiet() || sig.collecting) return;
   playSys(SS_HEART + level(), true);
 }
 void soundLook() { if (soundReady) playSys(SS_DONE); }        // 開機時載入角色不算，那時還沒準備好
@@ -194,9 +194,10 @@ void soundSettings(const Settings &was) {
 
 // 台詞換了才會進來，所以每件事只響一次
 void soundForLine(const char *m) {
+  if (careQuiet()) return;   // 安靜陪伴時不出聲
   static const struct { const char *text; uint8_t s; } LINES[] = {
-    {"共鳴連結成功", SS_FINGER}, {"正在認識你", SS_BEGIN}, {"記住你的平靜", SS_BASE}, {"一起深呼吸", SS_INVITE}, {"慢慢吸氣", SS_IN},
-    {"慢慢吐氣", SS_OUT6}, {"我也覺得好平靜", SS_CALM}, {"心跳有點快", SS_CARE}, {"起來伸展", SS_STRETCH},
+    {"共鳴連結成功", SS_FINGER}, {"正在認識你", SS_BEGIN}, {"記住你的平靜", SS_BASE}, {"想聊聊", SS_INVITE}, {"想停一下", SS_INVITE}, {"慢慢吸氣", SS_IN},
+    {"慢慢吐氣", SS_OUT6}, {"現在跟剛才比", SS_CALM}, {"起來伸展", SS_STRETCH},
   };
   for (auto &l : LINES) if (strstr(m, l.text)) {
     static uint32_t at[SS_COUNT] = {};

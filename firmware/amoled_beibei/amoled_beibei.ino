@@ -16,7 +16,8 @@
 //           按「同步到螢幕」後經感測器板轉給這塊板子，存在 NVS，重開機也會保留
 //
 // 操作：
-//   - 點貝貝：互動反應；貝貝邀請深呼吸時，點貝貝開始
+//   - 點貝貝：互動反應
+//   - 點「陪我」：選現在的感覺，角色帶你做一個小練習（care.h）；訊號變化持續一段時間，角色也會自己來問
 //   - 長按貝貝 1.5 秒：重新建立基準
 //   - 點旁邊：貝貝看向你點的位置；同步的角色會往那一側歪頭聽你說
 //   - 同步的角色還可以撫摸（來回摸）、拖著走、快滑後放開（會碰到圓框彈回來）
@@ -40,6 +41,7 @@
 #include "config.h"
 #include "beibei_font.h"
 #include "pet_lines.h"
+#include "care_rules.h"
 
 #define FW_VERSION "1.7.1"
 
@@ -63,6 +65,7 @@ struct Scene {
   bool happy;       // 基準完成、恢復平穩、深呼吸完成、伸展
   bool comfort;     // 變化明顯、心率偏快、邀請深呼吸
   bool changing;    // 有變化
+  bool care;        // 陪伴流程中（care.h）
 };
 
 // ============================
@@ -322,7 +325,7 @@ bool nickSupported(const char *n) {
 int wrapText(const BbFont &f, const char *s, int maxW, const char *starts[3], const char *ends[3]) {
   int lines = 0;
   while (*s && lines < 3) {
-    const char *p = s, *lastFit = s;
+    const char *p = s, *lastFit = s, *before = s;   // before：最後一個字的前面
     int w = 0;
     while (*p) {
       const char *q = p;
@@ -330,9 +333,13 @@ int wrapText(const BbFont &f, const char *s, int maxW, const char *starts[3], co
       int cw = g ? g->adv : f.h / 2;
       if (w + cw > maxW && p != s) break;
       w += cw;
+      before = p;
       p = q;
       lastFit = p;
     }
+    // 標點不放在下一行的開頭：把前一個字一起帶下去
+    for (const char *c : {"？", "，", "。", "！", "…", "、"})
+      if (*p && before != s && !strncmp(p, c, 3)) lastFit = before;
     starts[lines] = s;
     ends[lines] = lastFit;
     lines++;
@@ -412,10 +419,10 @@ char msg[160] = "";
 uint32_t msgSince = 0;
 const char *tapMsg = nullptr;
 uint32_t tapMsgUntil = 0;
-uint32_t level2Since = 0, bpmHighSince = 0, baselineDoneAt = 0, recoveredUntil = 0;
+uint32_t baselineDoneAt = 0, recoveredUntil = 0;
 uint32_t nextStretchAt = CARE_STRETCH_MS, stretchUntil = 0;
 char stretchMsg[80];
-bool wasTense = false, offerBreath = false;
+bool wasTense = false;
 int rotateIdx = 0;
 uint32_t rotateAt = 0;
 
@@ -426,6 +433,16 @@ uint32_t breathCycle() {
   const uint16_t *b = BREATH_PATTERNS[S.breath];
   return b[0] + b[1] + b[2] + b[3];
 }
+
+// 陪伴流程（care.h）
+bool careActive();
+bool careRunning();
+bool careQuiet();
+bool careTap(int16_t x, int16_t y, uint32_t now);
+void careTick(uint32_t now);
+void careLost(uint32_t now);
+void careBreath(uint32_t now);
+const char *careText(uint32_t now);
 
 void sendBaselineCmd() {
   if (mode == LIVE) ws.sendTXT("{\"cmd\":\"baseline\"}");   // 讓感測器板的燈環、馬達也用新基準
@@ -573,8 +590,8 @@ void pollSerialSettings(uint32_t now) {
 // 換了訊號來源（或斷線）：舊讀值、舊提示都不留
 void clearSignal() {
   sig = Signal();
-  level2Since = bpmHighSince = baselineDoneAt = recoveredUntil = 0;
-  wasTense = breathing = offerBreath = false;
+  baselineDoneAt = recoveredUntil = 0;
+  wasTense = false;
   for (auto &r : rings) r.on = false;
 }
 
@@ -716,17 +733,11 @@ int petTop();
 void tapBeside(int16_t x, uint32_t now);
 void countPokes(uint32_t now);
 void onTap(int16_t x, int16_t y, uint32_t now) {
+  if (careTap(x, y, now)) return;
   lastTouchAt = now;
   touchX = x; touchY = y;
   if (!inBeibei(x, y)) {
     if (look.active) tapBeside(x, now);     // 點旁邊：往那一側歪頭聽你說
-    return;
-  }
-  if (offerBreath && !breathing) {
-    breathing = true;
-    breathStart = now;
-    offerBreath = false;
-    Serial.println("# breathing guide start");
     return;
   }
   if (look.active) countPokes(now);
@@ -763,31 +774,21 @@ void updateCare(uint32_t now) {
 
   if (!sig.hasBaseline) wasTense = false;   // 重新建立基準後從頭算
   // 追蹤持續時間
-  if (on && sig.hasBaseline && lv == 2) { if (!level2Since) level2Since = now; wasTense = true; }
-  else level2Since = 0;
-  if (on && sig.bpm > S.bpmHigh) { if (!bpmHighSince) bpmHighSince = now; }
-  else bpmHighSince = 0;
+  if (on && sig.hasBaseline && lv == 2) wasTense = true;
   if (wasTense && lv == 0 && sig.hasBaseline && on) { wasTense = false; recoveredUntil = now + 8000; }
   if (now >= nextStretchAt) {
     nextStretchAt = now + S.stretchMin * 60000UL;
     if (S.careStretch) stretchUntil = now + 8000;
   }
-  offerBreath = S.careBreath && !breathing && level2Since && now - level2Since >= CARE_TENSE_MS;
 
   // 手指放上幾秒後自動建立基準
   if (!sig.board && on && !sig.hasBaseline && !sig.collecting && now - sig.fingerSince >= BASELINE_AUTO_MS) startBaseline(now);
 
+  careTick(now);
   if (breathing) {
-    uint32_t e = now - breathStart;
     const uint16_t *b = BREATH_PATTERNS[S.breath];
-    if (e >= breathCycle() * S.rounds) {
-      breathing = false;
-      breathDoneUntil = now + 5000;
-    } else {
-      uint32_t c = e % breathCycle();
-      say(c < b[0] ? "慢慢吸氣…" : c < b[0] + b[1] ? "停住…" : c < b[0] + b[1] + b[2] ? "慢慢吐氣…" : "停住…", now);
-      return;
-    }
+    uint32_t c = (now - breathStart) % breathCycle();
+    return say(c < b[0] ? "慢慢吸氣…" : c < b[0] + b[1] ? "停住…" : c < b[0] + b[1] + b[2] ? "慢慢吐氣…" : "停住…", now);
   }
   static uint32_t seenNotice = 0;
   if (settingsNoticeAt != seenNotice) {   // 新設定：伸展提醒從現在重新計時
@@ -795,11 +796,15 @@ void updateCare(uint32_t now) {
     nextStretchAt = now + S.stretchMin * 60000UL;
     stretchUntil = 0;
   }
+  if (const char *m = careText(now)) { stretchUntil = 0; return say(m, now); }   // 練習中不插話
   const PetLines *L = petLines();
   if (lookNoticeAt && now - lookNoticeAt < 3000) return say(L ? L->happy[0] : "我回來囉！", now);
   if (now - settingsNoticeAt < 3000 && settingsNoticeAt) return say("收到新的設定囉！", now);
   if (now < tapMsgUntil && tapMsg) return say(tapMsg, now);
-  if (now < breathDoneUntil) return say("做得很好！我也覺得好平靜", now);
+  if (now < stretchUntil) {               // 時間到就提醒，沒放手指、沒接感測器也一樣
+    snprintf(stretchMsg, sizeof(stretchMsg), "已經陪你 %d 分鐘了，起來伸展一下吧", S.stretchMin);
+    return say(stretchMsg, now);
+  }
   if (mode == CONNECTING) return say("", now);   // 沒接感測器：不說和訊號有關的話，只顯示小圖示
   bool linking = on && sig.board && now - sig.fingerSince < 3000;
   if (sig.settle > 0 && !linking) return say("指套正在暖機，等我一下喔", now);
@@ -807,13 +812,7 @@ void updateCare(uint32_t now) {
   if (sig.collecting) return say("正在認識你…保持放鬆", now);
   if (!sig.hasBaseline) return say(sig.board && !linking ? "先放鬆一下，等心跳穩定" : "共鳴連結成功！", now);
   if (now - baselineDoneAt < 4000) return say("記住你的平靜狀態了！", now);
-  if (offerBreath) return say("你好像有點緊繃，點我一起深呼吸好嗎？", now, true);
-  if (S.careBpm && bpmHighSince && now - bpmHighSince >= CARE_BPM_HIGH_MS) return say("心跳有點快喔，先坐下來休息一下好嗎？", now);
   if (now < recoveredUntil) return L && recoveredUntil - now < 3500 ? say(L->happy[rotateIdx % 3], now) : say("你慢慢放鬆下來了，做得很好！", now, true);
-  if (now < stretchUntil) {
-    snprintf(stretchMsg, sizeof(stretchMsg), "已經陪你 %d 分鐘了，起來伸展一下吧", S.stretchMin);
-    return say(stretchMsg, now);
-  }
   if (!S.careIdle) return say("", now);   // 關掉平常台詞：不顯示對話框
 
   if (now >= rotateAt) { rotateIdx++; rotateAt = now + CARE_ROTATE_MS; }
@@ -847,8 +846,13 @@ Scene readScene(uint32_t now) {
   s.breathing = breathing;
   s.waiting = mode != CONNECTING && !s.live;
   s.linked = s.live && !sig.collecting && (sig.board ? now - sig.fingerSince < 3000 : !sig.hasBaseline || now - sig.fingerSince < 1500);
-  s.happy = now < breathDoneUntil || (s.live && ((baselineDoneAt && now - baselineDoneAt < 4000) || now < recoveredUntil)) || (s.live && now < stretchUntil);
-  s.comfort = s.live && (lv == 2 || (S.careBpm && bpmHighSince && now - bpmHighSince >= CARE_BPM_HIGH_MS));
+  s.care = careActive();
+  if (s.care) {                            // 流程中只聽流程的：不打瞌睡、不縮起來、不因訊號換場景
+    s.numbers = s.waiting = false;
+    return s;
+  }
+  s.happy = (s.live && ((baselineDoneAt && now - baselineDoneAt < 4000) || now < recoveredUntil)) || now < stretchUntil;
+  s.comfort = s.live && lv == 2;
   s.changing = s.live && lv == 1;
   return s;
 }
@@ -976,6 +980,13 @@ void drawBeibei(uint32_t now, RGB col) {
 #include "pet_sound.h"
 
 const RGB TEXT_DIM = {0xc4, 0xc6, 0xdc};
+#include "care.h"
+
+// BOOT 鍵的「深呼吸」：直接開始；引導中再按一次就停
+void careBreath(uint32_t now) {
+  if (breathing) careClose(now);
+  else { careOpen(CF_REPLY, now); care.feel = 9; care.pick = 0; careStart(CP_BREATH, now); }   // 9：想慢下來
+}
 
 void drawBubble(uint32_t now) {
   if (!*msg) return;
@@ -1159,8 +1170,10 @@ void drawFrame(uint32_t now) {
     heart(h.x + h.vx * p * 60, h.y - p * 80, look.active ? 11 * (1 - p * p) + 2 : 10 + p * 4, c565(look.active ? HEART : mix(HEART, bg, p * p)));
   }
 
+  if (care.stage == CF_FEEL) shadeRoundRect(0, 0, SCR, SCR, CX, PANEL, 24);   // 選單：後面的角色變暗
   drawBubble(now);
-  drawHud(now, scene, col);
+  if (careActive()) drawCare(now, col);
+  else { drawHud(now, scene, col); drawCareEntry(col); }
 
   if (S.flip) std::reverse(fb, fb + SCR * SCR);   // 整張畫面轉 180 度
   gfx->flush();
@@ -1209,11 +1222,12 @@ void ecoWifi(uint32_t now) {
 
 void updateScreenPower(uint32_t now) {
   static int lastBright = -1;
-  if (fingerOn(now) || breathing || (packAt && now - packAt < 5000)) wake(now);
+  if (fingerOn(now) || breathing || careRunning() || (packAt && now - packAt < 5000)) wake(now);
   uint32_t idle = now - awakeAt;
   int bright = S.eco ? min<int>(S.bright, 30) : S.bright;
   bool off = S.eco && idle > ECO_OFF_MS;
   if (S.eco ? idle > ECO_DIM_MS : S.dim && idle > 60000) bright = max(1, bright / 4);
+  else if (careQuiet()) bright = max(1, bright / 2);
   if (off != screenOff) {
     screenOff = off;
     if (off) resetPet(now);
@@ -1305,10 +1319,7 @@ void runButton(uint8_t what, uint32_t now) {
     applyLook();
     strcpy(note, S.eco ? "省電模式開了" : "省電模式關了");
   } else if (what == BTN_BREATH) {
-    breathing = !breathing;                   // 引導中再按一次就停
-    breathStart = now;
-    offerBreath = false;
-    Serial.println(breathing ? "# breathing guide start" : "# breathing guide stop");
+    careBreath(now);
   } else if (what == BTN_BASE) {
     if (mode == CONNECTING) {                 // 沒連感測器：改成開始模擬
       mode = DEMO;
@@ -1365,7 +1376,7 @@ void loop() {
   now = millis();   // 上面收資料時會用當下的時間記錄，要重新讀；不然 now 比收到的時間早，相減會變成很大的數，誤判成斷線
 
   // 訊號來源狀態
-  if (mode == LIVE && now - lastFrameAt > SENSOR_LOST_MS) { mode = CONNECTING; clearSignal(); soundLink(false); Serial.println("# sensor lost"); }
+  if (mode == LIVE && now - lastFrameAt > SENSOR_LOST_MS) { careLost(now); mode = CONNECTING; clearSignal(); soundLink(false); Serial.println("# sensor lost"); }
   if (mode == DEMO) fakeTick(now);
 
   // 觸控：短按 = 點一下，長按 1.5 秒 = 重新建立基準
@@ -1375,11 +1386,11 @@ void loop() {
     if (!wasTouching) {
       pressAt = now;
       longDone = screenOff;                                       // 關著的時候，第一下只喚醒
-      if (look.active && !longDone && !breathing && !offerBreath && inBeibei(tx, ty)) gestureDown(tx, ty, now);
+      if (look.active && !longDone && !careActive() && inBeibei(tx, ty)) gestureDown(tx, ty, now);
     } else gestureMove(tx, ty, now);
     wake(now);
     touchX = tx; touchY = ty; lastTouchAt = now;
-    if (!longDone && !gestureClaims() && now - pressAt > 1500 && inBeibei(tx, ty) && mode != CONNECTING && fingerOn(now)) {
+    if (!longDone && !careActive() && !gestureClaims() && now - pressAt > 1500 && inBeibei(tx, ty) && mode != CONNECTING && fingerOn(now)) {
       longDone = true;
       startBaseline(now);
       if (sig.collecting || (sig.board && sig.settle == 0)) { tapMsg = "重新認識你…保持放鬆"; tapMsgUntil = now + 2500; }

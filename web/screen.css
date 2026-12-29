@@ -33,3 +33,4 @@ ul { margin: 0; padding-left: 1.2em; max-width: 62ch; }
 li { margin: 4px 0; }
 .note { margin-top: 14px; font-size: 14px; }
 @media (min-width: 900px) { .cols { grid-template-columns: 1fr 1fr; } }
+@media (min-width: 900px) { .solo .stage { display: grid; grid-template-columns: minmax(0, 466px) 1fr; gap: 0 48px; align-items: start; } .solo .care h2:first-child { margin-top: 24px; } }

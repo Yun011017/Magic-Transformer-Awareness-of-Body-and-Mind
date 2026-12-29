@@ -44,16 +44,46 @@ const SCENES = [
   ['8 恢復平穩', (s) => { calm(s); s.gsr = 0.18; skip(s, 2); s.gsr = 0; skip(s, 1); }],
   ['9 每次心跳', (s) => { calm(s); s.bpm = 84; skip(s, 1); }],
   ['10 心率偏快', (s) => { calm(s); s.bpm = 114; skip(s, 20); }],
-  ['11 邀請深呼吸', (s) => { calm(s); s.gsr = 0.18; skip(s, 13); }],
-  ['12 深呼吸引導', (s) => { calm(s); s.gsr = 0.18; skip(s, 13); tap(s); s.gsr = 0; }],
+  ['11 主動關心', (s) => { calm(s); s.gsr = 0.18; skip(s, 19); }],
+  ['12 深呼吸引導', (s) => { calm(s); practice(s, 9); skip(s, 1); }],
   // 收到設定時，伸展提醒會重新計時；快轉到時間剛到
   ['13 伸展提醒', (s) => { sendSettings(s); const from = s.time; calm(s); skip(s, STRETCH_MIN * 60 + 0.5 - (s.time - from) / 1000); }],
   ['14 點角色', (s) => { calm(s); tap(s); }],
   ['15 長按重新認識', (s) => { calm(s); s._sim_touch(MID, 260, 1); skip(s, 1.7); s._sim_touch(MID, 260, 0); skip(s, 0.1); }],
 ];
 
+// ---------- 陪伴流程：照著點螢幕上的按鈕，跳到那一步（編號是 care.h 的感受順序） ----------
+const YES = [168, 382], NO = [298, 382];
+function feel(s, i) {        // 點「陪我」，翻到那一頁，選一種感受
+  press1(s, 392, 322);
+  for (let p = 0; p < Math.floor(i / 3); p++) press1(s, 320, 361);
+  press1(s, 233, [144, 215, 286][i % 3]);
+}
+function practice(s, i, other = 0) { feel(s, i); while (other--) press1(s, 298, 368); press1(s, 168, 368); }
+const CARE = [
+  ['角色先問', (s) => { calm(s); s.gsr = 0.07; s.bpm = 86; skip(s, 19); }, '心跳和皮膚電都有變化，持續 12 秒才問。不回答的話 20 秒後自己收起來。'],
+  ['選感受', (s) => { calm(s); press1(s, 392, 322); skip(s, 0.5); }, '左右箭頭換頁，一共 14 種。'],
+  ['一起呼吸', (s) => { calm(s); practice(s, 9); }, '節奏和輪數照「螢幕設定」，可以暫停或結束。'],
+  ['五感練習', (s) => { calm(s); practice(s, 2); }, '做完一步自己點「下一步」，不趕時間。'],
+  ['放鬆肩膀', (s) => { calm(s); practice(s, 1); }, '外圈是這一步剩下的進度，做三輪。'],
+  ['抱一下', (s) => { calm(s); practice(s, 4); }, '選了「難過」，由你決定要不要抱。'],
+  ['安靜陪伴', (s) => { calm(s); practice(s, 11); }, '畫面調暗、不出聲，也不催你。'],
+  ['斷線時暫停', (s) => { s._sim_fresh(); calm(s); practice(s, 1); skip(s, 2); s.board = 0; skip(s, 10.5); }, '練習到一半感測器斷線，先停下來問要不要繼續。'],
+  ['問感覺', (s) => { calm(s); practice(s, 1); press1(s, ...NO); skip(s, 0.5); }, '點「更不舒服」會停下所有節奏。'],
+  ['更不舒服', (s) => { calm(s); practice(s, 1); press1(s, ...NO); press1(s, 175, 409); skip(s, 0.5); }, '不再推薦別的練習，只陪著或讓你離開。'],
+  ['再量一次', (s) => { calm(s); s.bpm = 86; skip(s, 8); practice(s, 1); press1(s, ...NO); press1(s, 165, 351); s.bpm = 78; press1(s, ...YES); skip(s, 11.5); }, '只列出前後的數字，舒不舒服由你判斷。'],
+];
+const SIGNALS = [
+  ['平穩', (s) => { s.bpm = 70; s.gsr = 0; }, '心跳 70，皮膚電和基準一樣。'],
+  ['心跳加快', (s) => { s.bpm = 86; s.gsr = 0; }, '心跳比基準快 16 下，皮膚電沒變。'],
+  ['皮膚電變化', (s) => { s.bpm = 70; s.gsr = 0.15; }, '皮膚電比基準高 0.15 V，心跳沒變。'],
+  ['兩個都變', (s) => { s.bpm = 86; s.gsr = 0.07; }, '心跳快 16 下，皮膚電高 0.07 V。'],
+  ['手指離開', (s) => { s.finger = 0; }, '量不到的時候不判讀，也不會問。'],
+  ['快轉 10 秒', (s) => skip(s, 10), ''],
+];
+
 const sims = [], packs = new Map();
-let pet = PETS[0], wear = true, eco = false, pair = true, slow = false, busy = true, rev = 0, demo = null, job = 0;
+let pet = PETS[0], wear = true, eco = false, pair = false, slow = false, busy = true, rev = 0, demo = null, job = 0;
 
 // ---------- 模擬的感測器板 ----------
 function step(s, ms) {
@@ -67,9 +97,10 @@ function step(s, ms) {
   s._sim_step(ms);
 }
 function skip(s, sec) { s._sim_skip(1); for (let i = 0; i < sec * 50; i++) step(s, 20); s._sim_skip(0); }
-function fresh(s) { s.board = 0; skip(s, 3.2); Object.assign(s, { board: 1, finger: 1, bpm: 70, gsr: 0 }); }   // 剛接上感測器、剛放手指
+function fresh(s) { s._sim_fresh(); s.board = 0; skip(s, 10.5); Object.assign(s, { board: 1, finger: 1, bpm: 70, gsr: 0 }); }   // 剛接上感測器、剛放手指
 function calm(s) { fresh(s); skip(s, 19); }                                                                     // 建立好基準、訊號平穩
-function tap(s) { s._sim_touch(MID, 260, 1); skip(s, 0.08); s._sim_touch(MID, 260, 0); skip(s, 0.06); }
+function press1(s, x, y) { s._sim_touch(x, y, 1); skip(s, 0.08); s._sim_touch(x, y, 0); skip(s, 0.06); }
+function tap(s) { press1(s, MID, 260); }
 function sendSettings(s) {
   s.ccall('sim_serial', null, ['string'], [JSON.stringify({ cmd: 'settings', rev: ++rev, flip: false, bright: 78, stretchMin: STRETCH_MIN, eco })]);
   skip(s, 3.2);              // 跳過「收到新的設定囉」
@@ -146,7 +177,7 @@ function show() {
   $('nameA').textContent = pet.name;
   $('tiltA').textContent = `原地歪頭：${pet.tilt}`;
 }
-const markScene = (i) => [...$('scenes').children].forEach((b, k) => b.setAttribute('aria-pressed', k === i));
+const mark = (box, i) => ['scenes', 'care', 'signals'].forEach((id) => [...$(id).children].forEach((b, k) => b.setAttribute('aria-pressed', id === box && k === i)));
 
 function buttons(box, names, click) {
   names.forEach((name, i) => {
@@ -159,25 +190,38 @@ function buttons(box, names, click) {
 function doMove(i) {
   if (busy) return;
   // 動作和場景分開看：先回到沒接感測器的待機
-  if (sims[0].board) { for (const s of sims) { s.board = 0; skip(s, 3.4); } markScene(-1); }
+  if (sims[0].board) { for (const s of sims) { s._sim_fresh(); s.board = 0; skip(s, 10.5); } mark(null); }
   demo = null;
   sims[0]._sim_touch(0, 0, 0);
   const [, run, text] = MOVES[i];
   run();
   $('state').textContent = typeof text === 'function' ? text() : text;
 }
-function doScene(i) {
+function doScene(box, list, i) {
   if (busy) return;
   demo = null;
-  for (const s of sims) SCENES[i][1](s);
-  markScene(i);
-  $('state').textContent = '';
+  for (const s of sims) list[i][1](s);
+  mark(box, i);
+  $('state').textContent = list[i][2] || '';
 }
-buttons('pets', PETS.map((p) => p.name), (i) => { if (!sims.length || pet === PETS[i]) return; pet = PETS[i]; markScene(-1); change(); });
+function doSignal(i) {
+  if (busy) return;
+  const keep = i === SIGNALS.length - 1;       // 快轉不換訊號
+  for (const s of sims) {
+    if (!keep) { if (!s.board) calm(s); s.finger = 1; }
+    SIGNALS[i][1](s);
+  }
+  if (keep) return;
+  mark('signals', i);
+  $('state').textContent = SIGNALS[i][2];
+}
+buttons('pets', PETS.map((p) => p.name), (i) => { if (!sims.length || pet === PETS[i]) return; pet = PETS[i]; mark(null); change(); });
 [...$('pets').children].forEach((b, i) => { b.dataset.id = PETS[i].id; });
 buttons('moves', MOVES.map((m) => m[0]), doMove);
-buttons('scenes', SCENES.map((m) => m[0]), doScene);
-markScene(-1);
+buttons('scenes', SCENES.map((m) => m[0]), (i) => doScene('scenes', SCENES, i));
+buttons('care', CARE.map((m) => m[0]), (i) => doScene('care', CARE, i));
+buttons('signals', SIGNALS.map((m) => m[0]), doSignal);
+mark(null);
 $('wear').onclick = () => { if (!sims.length) return; wear = !wear; change(); };
 $('eco').onclick = () => {
   if (busy) return;

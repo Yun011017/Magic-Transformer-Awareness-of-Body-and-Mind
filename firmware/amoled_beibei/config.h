@@ -27,9 +27,7 @@
 //   這裡的值只在還沒同步過（或設定缺欄位）時使用
 
 // ---------- 關心訊息的時間 ----------
-#define CARE_TENSE_MS 12000       // 「變化明顯」持續多久，邀請一起深呼吸
 #define CARE_BPM_HIGH 100         // 預設：心率超過多少算偏快
-#define CARE_BPM_HIGH_MS 15000    // 偏快持續多久提醒休息
 #define CARE_STRETCH_MS 600000    // 預設：每陪伴多久提醒起來伸展（10 分鐘）
 #define CARE_ROTATE_MS 15000      // 平常的台詞多久換一句
 

@@ -375,7 +375,7 @@ void resetPet(uint32_t now) {
 
 // 醒著又沒人理的時候，自己做一點小動作。不算互動，不會讓螢幕延後變暗
 void idleMoves(uint32_t now, const Scene &s) {
-  bool busy = s.breathing || s.waiting || s.linked || s.happy || s.comfort || s.changing || sig.collecting || offerBreath || petHeld() ||
+  bool busy = s.breathing || s.waiting || s.linked || s.happy || s.comfort || s.changing || s.care || sig.collecting || petHeld() ||
               now < happyUntil || now - lastTouchAt < 6000 || now < tapMsgUntil || mv.clip != CLIP_COUNT || fabsf(pa.ox) + fabsf(pa.oy) > 1;
   if (busy) { idleAt = max(idleAt, now + (uint32_t)random(5000, 9000)); return; }
   if (now < idleAt || now - msgSince < 1500) return;               // 剛換台詞時先不動

@@ -8,6 +8,7 @@ static uint32_t rgba[SCR*SCR];
 extern "C"{
 void sim_skip(int v){simSkip=v;}
 void sim_stretch(){nextStretchAt=simNow;}
+void sim_fresh(){careClose(simNow);judge=CareJudge();care.restUntil=0;}   // 換場景：離開陪伴流程，也忘掉上次問過
 void sim_boot(){setup();}
 void sim_step(int ms){simNow+=ms;loop();}
 uint32_t*sim_rgba(){for(int i=0;i<SCR*SCR;i++){uint16_t c=fb[i];int r=c>>11,g=(c>>5)&63,b=c&31;rgba[i]=0xff000000u|(b*255/31<<16)|(g*255/63<<8)|(r*255/31);}return rgba;}
