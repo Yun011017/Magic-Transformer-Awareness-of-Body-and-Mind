@@ -40,7 +40,9 @@
       <button id="stopAll">全部停止</button>
     </div>
     <nav id="tabs" aria-label="試聽方式">
-      <button data-tab="pick">逐隻選聲</button>
+      <button data-tab="web">網頁動作</button>
+      <button data-tab="screen">螢幕動作</button>
+      <button data-tab="pick">選叫聲</button>
       <button data-tab="compare">換角色、換表情</button>
       <button data-tab="blind">盲聽</button>
       <button data-tab="result">選版清單</button>
@@ -51,19 +53,30 @@
   <main id="main">
     <section class="show" id="show">
       <div class="stage" id="stage"><p id="stageMsg">3D 角色載入中，聲音可以先聽</p></div>
-      <div class="show-bar"><button class="primary" id="showBtn">播放完整演出</button><span id="showNote">叫聲和動作音會對著動畫播放</span></div>
+      <div class="device" id="device3" hidden><canvas id="screen" width="466" height="466" aria-label="圓形螢幕，可以點、撫摸和拖曳"></canvas><p id="screenMsg" role="status">圓形螢幕載入中…</p></div>
+      <p class="now" id="now"></p>
     </section>
 
-    <section data-page="pick">
-      <div class="pets" id="pets"></div>
+    <section class="side">
+    <div class="pets" id="pets"></div>
+    <div data-page="moves" hidden>
+      <div id="movesHead"></div>
+      <article class="card" id="sign"></article>
+      <h3 class="sub">其他動作</h3>
+      <div class="moves" id="moves"></div>
+      <div class="row"><button id="smallBtn">模擬小喇叭</button><span id="smallNote">濾掉低音和最高的聲音，接近小喇叭的感覺。實機要接上喇叭後再調。</span></div>
+      <label class="note">備註（哪個動作對不上、哪一聲太大…）<textarea id="note2" rows="2"></textarea></label>
+    </div>
+    <div data-page="pick" hidden>
       <div id="petHead"></div>
       <div class="cards" id="cards"></div>
       <label class="note">備註（像不像牠、太尖、太低、太密…）<textarea id="note" rows="2"></textarea></label>
-    </section>
+    </div>
 
-    <section data-page="compare" hidden>
+    <div data-page="compare" hidden>
       <p>橫著聽是同一隻換表情，直著聽是同一個動作換角色。已選定的角色播你選的版本，還沒選的先播叫聲 A。</p>
       <div class="scroll"><table id="matrix"></table></div>
+    </div>
     </section>
 
     <section data-page="blind" hidden><div id="blind"></div></section>

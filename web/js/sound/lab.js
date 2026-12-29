@@ -1,8 +1,9 @@
-// 聲音試聽室（sound-lab.html）：選聲線、比較、盲聽、匯出選版。只影響試聽，不會送到裝置。
+// 聲音試聽室（sound-lab.html）：看網頁與圓形螢幕的動作配音效、選聲線、比較、盲聽、匯出選版。只影響試聽，不會送到裝置。
 import { PETS } from '../pets/data.js';
 import { VOICES, MOODS, SCHEMA_VERSION, SOUND_PACK, perform, moodLevel } from './voices.js';
 import { render } from './synth.js';
-import { play, stop, setVolume } from './player.js';
+import { play, stop, setVolume, setSmallSpeaker } from './player.js';
+import { ScreenView } from './screen_view.js';
 import { CLASSIC, playClassic, stopClassic } from './classic.js';
 
 const $ = (id) => document.getElementById(id);
@@ -15,7 +16,7 @@ const FMT = { pitch: (v) => `${v > 0 ? '+' : ''}${v} 半音`, speed: (v) => `${M
 const PLAY = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4v16l13-8z"/></svg>';
 
 // ---------- 保存 ----------
-const blank = () => ({ pack: SOUND_PACK, volume: 60, pet: PETS[0].id, picks: {}, tune: {}, favs: [], blind: [] });
+const blank = () => ({ pack: SOUND_PACK, volume: 60, pet: PETS[0].id, picks: {}, tune: {}, favs: [], blind: [], timing: 'peak', small: true });
 let S = blank();
 try { const d = JSON.parse(localStorage.getItem(KEY)) || {}; S = { ...S, ...clean(d.pack === SOUND_PACK ? d : notesOnly(d)) }; } catch {}
 function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch {} }
@@ -30,9 +31,11 @@ function clean(d) {
   const r = {}, slot = (k) => { const [p, s, more] = String(k).split(':'); return !more && p in VOICES && ['A', 'B', 'act'].includes(s); };
   if (d.volume >= 0 && d.volume <= 100) r.volume = +d.volume;
   if (Object.hasOwn(VOICES, d.pet)) r.pet = d.pet;
+  if (['start', 'peak'].includes(d.timing)) r.timing = d.timing;
+  if (typeof d.small === 'boolean') r.small = d.small;
   if (d.picks) {
     r.picks = {};
-    for (const id in VOICES) { const p = d.picks[id]; if (p) r.picks[id] = { voice: ['A', 'B'].includes(p.voice) ? p.voice : null, action: ['keep', 'change'].includes(p.action) ? p.action : null, note: String(p.note || '').slice(0, 500) }; }
+    for (const id in VOICES) { const p = d.picks[id]; if (p) r.picks[id] = { voice: ['A', 'B'].includes(p.voice) ? p.voice : null, action: ['keep', 'change'].includes(p.action) ? p.action : null, screen: ['keep', 'change'].includes(p.screen) ? p.screen : null, note: String(p.note || '').slice(0, 500) }; }
   }
   if (d.tune) {
     r.tune = {};
@@ -42,14 +45,14 @@ function clean(d) {
   if (Array.isArray(d.blind)) r.blind = d.blind.filter((b) => b && Array.isArray(b.rounds)).slice(-20).map((b) => ({ device: String(b.device || '').slice(0, 20), date: String(b.date || '').slice(0, 20), rounds: b.rounds.filter((q) => q?.pet in VOICES).map((q) => ({ pet: q.pet, guess: q.guess in VOICES ? q.guess : null })) })).filter((b) => b.rounds.length);
   return r;
 }
-const pickOf = (id) => (S.picks[id] ||= { voice: null, action: null, note: '' });
+const pickOf = (id) => (S.picks[id] ||= { voice: null, action: null, screen: null, note: '' });
 const tuneOf = (key) => S.tune[key] || TUNE;
 const layersOf = (id, slot) => (slot === 'act' ? VOICES[id].action : VOICES[id].call[slot]).layers;
 
 // ---------- 播放 ----------
 let lit = null;
 function light(btn) { lit?.classList.remove('playing'); lit = btn || null; lit?.classList.add('playing'); }
-function silence() { queue++; show = null; stop(); stopClassic(); light(null); }
+function silence() { queue++; show = null; hops = null; stop(); stopClassic(); light(null); }
 function sound(id, slot, { mood = 'greet', aux, level = 1, btn, layers, tag = '' } = {}) {
   const key = `${id}:${slot}`, t = tuneOf(key);
   if (btn) light(btn);
@@ -73,37 +76,145 @@ async function playAll(list) {
   }
 }
 
-// ---------- 3D 角色：動畫演到那一格才發聲 ----------
-let stage = null, show = null, thumbs = {}, faceTimer = 0;
-function startShow() {
-  silence();
-  const id = S.pet, v = VOICES[id];
-  if (!stage) { sound(id, chosen(id), {}); return; }
-  setFace('calm', null);
-  stage.pet.act = 0;
-  stage.lookAtViewer();
-  show = { id, last: -1, cues: [[v.callAt, 1, null], ...v.action.cues] };
-  tickShow();
+// ---------- 動作配音效：動畫演到那一格才發聲 ----------
+// dev：'web' 3D 角色、'screen' 圓形螢幕。同一個角色兩邊的動作不同，動作音各有一套
+let dev = 'web', stage = null, view = null, show = null, thumbs = {}, faceTimer = 0, nowTimer = 0;
+const signOf = (d, id = S.pet) => (d === 'web' ? { ...VOICES[id].action, peak: VOICES[id].peak } : VOICES[id].screen);
+let saidAt = 0;
+function caption(text) { // 幾乎同時的兩個聲音寫在一起
+  const t = performance.now(), both = t - saidAt < 60 && $('now').textContent;
+  saidAt = t;
+  $('now').textContent = both ? `${both}＋${text}` : text; $('now').classList.remove('off');
+  clearTimeout(nowTimer);
+  nowTimer = setTimeout(() => $('now').classList.add('off'), 700);
 }
-function tickShow() {
+function hot(i) {
+  for (const e of document.querySelectorAll(`#sign [data-cue="${i}"]`)) { e.classList.add('hot'); setTimeout(() => e.classList.remove('hot'), 450); }
+}
+function call(mood, text) { sound(S.pet, chosen(S.pet), { mood }); caption(text || `叫聲：${MOODS[mood].name}`); }
+function effect(layers, tag, level, text) { sound(S.pet, 'act', { aux: true, level, layers, tag: `#${tag}` }); caption(text); }
+const landing = (n, text = '落地') => effect(VOICES[S.pet].step, 'step', [0.6, 0.4, 0.25][n] ?? 0.25, n ? `${text}，更輕` : text);
+
+// 招牌動作：進度從 last 走到 k 之間的聲音都放出來
+function beginSign(d, silent) {
+  const v = signOf(d);
+  show = { d, id: S.pet, last: -1, cues: v.cues.map(([at, level, layers, text], i) => ({ at, i, run: () => effect(layers || v.layers, d + i, level * 0.7, text) })) };
+  if (!silent) show.cues.unshift({ at: S.timing === 'peak' ? v.peak : 0, i: 'call', run: () => call('greet', `叫聲：${VOICES[S.pet].call[chosen(S.pet)].name}`) });
+}
+function progress(k) {
   if (!show) return;
+  for (const c of show.cues) if (c.at <= k && c.at > show.last) { c.run(); hot(c.i); }
+  show.last = k;
+  const head = document.querySelector('#sign .track b');
+  if (head) head.style.left = `${k * 100}%`;
+}
+
+// ---------- 網頁：3D 角色 ----------
+let hops = null;
+const WEB_MOVES = [
+  ['happy', '開心彈跳', '開心地叫一聲，落地輕輕三下，之後安靜'],
+  ['curious', '好奇', '睜大眼睛的那一刻，尾音往上問'],
+  ['comfort', '縮起來、需要安撫', '縮起來時輕輕低低地哼一聲'],
+  ['sleepy', '打瞌睡', '閉上眼睛時拉長、帶氣音'],
+];
+function webMove(m) {
+  silence();
+  if (!stage) { sound(S.pet, chosen(S.pet), { mood: m === 'sign' ? 'greet' : m }); return; }
+  setFace('calm', null);
+  stage.pet.act = -1;
+  if (m === 'sign') {
+    stage.pet.act = 0;
+    stage.lookAtViewer();
+    beginSign('web');
+    tickWeb();
+    return;
+  }
+  face(m, m === 'comfort' ? 4500 : 3200);
+  call(m);
+  if (m === 'happy') { hops = { n: 0, beat: null }; tickHops(); }
+}
+function tickWeb() {
+  if (show?.d !== 'web') return;
   const k = stage.pet.act;
   if (stage.def.id !== show.id || k < 0) { show = null; return; }
-  show.cues.forEach(([at, level, layers], i) => {
-    if (at > k || at <= show.last) return;
-    if (i === 0) sound(show.id, chosen(show.id), {});
-    else sound(show.id, 'act', { aux: true, level: level * 0.7, layers, tag: layers ? `#${i}` : '' });
-  });
-  show.last = k;
-  requestAnimationFrame(tickShow);
+  progress(k);
+  requestAnimationFrame(tickWeb);
 }
+// 開心時身高是 |sin(4.2t)|（core.js），每過一個半週期就是落地一次
+function tickHops() {
+  if (!hops) return;
+  const beat = Math.floor(stage.clock.elapsedTime * 4.2 / Math.PI);
+  if (hops.beat !== null && beat !== hops.beat && stage.pet.w.happy > 0.4) { landing(hops.n); hops.n++; }
+  hops.beat = beat;
+  if (hops.n < 3 && stage.petState === 'happy') requestAnimationFrame(tickHops); else hops = null;
+}
+
+// ---------- 圓形螢幕 ----------
+const SCREEN_MOVES = [
+  ['tap', '點一下', '先叫一聲、跳兩下，再接招牌動作；20 秒內再點會改成撒嬌'],
+  ['petted', '撫摸', '確認在摸才軟軟哼一聲，放開後撒嬌不重複叫'],
+  ['cuddle', '撒嬌', '連叫兩段，第二段拖長'],
+  ['curious', '歪頭湊近', '湊過來時尾音往上問'],
+  ['fling', '甩出去', '碰到圓框才有碰撞聲，慢慢貼邊不響'],
+  ['protest', '一直戳', '第一下有回應，戳太多就小聲抗議'],
+  ['comfort', '訊號變化明顯，縮起來', '後退的第一拍輕輕低哼'],
+  ['listen', '原地歪頭聆聽', '刻意安靜，像在等你說話'],
+];
+function screenEvent(e, data) {
+  if (dev !== 'screen') return;
+  if (e === 'act') beginSign('screen', data.afterTap); // 點一下時已經叫過，招牌動作只留動作音
+  else if (e === 'progress') { if (show?.d === 'screen') { progress(data); if (data >= 1) show = null; } }
+  else if (e === 'tap') { show = null; if (performance.now() - lastCall > 800) { lastCall = performance.now(); call('happy', '叫聲：被點到，開心'); } }
+  else if (e === 'land') landing(data);
+  else if (e === 'hit') effect(VOICES[S.pet].step, 'step', 0.8, '碰到圓框');
+  else if (e === 'listen') caption('安靜聽你說');
+  else if (e === 'idle') show = null;
+  else call(e);
+}
+let lastCall = 0;
+function screenMove(m) { silence(); lastCall = 0; if (view?.ready) view.play(m); }
+async function openScreen() {
+  view ||= new ScreenView($('screen'), screenEvent);
+  if (view.id === S.pet && view.ready) return;
+  $('screenMsg').hidden = false; $('screenMsg').textContent = '圓形螢幕載入中…';
+  try { if (await view.setPet(S.pet)) $('screenMsg').hidden = true; } catch (err) { console.error(err); view.id = null; $('screenMsg').textContent = '圓形螢幕載入失敗，請重新整理再試'; }
+}
+
+// ---------- 網頁動作／螢幕動作這兩頁 ----------
+function renderMoves() {
+  const id = S.pet, v = signOf(dev), p = pickOf(id), slot = dev === 'web' ? 'action' : 'screen', run = dev === 'web' ? webMove : screenMove;
+  $('movesHead').replaceChildren(el('h2', { textContent: `${nameOf(id)}在${dev === 'web' ? '網頁' : '圓形螢幕'}上` }), el('p', { textContent: dev === 'web' ? '按動作，左邊會演給你看，也可以直接點左邊的角色。' : '左邊跑的是螢幕那份程式，可以直接點、摸、拖，聲音會跟著反應。' }));
+  const at = S.timing === 'peak' ? v.peak : 0, all = [{ k: at, i: 'call', text: `叫聲 ${VOICES[id].call[chosen(id)].name}` }, ...v.cues.map(([k, , , text], i) => ({ k, i, text }))].sort((a, b) => a.k - b.k);
+  const track = el('div', { className: 'track' }, el('b'));
+  const list = el('ul', { className: 'cues' });
+  for (const c of all) {
+    const dot = el('i', { className: c.i === 'call' ? 'call' : '' }); dot.style.left = `${c.k * 100}%`; dot.dataset.cue = c.i; track.append(dot);
+    const b = el('button', { className: c.i === 'call' ? 'call' : '', textContent: c.text, onclick: () => { silence(); if (c.i === 'call') call('greet', c.text); else { const [, level, layers] = v.cues[c.i]; effect(layers || v.layers, dev + c.i, level, c.text); } } });
+    b.dataset.cue = c.i; list.append(el('li', {}, b));
+  }
+  const row = el('div', { className: 'row' });
+  for (const [val, label] of [['keep', '保留'], ['change', '需要修改']]) { const b = el('button', { textContent: label, className: p[slot] === val ? 'on' : '', onclick: () => { p[slot] = p[slot] === val ? null : val; save(); renderMoves(); } }); b.setAttribute('aria-pressed', p[slot] === val); row.append(b); }
+  const timing = el('div', { className: 'row' }, el('span', { className: 'timing', textContent: '叫聲放在' }));
+  for (const [val, label] of [['peak', '動作最高點'], ['start', '一開始']]) { const b = el('button', { textContent: label, className: S.timing === val ? 'on' : '', onclick: () => { S.timing = val; save(); renderMoves(); } }); b.setAttribute('aria-pressed', S.timing === val); timing.append(b); }
+  const go = el('button', { className: 'play primary', innerHTML: PLAY, onclick: () => run('sign') });
+  go.setAttribute('aria-label', '播放招牌動作');
+  $('sign').className = `card${p[slot] === 'keep' ? ' chosen' : ''}`;
+  $('sign').replaceChildren(el('div', { className: 'card-main' }, go, el('div', {}, el('h3', { textContent: '招牌動作' }), el('p', { textContent: v.note }))), track, list, timing, row);
+  $('moves').replaceChildren(...(dev === 'web' ? WEB_MOVES : SCREEN_MOVES).map(([m, name, note]) => { const b = el('button', { onclick: () => run(m) }, el('b', { textContent: name }), el('small', { textContent: note })); b.dataset.move = m; return b; }));
+  $('smallBtn').parentElement.hidden = dev !== 'screen';
+  $('smallBtn').classList.toggle('on', S.small); $('smallBtn').setAttribute('aria-pressed', S.small);
+  $('note2').value = p.note;
+}
+$('smallBtn').onclick = () => { S.small = !S.small; setSmallSpeaker(S.small); save(); renderMoves(); };
+$('note2').oninput = (e) => { pickOf(S.pet).note = e.target.value.slice(0, 500); save(); };
+
 function setFace(state, mood) { stage.setPetState(state); stage.pet.setMood(mood); }
-function face(mood) {
+function face(mood, ms = 2200) {
   if (!stage || !(mood in MOODS)) return;
   const F = { curious: ['calm', 'curious'], happy: ['happy', null], petted: ['happy', null], cuddle: ['happy', null], protest: ['comfort', null], comfort: ['comfort', null], sleepy: ['calm', 'sleep'] }[mood] || ['calm', null];
   setFace(...F);
   clearTimeout(faceTimer);
-  faceTimer = setTimeout(() => setFace('calm', null), 2200);
+  faceTimer = setTimeout(() => setFace('calm', null), ms);
 }
 async function load3D() {
   try {
@@ -112,9 +223,9 @@ async function load3D() {
     const st = new PetStage($('stage'), { transparent: true, live: true, insets: { top: 0.08, bottom: 0.1 } });
     st.quiet = true; // 不自動表演，畫面動的時候一定有對應的聲音
     st.setPet(S.pet);
-    st.on('poke', startShow);
+    st.on('poke', () => webMove('sign'));
     stage = st;
-    window.soundLab = { stage, state: () => S };
+    window.soundLab = { stage, state: () => S, view: () => view };
     $('stageMsg').remove();
     renderPets();
   } catch (err) {
@@ -128,7 +239,8 @@ function choosePet(id, quiet = true) {
   if (quiet) silence();
   S.pet = id;
   stage?.setPet(id);
-  save(); renderPets(); renderPick();
+  save(); renderPets(); renderPick(); renderMoves();
+  if (dev === 'screen') openScreen();
 }
 function renderPets() {
   $('stage').style.setProperty('--pet', PETS.find((p) => p.id === S.pet).color);
@@ -153,7 +265,7 @@ function drawWave(canvas, id, slot) {
   }
 }
 function card(id, slot) {
-  const key = `${id}:${slot}`, act = slot === 'act', d = act ? VOICES[id].action : VOICES[id].call[slot], p = pickOf(id);
+  const key = `${id}:${slot}`, d = VOICES[id].call[slot], p = pickOf(id);
   const wave = el('canvas', { className: 'wave' }), btn = el('button', { className: 'play primary', innerHTML: PLAY });
   btn.setAttribute('aria-label', `播放 ${d.name}`);
   btn.dataset.key = key;
@@ -162,10 +274,7 @@ function card(id, slot) {
   fav.onclick = () => { S.favs = S.favs.includes(key) ? S.favs.filter((k) => k !== key) : [...S.favs, key]; save(); renderPick(); };
   const row = el('div', { className: 'row' });
   const option = (label, on, set) => { const b = el('button', { textContent: label, className: on ? 'on' : '', onclick: () => { set(); save(); renderPets(); renderPick(); } }); b.setAttribute('aria-pressed', on); row.append(b); };
-  if (act) {
-    option('保留這個動作音', p.action === 'keep', () => { p.action = p.action === 'keep' ? null : 'keep'; });
-    option('需要修改', p.action === 'change', () => { p.action = p.action === 'change' ? null : 'change'; });
-  } else option(p.voice === slot ? '正式版' : '選為正式版', p.voice === slot, () => { p.voice = p.voice === slot ? null : slot; });
+  option(p.voice === slot ? '正式版' : '選為正式版', p.voice === slot, () => { p.voice = p.voice === slot ? null : slot; });
 
   row.append(fav);
 
@@ -179,22 +288,22 @@ function card(id, slot) {
   }
   const reset = el('button', { textContent: '調回預設', onclick: () => { delete S.tune[key]; opened.add(key); save(); renderPick(); } });
   const more = el('details', { open: opened.has(key), ontoggle: () => opened[more.open ? 'add' : 'delete'](key) }, el('summary', { textContent: S.tune[key] ? '微調（已調整）' : '微調' }), tune, reset);
-  const title = act ? `動作音：${d.name}` : `叫聲 ${slot}：${d.name}`;
+  const title = `叫聲 ${slot}：${d.name}`;
   drawWave(wave, id, slot);
-  return el('article', { className: 'card' + ((act ? p.action === 'keep' : p.voice === slot) ? ' chosen' : '') },
+  return el('article', { className: 'card' + (p.voice === slot ? ' chosen' : '') },
     el('div', { className: 'card-main' }, btn, el('div', {}, el('h3', { textContent: title }), el('p', { textContent: d.note }), wave)), row, more);
 }
 const opened = new Set();
 function renderPick() {
   const id = S.pet, v = VOICES[id];
   $('petHead').replaceChildren(el('h2', { textContent: `${nameOf(id)}「${v.say}」` }), el('p', { textContent: v.feel }));
-  $('cards').replaceChildren(...['A', 'B', 'act'].map((s) => card(id, s)));
+  $('cards').replaceChildren(...['A', 'B'].map((s) => card(id, s)));
   $('note').value = pickOf(id).note;
 }
 $('note').oninput = (e) => { pickOf(S.pet).note = e.target.value.slice(0, 500); save(); };
 
 // ---------- 換角色、換表情 ----------
-const COLS = { ...Object.fromEntries(Object.entries(MOODS).map(([k, m]) => [k, m.name])), act: '動作音' };
+const COLS = { ...Object.fromEntries(Object.entries(MOODS).map(([k, m]) => [k, m.name])), act: '網頁動作音' };
 function renderMatrix() {
   const cell = {}, head = el('tr', {}, el('th'));
   for (const c in COLS) head.append(el('th', {}, el('button', { textContent: COLS[c], title: `九隻依序播「${COLS[c]}」`, onclick: () => playAll(PETS.map((p) => [p.id, c, cell[p.id + c]])) })));
@@ -256,17 +365,17 @@ function renderSummary() {
   const rows = PETS.map((p) => {
     const k = pickOf(p.id);
     return el('tr', {}, el('td', {}, el('button', { textContent: p.name, onclick: () => { choosePet(p.id); openTab('pick'); } })), el('td', { textContent: k.voice ? `${k.voice} ${VOICES[p.id].call[k.voice].name}${tuned(`${p.id}:${k.voice}`)}` : '還沒選' }),
-      el('td', { textContent: (k.action === 'keep' ? '保留' : k.action === 'change' ? '需要修改' : '還沒選') + tuned(`${p.id}:act`) }), el('td', { textContent: k.note }));
+      ...['action', 'screen'].map((x) => el('td', { textContent: { keep: '保留', change: '需要修改' }[k[x]] || '還沒選' })), el('td', { textContent: k.note }));
   });
   $('summary').replaceChildren(el('h2', { textContent: `已選定 ${done}／9 隻的叫聲` }), el('p', { textContent: '選完後把 JSON 傳給 Claude，就會照這份接到網站和圓形螢幕。' }),
-    el('table', { className: 'list' }, el('thead', {}, el('tr', {}, ...['角色', '叫聲', '動作音', '備註'].map((t) => el('th', { textContent: t })))), el('tbody', {}, ...rows)));
+    el('table', { className: 'list' }, el('thead', {}, el('tr', {}, ...['角色', '叫聲', '網頁動作音', '螢幕動作音', '備註'].map((t) => el('th', { textContent: t })))), el('tbody', {}, ...rows)));
 }
 function exported() {
   const tune = (k) => { const t = tuneOf(k); return { gain: t.gain, pitchSemitones: t.pitch, speed: t.speed }; };
   return JSON.stringify({
-    type: 'magic-pet-voice-picks', schemaVersion: SCHEMA_VERSION, soundPackVersion: SOUND_PACK,
-    pets: PETS.map(({ id }) => { const p = pickOf(id); return { petId: id, voiceId: p.voice && `${id}.call.${p.voice}`, ...(p.voice && tune(`${id}:${p.voice}`)), action: { voiceId: `${id}.action`, decision: p.action, ...tune(`${id}:act`) }, note: p.note }; }),
-    lab: { picks: S.picks, tune: S.tune, favs: S.favs, blind: S.blind },
+    type: 'magic-pet-voice-picks', schemaVersion: SCHEMA_VERSION, soundPackVersion: SOUND_PACK, callTiming: S.timing,
+    pets: PETS.map(({ id }) => { const p = pickOf(id); return { petId: id, voiceId: p.voice && `${id}.call.${p.voice}`, ...(p.voice && tune(`${id}:${p.voice}`)), action: { voiceId: `${id}.action`, decision: p.action, ...tune(`${id}:act`) }, screenAction: { voiceId: `${id}.screen`, decision: p.screen }, note: p.note }; }),
+    lab: { picks: S.picks, tune: S.tune, favs: S.favs, blind: S.blind, timing: S.timing },
   }, null, 2);
 }
 function importText(text) {
@@ -324,23 +433,33 @@ $('classic').append(...CLASSIC.flatMap((c) => [el('h3', { textContent: c.name })
 function openTab(id) {
   silence();
   for (const b of $('tabs').children) { b.classList.toggle('on', b.dataset.tab === id); b.setAttribute('aria-current', b.dataset.tab === id ? 'page' : 'false'); }
-  for (const s of document.querySelectorAll('[data-page]')) s.hidden = s.dataset.page !== id;
-  const with3D = id === 'pick' || id === 'compare';
-  $('show').hidden = !with3D; // 盲聽時不能看到角色
-  $('main').classList.toggle('solo', !with3D);
+  const moves = id === 'web' || id === 'screen', withPet = moves || id === 'pick' || id === 'compare';
+  dev = id === 'screen' ? 'screen' : 'web';
+  for (const s of document.querySelectorAll('[data-page]')) s.hidden = s.dataset.page !== (moves ? 'moves' : id);
+  $('show').hidden = document.querySelector('.side').hidden = !withPet; // 盲聽時不能看到角色
+  $('main').classList.toggle('solo', !withPet);
+  $('stage').hidden = dev === 'screen'; $('device3').hidden = dev !== 'screen';
+  $('now').textContent = '';
+  setSmallSpeaker(dev === 'screen' && S.small);
+  if (view) view.active = dev === 'screen';
+  if (moves) renderMoves();
+  if (id === 'pick') renderPick();
+  if (dev === 'screen') { openScreen(); view.active = true; }
+  try { history.replaceState(null, '', `#${id}`); } catch {}
   if (id === 'blind') { quiz = null; renderBlind(); }
   if (id === 'result') renderSummary();
 }
 for (const b of $('tabs').children) b.onclick = () => openTab(b.dataset.tab);
+const startTab = () => { const h = location.hash.slice(1); return [...$('tabs').children].some((b) => b.dataset.tab === h) ? h : 'web'; };
+addEventListener('hashchange', () => openTab(startTab()));
 const vol = $('volume');
 const applyVolume = () => { $('volumeOut').textContent = `${S.volume}%`; setVolume(S.volume / 100); };
 vol.value = S.volume;
 vol.oninput = () => { S.volume = +vol.value; applyVolume(); save(); };
 $('stopAll').onclick = silence;
-$('showBtn').onclick = startShow;
 // 切到別的分頁就停，回來也不補播
 document.addEventListener('visibilitychange', () => { if (document.hidden) silence(); });
 function refresh() { renderPets(); renderPick(); renderSummary(); }
 
-applyVolume(); refresh(); renderMatrix(); openTab('pick');
+applyVolume(); refresh(); renderMatrix(); openTab(startTab());
 load3D();
