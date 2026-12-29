@@ -49,22 +49,34 @@ export const sound = {
 export function attachPet(stage) {
   let show = null, hops = null, state = stage.petState, mood = null, moodAt = -1e9;
   // 互動時哼一句自己的歌：點牠輪到、摸久一點、穿上整套新造型。安撫、建立基準、呼吸時不唱
-  let humAt = -1e9;
+  // 摸久一點哼的歌隔 30 秒才會再哼；換套裝每次都唱
+  let humAt = -1e9, humNo = 0, dressAt = 0;   // dressAt：換好套裝、等著開唱的時間，0 表示沒有
   const hush = () => { if (sound.singing === 'hum') { sound.singing = false; stop('song'); } };
   const hum = (why) => {
     const id = stage.def.id, s = SONGS[id], part = humOf(id), now = performance.now();
-    if (stage.show || stage.quiet || stage.petState === 'comfort' || (why !== 'tap' && now - humAt < 30000)) return;
-    if (sound.play(`${id}.hum`, { onend: () => { if (sound.singing === 'hum') sound.singing = false; } })) sound.singing = 'hum';
+    if (stage.show || stage.quiet || stage.petState === 'comfort' || (why === 'pet' && now - humAt < 30000)) return;
+    const no = ++humNo;                        // 被下一段接掉的歌，結束時不要動到新的這一段
+    if (sound.play(`${id}.hum`, { onend: () => { if (no === humNo && sound.singing === 'hum') sound.singing = false; } })) sound.singing = 'hum';
     else if (why !== 'tap') return;            // 聲音關著：只有點牠時跳舞
     humAt = now;
     if (why === 'pet') { stage.moves.swing = (t) => (beatAt(s, (t - now) / 1000) / s.dance.every) * Math.PI * 2; return; }
     stage.startShow({ ...s.dance, twist: why === 'dressed' ? 0.8 : s.dance.twist, hum: true, beatAt: (t) => beatAt(s, t), seconds: part.seconds + 0.3, mouth: (t) => part.notes.some((n) => n.sung && t >= n.t && t < n.t + n.d * 0.8) });
   };
   stage.on('hum', hum);
-  stage.on('dressed', () => { const id = stage.def.id; setTimeout(() => { if (stage.def.id === id && stage.pet.act < 0 && !stage.drag) hum('dressed'); }, 700); });   // 等換裝的音效響完
+  // 換上套裝：停掉正在哼的，等換裝的音效響完再唱；連續換的時候只唱最後一套。「才藝表演」唱到一半就讓牠唱完
+  const stopHum = () => { if (stage.show?.hum) stage.stopShow(); hush(); };
+  stage.on('dressed', () => { if (stage.show && !stage.show.hum) return; stopHum(); dressAt = performance.now() + 700; });
+  const singDressed = () => {
+    if (!dressAt || performance.now() < dressAt) return;
+    if (stage.pet.act >= 0 || stage.moves?.kind === 'act' || stage.drag) return; // 招牌動作演完、手放開再唱
+    dressAt = 0;
+    if (stage.show && !stage.show.hum) return;
+    stopHum();
+    hum('dressed');
+  };
   stage.on('show', (on, done) => { if (!on && !done) hush(); });
   stage.on('state', (s) => { if (s === 'comfort') hush(); });
-  stage.on('pet', () => { hush(); show = hops = null; sound.sys('change'); });
+  stage.on('pet', () => { hush(); dressAt = 0; show = hops = null; sound.sys('change'); });
   stage.on('accessories', (e) => { if (!e.petChanged) sound.sys('change'); });
   // 圓形螢幕上的動作：有人碰牠才出聲，自己動的時候安靜；歪頭聽的時候也安靜
   stage.on('move', (kind, auto) => {
@@ -97,6 +109,7 @@ export function attachPet(stage) {
   const tick = () => {
     requestAnimationFrame(tick);
     const pet = stage.pet;
+    singDressed();
     if (show) {
       const k = stage.def.id === show.id ? show.at() : -1;
       if (k < 0) show = null;
