@@ -1,9 +1,11 @@
 // 正式使用的聲音：選了哪一版、每個名字對應哪一段合成。網頁和圓形螢幕（tools/make_screen_sounds.mjs）共用這一份。
 //
 // 名字：<角色>.<表情>（叫聲）、<角色>.step（落地）、<角色>.web0…（網頁招牌動作音）、<角色>.act0…（螢幕招牌動作音）、
+//       <角色>.song（才藝表演，見 songs.js）、
 //       sys.<事件>（系統音效，見 system.js；分級的加數字 sys.heart0–2、sys.send0–2，呼吸是 sys.in4000 這種「階段＋毫秒」）
 import { VOICES, perform, moodLevel } from './voices.js';
 import { SYSTEM, systemLayers } from './system.js';
+import { songPcm, SONG_GAIN } from './songs.js';
 
 // 2026-12-29 在試聽室選定的版本。之後要換：改這裡，重跑 tools/make_screen_sounds.mjs，再重新燒錄螢幕。
 // voice：叫聲 A／B 和微調（pitch 半音、speed 倍率）；system：A 水晶、B 軟糖、O 第一版原音；timing：招牌動作的叫聲放在一開始或最高點
@@ -30,6 +32,7 @@ export function soundOf(name) {
     return { layers: systemLayers(key, PICKS.system[key], { step: +n || 0 }), gain: SYSTEM[key].level, tune: {} };
   }
   const v = VOICES[who];
+  if (what === 'song') return { layers: () => songPcm(who), gain: SONG_GAIN, tune: {} };
   if (what === 'step') return { layers: v.step, gain: 1, tune: {} };
   const cue = what.match(/^(web|act)(\d+)$/);
   if (cue) { const d = cue[1] === 'web' ? v.action : v.screen, c = d.cues[cue[2]]; return { layers: c[2] || d.layers, gain: c[1] * 0.7, tune: {} }; }

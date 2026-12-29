@@ -6,6 +6,7 @@
 import { play, stop, setVolume } from './player.js';
 import { soundOf, PICKS } from './bank.js';
 import { VOICES } from './voices.js';
+import { SONGS, scoreOf, beatAt } from './songs.js';
 
 const KEY = 'magicSound';
 const S = { on: false, vol: 40 };
@@ -16,10 +17,16 @@ const SCREEN_TOO = ['finger', 'begin', 'base', 'done', 'set']; // 螢幕自己�
 export const sound = {
   screenPlays: () => false,
   stop,
-  play(name, { aux = false, level = 1 } = {}) {
+  // 圓形螢幕預覽印出的聲音名字；stop 是表演提早結束
+  fromScreen(name) {
+    if (name === 'stop') stop('song');
+    else this.play(name, { aux: /\.(step|act|heart)/.test(name) });
+  },
+  play(name, { aux = false, level = 1, onend } = {}) {
     if (!S.on || document.hidden || navigator.userActivation?.hasBeenActive === false) return; // 還沒按過任何東西時瀏覽器不讓出聲
     const { layers, gain, tune } = soundOf(name);
-    play(name, layers, { ...tune, gain: gain * level, aux });
+    play(name, layers, { ...tune, gain: gain * level, aux, song: name.endsWith('.song'), onend });
+    return true;
   },
   sys(key) {
     if (SCREEN_TOO.includes(key) && this.screenPlays()) return;
@@ -30,6 +37,7 @@ export const sound = {
   },
   // 叫聲至少隔 0.8 秒；剛響過系統音效就不插嘴
   call(id, mood) {
+    if (this.singing) return;                  // 唱歌時不插嘴
     const now = performance.now();
     if (now - (this.callAt ?? -1e9) < 800 || now - (this.sysAt ?? -1e9) < 1200) return;
     this.callAt = now;
@@ -79,10 +87,42 @@ export function attachPet(stage) {
 /** 按鈕輕輕一點、勾選框開和關 */
 export function mountTaps() {
   document.addEventListener('click', (e) => {
-    if (e.target.closest('button') && !e.target.closest('.sound-btn') && performance.now() - (sound.sysAt ?? -1e9) > 60) sound.play('sys.tap', { aux: true });
+    if (e.target.closest('button') && !e.target.closest('.sound-btn, .show-btn') && performance.now() - (sound.sysAt ?? -1e9) > 60) sound.play('sys.tap', { aux: true });
   });
   document.addEventListener('change', (e) => { if (e.target.type === 'checkbox') sound.play(e.target.checked ? 'sys.on' : 'sys.off', { aux: true }); });
 }
+
+/**
+ * 「才藝表演」按鈕：角色唱自己的歌、跟著節拍跳舞。再按一次、點角色、換角色就停。
+ * @param {(text: string, ms: number) => void} say 顯示台詞
+ */
+export function mountShow(box, stage, say) {
+  const b = Object.assign(document.createElement('button'), { type: 'button', className: 'btn show-btn' });
+  const label = () => { b.textContent = stage.show ? '⏹ 停止表演' : '🎵 才藝表演'; b.setAttribute('aria-pressed', !!stage.show); };
+  b.onclick = () => {
+    if (stage.show) { stage.stopShow(); return; }
+    const id = stage.def.id, s = SONGS[id];
+    if (stage.quiet || stage.petState === 'comfort') { say('現在先放鬆，等一下再表演給你看', 3000); return; }
+    if (!S.on) soundSwitch?.();                // 按了表演就是想聽，順便把聲音打開
+    const score = scoreOf(id), sung = score.notes.filter((n) => n.sung);
+    if (!sound.play(`${id}.song`)) return;
+    sound.singing = true;
+    stage.startShow({ ...s.dance, beatAt: (t) => beatAt(s, t), seconds: score.seconds + 0.6, mouth: (t) => sung.some((n) => t >= n.t && t < n.t + n.d * 0.8) });
+    say(`♪ ${s.title}（${s.by}）`, score.seconds * 1000);
+  };
+  stage.on('show', (on, done) => {
+    label();
+    if (on || !sound.singing) return;
+    sound.singing = false;
+    if (done) sound.call(stage.def.id, 'happy'); // 唱完叫一聲謝幕
+    else stop('song');
+    say('', 0);
+  });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) stage.stopShow(); });
+  box.prepend(b);
+  label();
+}
+let soundSwitch = null;
 
 /** 聲音開關＋音量。hello：打開時叫一聲 */
 export function mountSoundControl(box, hello) {
@@ -91,6 +131,7 @@ export function mountSoundControl(box, hello) {
   v.setAttribute('aria-label', '音量');
   const show = () => { b.textContent = S.on ? '🔊 聲音開' : '🔇 開啟聲音'; b.setAttribute('aria-pressed', S.on); v.hidden = !S.on; setVolume(S.vol / 100); };
   b.onclick = () => { S.on = !S.on; save(); show(); if (S.on) hello?.(); else stop(); };
+  soundSwitch = () => { S.on = true; save(); show(); };
   v.oninput = () => { S.vol = +v.value; setVolume(S.vol / 100); save(); };
   v.onchange = () => sound.play('sys.tap');
   box.append(b, v);

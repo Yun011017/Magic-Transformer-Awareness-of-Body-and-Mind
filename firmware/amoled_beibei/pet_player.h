@@ -375,7 +375,7 @@ void resetPet(uint32_t now) {
 
 // 醒著又沒人理的時候，自己做一點小動作。不算互動，不會讓螢幕延後變暗
 void idleMoves(uint32_t now, const Scene &s) {
-  bool busy = s.breathing || s.waiting || s.linked || s.happy || s.comfort || s.changing || sig.collecting || offerBreath || petHeld() ||
+  bool busy = s.breathing || s.waiting || s.linked || s.happy || s.comfort || s.changing || sig.collecting || offerBreath || petHeld() || gig.on ||
               now < happyUntil || now - lastTouchAt < 6000 || now < tapMsgUntil || mv.clip != CLIP_COUNT || fabsf(pa.ox) + fabsf(pa.oy) > 1;
   if (busy) { idleAt = max(idleAt, now + (uint32_t)random(5000, 9000)); return; }
   if (now < idleAt || now - msgSince < 1500) return;               // 剛換台詞時先不動
@@ -392,6 +392,7 @@ void idleMoves(uint32_t now, const Scene &s) {
 // 這一刻該用哪個動作（場景的優先順序和 updateCare() 相同）
 uint8_t pickClip(uint32_t now, const Scene &s) {
   if (s.breathing) return CLIP_CLOSED;                        // 閉眼跟著呼吸
+  if (gig.on) return showHop() > 0.5f ? CLIP_HAPPY : CLIP_SMILE;   // 才藝表演
   if (now < poutUntil) return CLIP_POUT;                      // 一直戳：鼓著臉抗議
   if (gest.kind == G_PET && now - gest.since > 120) return CLIP_SMILE;
   if (gest.kind == G_DRAG) return gest.vx > 60 ? CLIP_LISTEN_R : gest.vx < -60 ? CLIP_LISTEN_L : (isListen(pa.clip) ? pa.clip : (uint8_t)CLIP_LISTEN_R);   // 眼睛跟著手指
@@ -448,7 +449,7 @@ void updatePet(uint32_t now, float dt, const Scene &s) {
     if (now >= poutUntil) playMove(!s.waiting && !s.comfort && (!actAt || now - actAt > 20000) ? CLIP_ACT : CLIP_COY, now);
   }
   // 場景有自己的主要動作時讓位
-  if (mv.clip != CLIP_COUNT && (s.breathing || s.linked || s.happy || (s.comfort && isListen(mv.clip)) || (now < happyUntil && happyByTap) || petHeld())) stopMove();
+  if (mv.clip != CLIP_COUNT && (gig.on || s.breathing || s.linked || s.happy || (s.comfort && isListen(mv.clip)) || (now < happyUntil && happyByTap) || petHeld())) stopMove();
   idleMoves(now, s);
   uint8_t c = pickClip(now, s);
   auto pose = [](uint8_t k) { return k == CLIP_CLOSED || k == CLIP_DROWSY || k == CLIP_SMILE || k == CLIP_POUT ? (uint8_t)CLIP_CALM : k; };
@@ -465,7 +466,7 @@ void updatePet(uint32_t now, float dt, const Scene &s) {
   float k = 1 - expf(-dt * 3), quick = 1 - expf(-dt * 9);
   pa.comfort += ((c == CLIP_COMFORT) - pa.comfort) * k;
   pa.coy += ((c == CLIP_COY) - pa.coy) * k;
-  pa.joy += ((c == CLIP_HAPPY || (s.linked && c == CLIP_CURIOUS)) - pa.joy) * (1 - expf(-dt * 8));
+  pa.joy += (!gig.on * (c == CLIP_HAPPY || (s.linked && c == CLIP_CURIOUS)) - pa.joy) * (1 - expf(-dt * 8));
 
   // 動作快慢：心率越快、訊號變化越大就越快；等手指時慢慢的
   const auto &cl = look.clip[c];
@@ -473,6 +474,7 @@ void updatePet(uint32_t now, float dt, const Scene &s) {
   float speed = s.waiting ? 0.6f : (0.85f + smoothI * 0.6f) * pulse;
   // 左右搖擺的相位：跳躍、撒嬌、鬧彆扭時，身體轉向和搖擺同步
   pa.swing = fmodf(pa.swing + dt * (c == CLIP_HAPPY || s.linked ? 4.2f : c == CLIP_COY ? 3.3f : c == CLIP_COMFORT ? 1.7f : 2.4f * speed), TWO_PI);
+  if (gig.on) pa.swing = fmodf(showTurn(now), 1) * TWO_PI;         // 表演時跟著節拍
   float swing = sinf(pa.swing);
   float at;   // 播到第幾格（有小數）
   float tr[4] = {0, 0, 0, 0};
@@ -524,6 +526,14 @@ void updatePet(uint32_t now, float dt, const Scene &s) {
   for (float left = dt; left > 0; left -= 0.012f) { float h = min(left, 0.012f); pa.pressV += ((push - pa.press) * 420 - pa.pressV * 21) * h; pa.press += pa.pressV * h; }
   squash += pa.press * 0.035f;
   movePet(now, dt);
+  float dance = 0, bow = 0, beatHop = 0;                          // 才藝表演：漸漸進入、唱完鞠躬
+  if (gig.on) {
+    float left = showLeft(now);
+    dance = min(1.0f, (now - gig.at) / 500.0f) * constrain((left - 1.3f) / 0.4f, 0.0f, 1.0f);
+    bow = sinf(PI * constrain((1.2f - left) / 1.1f, 0.0f, 1.0f));
+    beatHop = dance * showHop() * fabsf(sinf(PI * showBeat(now)));
+    squash += bow * 0.09f + dance * showHop() * max(0.0f, 0.2f - fabsf(sinf(PI * showBeat(now)))) * 0.15f;
+  }
   float whole = min(size * (1 + (guided ? breath : breath * 0.4f) + beatGlow * 0.035f), 372.0f / look.w);
   // 碰到圓框：沿著碰撞的方向壓扁、另一個方向伸長；滑得快時沿移動方向拉長
   float fast = min(1.0f, sqrtf(pa.vx * pa.vx + pa.vy * pa.vy) / 1400) * (gest.kind == G_FLING ? 1 : 0);
@@ -531,7 +541,7 @@ void updatePet(uint32_t now, float dt, const Scene &s) {
   pa.sx = whole * (1 + squash * 0.6f - dent * along);
   pa.sy = whole * (1 - squash + (guided ? 0 : breath * 0.4f) + dent * along * 0.7f);
 
-  float lift = pa.joy * hop * 26 + tr[1];
+  float lift = pa.joy * hop * 26 + tr[1] + beatHop * 24;
   bool poked = now < happyUntil && happyByTap;
   if (poked) {
     float e = now - happyStart;
@@ -542,9 +552,9 @@ void updatePet(uint32_t now, float dt, const Scene &s) {
   pa.ground = PET_FOOT + (s.numbers ? 0 : 14) - pa.shy * 24;      // 往後退：地面位置變高
   pa.foot = pa.ground - (look.floating ? PET_FLOAT : 0) + bob - lift + look.below * pa.sy + pa.oy;
   pa.ground += min(0.0f, pa.oy) * 0.35f;
-  pa.cx = CX + swing * (pa.joy * 20 + pa.curious * 7 + pa.coy * 5) + tremble + tr[0] + pa.ox;
+  pa.cx = CX + swing * (pa.joy * 20 + pa.curious * 7 + pa.coy * 5 + dance * showSway() * 14) + tremble + tr[0] + pa.ox;
   // 往搖的那一邊歪；撒嬌時頭往反方向歪，像在扭
-  pa.tilt = swing * (pa.joy * 0.09f + pa.curious * 0.06f - pa.coy * 0.085f + pa.comfort * 0.025f) + tr[2] / 4 * DEG_TO_RAD;
+  pa.tilt = swing * (dance * showSway() * 0.1f + pa.joy * 0.09f + pa.curious * 0.06f - pa.coy * 0.085f + pa.comfort * 0.025f) + tr[2] / 4 * DEG_TO_RAD;
   // 撫摸：往手指那邊蹭；拖著走：身體落後一點
   pa.leanTo = gest.kind == G_PET ? constrain((gest.x - CX) / 130.0f, -1.0f, 1.0f) * 0.085f + sinf(t * 5) * 0.02f
             : gest.kind == G_DRAG || gest.kind == G_FLING ? constrain(-pa.vx / 1500, -0.13f, 0.13f) : 0;
@@ -604,6 +614,28 @@ void drawActFx() {
     for (int i = 0; i < 12; i++) {
       float u = constrain((k - 0.3f - (i % 4) * 0.05f) / 0.5f, 0.0f, 1.0f), a = (i % 2 ? 1 : -1) * (0.35f + (i / 2) * 0.12f);
       spark(pa.cx + a * look.w * 0.62f + sinf(u * 6 + i) * 6, petTop() + look.h * (0.3f + (i * 37 % 10) * 0.03f) + u * 80, sinf(u * PI) * (3 + i % 3), i % 3 ? STAR : RGB{0xf6, 0xc6, 0xee});
+    }
+  }
+}
+
+// 才藝表演：每一拍從身邊飄起一個音符
+void drawNotes(uint32_t now) {
+  static const RGB C[4] = {{0xff, 0x8f, 0xc8}, {0xa8, 0x98, 0xff}, {0x5f, 0xe0, 0xd0}, {0xff, 0xc2, 0x5a}};
+  const float beat = showBeat(now), end = beat + (showLeft(now) - 0.9f) * showPace();
+  for (int i = 0; i < 4; i++) {
+    int n = (int)beat - i;
+    float k = (beat - n) / 3.6f;
+    if (n < 0 || k > 1 || n > end) continue;
+    float r = 8 * sinf(PI * min(1.0f, k * 1.15f + 0.12f));
+    if (r < 1.5f) continue;
+    int side = n % 2 ? 1 : -1, x = pa.cx + side * (min(look.active ? look.w / 2 : 120, 150) * (0.78f + (n * 37 % 10) * 0.03f)) + sinf(k * 5 + n) * 6;
+    int y = 255 - (n * 53 % 40) - k * 80, h = r * 3.1f, w = max(2, (int)(r * 0.38f));
+    for (int j = 0; j < 2; j++) {                  // 先畫深色底，淺色背景也看得到
+      uint16_t c = c565(j ? C[n % 4] : PANEL);
+      int e = j ? 0 : 2;
+      gfx->fillEllipse(x, y, r + e, r * 0.75f + e, c);
+      gfx->fillRect(x + r - w - e, y - h - e, w + e * 2, h + e, c);
+      gfx->fillTriangle(x + r - w - e, y - h - e, x + r - w - e, y - h + r * 1.1f + e, x + r * 2.1f + e, y - h + r * 1.4f + e, c);
     }
   }
 }
