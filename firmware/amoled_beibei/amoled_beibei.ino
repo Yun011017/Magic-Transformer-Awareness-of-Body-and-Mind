@@ -41,7 +41,7 @@
 #include "beibei_font.h"
 #include "pet_lines.h"
 
-#define FW_VERSION "1.7"
+#define FW_VERSION "1.8"
 
 #define SCR 466
 #define CX  (SCR / 2)
@@ -1362,6 +1362,7 @@ void loop() {
   ecoWifi(now);
   if (wifiOn && (wsConnected || WiFi.status() == WL_CONNECTED)) pollSensor();
   pollSerialSettings(now);
+  finishPack();
   now = millis();   // 上面收資料時會用當下的時間記錄，要重新讀；不然 now 比收到的時間早，相減會變成很大的數，誤判成斷線
 
   // 訊號來源狀態

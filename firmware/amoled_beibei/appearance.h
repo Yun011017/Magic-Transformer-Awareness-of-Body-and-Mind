@@ -262,13 +262,36 @@ void loadPack() {
   if (n && n <= PACK_MAX && f.read(packBuf, n) == n && openPack(packBuf, n)) Serial.printf("# look loaded (pet %d, %d frames)\n", look.pet, look.frames);
 }
 
-bool savePack() {
+// 分段存檔：beginSave() 之後一直呼叫 saveSome()，寫完或失敗時 packStage 回到 PACK_IDLE，回傳成功與否
+#define SAVE_STEP (64 * 1024)   // 一次寫多少，約 0.3 秒
+enum { PACK_IDLE, PACK_OPEN, PACK_SAVE } packStage = PACK_IDLE;
+File packFile;
+size_t packSaved = 0;
+uint32_t packDoneId = 0;
+
+bool beginSave() {
   if (!lookStorage) return false;
-  File f = LittleFS.open("/incoming.bin", "w");
-  if (!f) return false;
-  size_t n = f.write(packBuf, packTotal);
-  f.close();
-  return n == packTotal && LittleFS.rename("/incoming.bin", PET_FILE);
+  packFile = LittleFS.open("/incoming.bin", "w");
+  packSaved = 0;
+  if (!packFile) return false;
+  packStage = PACK_SAVE;
+  return true;
+}
+
+bool saveSome() {
+  size_t want = min<size_t>(SAVE_STEP, packTotal - packSaved);
+  bool ok = packFile.write(packBuf + packSaved, want) == want;
+  packSaved += want;
+  if (ok && packSaved < packTotal) return true;
+  packFile.close();
+  packStage = PACK_IDLE;
+  return ok && LittleFS.rename("/incoming.bin", PET_FILE);
+}
+
+bool savePack() {
+  bool ok = beginSave();
+  while (ok && packStage == PACK_SAVE) ok = saveSome();
+  return ok;
 }
 
 void loadLook() {
@@ -305,6 +328,32 @@ int decode64(const char *s, uint8_t *out, size_t room) {
 }
 
 void onLookChanged();   // 換了角色之後的反應，在主程式
+void resetPet(uint32_t now);
+
+void sendLookAck(uint32_t id, long next) {
+  char response[96];
+  snprintf(response, sizeof(response), "{\"evt\":\"lookAck\",\"id\":%lu,\"next\":%ld}", (unsigned long)id, next);
+  ws.sendTXT(response);     // Wi-Fi：經感測器板轉告網頁
+  Serial.println(response); // USB：網頁從序列埠讀這一行
+}
+
+// 收完之後分幾輪做完（loop 每輪呼叫一次），中間照常收感測器資料。
+// 解壓加存檔一口氣做要 5 秒多，感測器板 5 秒等不到回應就會斷線。
+// 先確認解得開再存檔；任何一步失敗就換回原本的角色
+void finishPack() {
+  if (packStage == PACK_IDLE) return;
+  bool ok;
+  packAt = millis();
+  if (packStage == PACK_OPEN) {
+    packStage = PACK_IDLE;
+    ok = openPack(packBuf, packTotal);
+    if (ok) onLookChanged();
+    ok = ok && beginSave();
+  } else ok = saveSome();
+  if (ok && packStage == PACK_SAVE) return;
+  if (!ok) { loadPack(); resetPet(millis()); }
+  sendLookAck(packDoneId, ok ? (long)packTotal : -1);
+}
 
 // 每收一塊就回 {"evt":"lookAck","id":N,"next":已收到的位元組數}；不能接收時 next = -1
 void receiveLook(const char *msg) {
@@ -312,7 +361,8 @@ void receiveLook(const char *msg) {
   if (!idKey) return;
   uint32_t id = strtoul(idKey + 5, nullptr, 10);
   long next = -1;
-  if (strstr(msg, "\"reset\":true")) {            // 恢復預設貝貝：重開機後也維持
+  if (packStage != PACK_IDLE) {}                  // 上一份還在存：不收新的，回 -1
+  else if (strstr(msg, "\"reset\":true")) {            // 恢復預設貝貝：重開機後也維持
     bool gone = !lookStorage || !LittleFS.exists(PET_FILE) || LittleFS.remove(PET_FILE);
     if (gone) {
       look.active = false;
@@ -331,18 +381,15 @@ void receiveLook(const char *msg) {
           packGot += n;
           packAt = millis();
           next = packGot;
-          if (packGot == packTotal) {
-            // 先確認解得開再存檔；任何一步失敗就換回原本的角色
+          if (packGot == packTotal) {             // 收完了：finishPack() 做完再回覆
             packId = 0;
-            if (openPack(packBuf, packTotal) && savePack()) onLookChanged();
-            else { next = -1; loadPack(); }
+            packDoneId = id;
+            packStage = PACK_OPEN;
+            return;
           }
         }
       }
     }
   }
-  char response[96];
-  snprintf(response, sizeof(response), "{\"evt\":\"lookAck\",\"id\":%lu,\"next\":%ld}", (unsigned long)id, next);
-  ws.sendTXT(response);     // Wi-Fi：經感測器板轉告網頁
-  Serial.println(response); // USB：網頁從序列埠讀這一行
+  sendLookAck(id, next);
 }
