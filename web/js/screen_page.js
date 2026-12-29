@@ -42,7 +42,7 @@ const CLOCK = '從角色旁邊往右滑一次就到，會一直開著。點一�
 const HEALTH = '左右滑換頁，點一下到下一頁，30 秒沒碰會自己回到角色。這是示範資料。';
 const SCENES = [
   ['沒接感測器', (s) => { s.board = 0; skip(s, 3); }],
-  ['1 等待手指', (s) => { fresh(s); s.finger = 0; skip(s, 4); }],
+  ['1 搜尋心跳中', (s) => { fresh(s); s.finger = 0; skip(s, 4); }],
   ['2 連結成功', (s) => { fresh(s); skip(s, 1.6); }],
   ['3 建立基準', (s) => { fresh(s); skip(s, 5.5); }],
   ['4 基準完成', (s) => { fresh(s); skip(s, 14.6); }],
