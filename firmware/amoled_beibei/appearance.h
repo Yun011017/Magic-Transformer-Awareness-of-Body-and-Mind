@@ -327,7 +327,8 @@ void receiveLook(const char *msg) {
       if (!offset) { packId = id; packGot = 0; packTotal = strtoul(totalKey + 8, nullptr, 10); }
       if (packId == id && offset == packGot && packTotal && packTotal <= PACK_MAX) {
         int n = decode64(data + 7, packBuf + packGot, packTotal - packGot);
-        if (n > 0) {
+        const char *lenKey = strstr(msg, "\"n\":");   // 這一塊該有幾個位元組；途中掉了字就不收，網頁會重送同一塊
+        if (n > 0 && (!lenKey || strtoul(lenKey + 4, nullptr, 10) == (unsigned long)n)) {
           packGot += n;
           packAt = millis();
           next = packGot;

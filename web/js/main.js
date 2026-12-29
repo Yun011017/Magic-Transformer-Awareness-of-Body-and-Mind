@@ -666,15 +666,16 @@ async function sendLook(send) {
   await new Promise((r) => setTimeout(r, 50));     // 先讓「準備素材」顯示出來
   // 從這裡開始固定成現在這一套；傳送途中再換裝，算下一次的變更
   const sig = currentSig(), art = await lookArt();
-  let quarter = 0;
+  let quarter = 0, at = 0;
   try {
     await sendAppearance(send, art, (fn) => { lookListener = fn; }, (n) => {
+      at = n;
       setLookMsg('wait', `同步中 ${n}%`, n);
       const q = Math.min(3, Math.floor(n / 25));
       if (q > quarter) { quarter = q; sound.play(`sys.send${q - 1}`); }
     });
   } catch (err) {
-    throw new Error(`同步失敗：${err.message}。沒傳完時螢幕會維持原本的樣子，這套搭配也還在。`);
+    throw new Error(`同步失敗（停在 ${at}%）：${err.message}。沒傳完時螢幕會維持原本的樣子，這套搭配也還在。`);
   }
   look.done(sig);
   sound.sys('done');

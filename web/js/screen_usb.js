@@ -79,13 +79,15 @@ export class ScreenUsbLink {
 
   async writeNow(obj) {
     if (!this.port?.writable) throw new Error('closed');
-    const data = new TextEncoder().encode(JSON.stringify(obj) + '\n');
+    // 前面也換行：上一筆如果掉了結尾，才不會和這一筆黏在一起
+    const data = new TextEncoder().encode('\n' + JSON.stringify(obj) + '\n');
     const w = this.port.writable.getWriter();
     try {
       // 分段送，避免螢幕在畫圖時收不及
       for (let i = 0; i < data.length; i += 512) {
         await w.write(data.slice(i, i + 512));
-        await new Promise((r) => setTimeout(r, 1));
+        // 分頁在背景時，瀏覽器會把計時器拖慢到一秒一次，就不停頓了（一筆小於螢幕的 2048 位元組緩衝區）
+        if (!document.hidden) await new Promise((r) => setTimeout(r, 1));
       }
     } finally {
       w.releaseLock();
