@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>魔法變身器｜身體與心靈的覺察</title>
-  <link rel="stylesheet" href="style.css?v=14">
+  <link rel="stylesheet" href="style.css?v=16">
   <link rel="stylesheet" href="outfit.css?v=2">
   <link rel="stylesheet" href="favorites.css?v=2">
   <link rel="stylesheet" href="bgfx.css?v=1">
@@ -90,7 +90,6 @@
 
   <main class="layout" data-page-of="pet">
     <nav class="phases" id="phases">
-      <button data-phase="look" class="phase"><b>0</b> 搭配同步<small>Outfit</small></button>
       <button data-phase="baseline" class="phase active"><b>1</b> 建立基準<small>Baseline</small></button>
       <button data-phase="perception" class="phase"><b>2</b> 即時感知<small>Perception</small></button>
       <button data-phase="exploration" class="phase"><b>3</b> 情境探索<small>Exploration</small></button>
@@ -122,8 +121,14 @@
     </section>
 
     <section class="side">
-      <!-- 第 0 頁：目前的搭配在圓形螢幕上的樣子、同步，和收藏的清單。其他頁先看生理訊號 -->
-      <div class="card look-card hidden" data-panel="look">
+      <!-- 搭配同步：平常收成這顆按鈕，每一步都能叫出來。打開時顯示圓形螢幕預覽、同步和收藏，暫時換掉這一步的內容 -->
+      <button type="button" class="look-toggle" id="lookToggle" aria-expanded="false" aria-controls="lookCard favCard">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.2"/><path d="M8.2 10.6a4 4 0 0 1 7.2-1.2M15.8 13.4a4 4 0 0 1-7.2 1.2M15.7 6.8v2.8h-2.8M8.3 17.2v-2.8h2.8"/></svg>
+        <span class="look-name">搭配與同步螢幕</span>
+        <span id="lookState3" class="status off">尚未同步</span>
+        <span class="look-act" id="lookAct">打開</span>
+      </button>
+      <div class="card look-card hidden" id="lookCard">
         <div class="look-view">
           <canvas id="lookPreview" class="screen-preview" role="img" aria-label="目前搭配在圓形螢幕上的預覽"></canvas>
           <div class="chips preview-level" data-levels></div>
@@ -145,7 +150,7 @@
         </div>
       </div>
 
-      <div class="card fav-card hidden" data-panel="look">
+      <div class="card fav-card hidden" id="favCard">
         <h3>我的收藏</h3>
         <div id="favs" class="dark"></div>
       </div>
@@ -193,34 +198,13 @@
         <button id="exportBtn" class="btn">下載本次紀錄（CSV）</button>
       </div>
 
-      <details class="card fold charts-card" data-fold="first">
+      <!-- 波形只放在「即時感知」，其他步驟看場景下方的數值 -->
+      <details class="card fold charts-card hidden" data-panel="perception" data-fold="first">
         <summary>訊號波形</summary>
         <h3>心跳節奏 <small id="ppgMeta"></small></h3>
         <canvas id="ppgChart" class="chart"></canvas>
         <h3>GSR 皮膚電趨勢 <small>（近 60 秒，虛線為基準）</small></h3>
         <canvas id="gsrChart" class="chart"></canvas>
-      </details>
-
-      <details class="card fold sim-panel" id="simPanel" data-fold>
-        <summary>模擬訊號<small>（對應 ADALM2000 設定）</small></summary>
-        <label>W1 頻率（PPG）<output id="w1Out">1.20 Hz ≈ 72 BPM</output>
-          <input id="w1Freq" type="range" min="0.6" max="2.5" step="0.05" value="1.2">
-        </label>
-        <div class="chips">
-          <button class="chip" data-w1="1">1 Hz / 60</button>
-          <button class="chip" data-w1="1.2">1.2 Hz / 72</button>
-          <button class="chip" data-w1="2">2 Hz / 120</button>
-        </div>
-        <label>W2 電壓（GSR）<output id="w2Out">0.50 V</output>
-          <input id="w2Volt" type="range" min="0" max="2.5" step="0.05" value="0.5">
-        </label>
-        <div class="chips">
-          <button class="chip" data-w2="0.5">0.5 V</button>
-          <button class="chip" data-w2="1">1 V</button>
-          <button class="chip" data-w2="2">2 V</button>
-        </div>
-        <label class="inline"><input id="simShape" type="checkbox"> 使用擬真 PPG 波形（預設為正弦波，同 ADALM2000）</label>
-        <label class="inline"><input id="simFinger" type="checkbox" checked> 手指放在感測區</label>
       </details>
     </section>
   </main>
@@ -403,6 +387,6 @@
     ・ 115-1 類比電子學實務 第一組
   </footer>
 
-  <script type="module" src="js/main.js?v=14"></script>
+  <script type="module" src="js/main.js?v=17"></script>
 </body>
 </html>
