@@ -33,6 +33,7 @@
 #include "baseline_flow.h"
 #include "crash_guard.h"
 #include "heart_rate.h"
+#include "signal_log.h"
 #include "tick_guard.h"
 #include "wear_detect.h"
 #include "ws_join.h"
@@ -51,6 +52,7 @@ AsyncWebSocket ws("/ws");
 portMUX_TYPE beatMux = portMUX_INITIALIZER_UNLOCKED;
 volatile uint32_t beatAt = 0;     // 最新一次的時間
 volatile uint32_t beatCount = 0;
+SignalLog signalLog;              // 每 10 秒一筆，查漏拍原因用（/api/log）
 
 void pulseTask(void*) {
   PulseFilter filter;
@@ -58,7 +60,9 @@ void pulseTask(void*) {
   for (;;) {
     vTaskDelayUntil(&wake, 1);   // Arduino-ESP32 的 tick 是 1 ms
     saved.pulseMs = millis();
-    if (!filter.sample(digitalRead(PIN_PULSE))) continue;
+    bool level = digitalRead(PIN_PULSE);
+    signalLog.sample(level);
+    if (!filter.sample(level)) continue;
     uint32_t now = millis();
     if (now - beatAt < BEAT_REFRACTORY_MS) continue;
     portENTER_CRITICAL(&beatMux);
@@ -415,6 +419,17 @@ void setupServer() {
              (unsigned)(saved.crashUptimeMs / 1000), (unsigned)(tg.osJumps + tg.timerJumps + tg.stalls));
     req->send(200, "application/json", buf);
   });
+  // 每 10 秒一筆的脈搏和計時紀錄，欄位說明在 signal_log.h
+  server.on("/api/log", HTTP_GET, [](AsyncWebServerRequest* req) {
+    AsyncResponseStream* res = req->beginResponseStream("text/plain");
+    res->print(SignalLog::header());
+    char buf[160];
+    for (uint32_t i = 0, n = signalLog.count(); i < n; i++) {
+      SignalLog::print(buf, sizeof(buf), signalLog.row(i));
+      res->print(buf);
+    }
+    req->send(res);
+  });
   // 測試用：/api/test?motor=0&ring=0 關掉馬達、燈環，1 打開；當機重開後保留，斷電才恢復
   // bright=10 改燈環亮度，steady=1 不跟著心跳閃，重開就恢復
   server.on("/api/test", HTTP_GET, [](AsyncWebServerRequest* req) {
@@ -510,6 +525,7 @@ void loop() {
     portEXIT_CRITICAL(&beatMux);
     if (b0 != lastBeatSeen) {
       lastBeatSeen = b0;
+      signalLog.onBeat(b0, HR_IBI_MIN_MS);
       wear.onBeat(b0);
       heartRate.onBeat(b0);
       if (beatFill.onBeat(b0, wear.beatOk(), wear.worn() ? heartRate.steadyBpm(now) : 0)) feedbackBeat();
@@ -517,6 +533,8 @@ void loop() {
     heartRate.update(now, wear.gsrOn() ? HR_HOLD_WORN_MS : HR_HOLD_MS);
     bpm = wear.worn() ? heartRate.bpm() : 0;   // 還沒戴好時的脈衝多半是雜訊，不顯示
     if (beatFill.update(now, wear.worn() ? heartRate.steadyBpm(now) : 0)) feedbackBeat();   // 漏拍：照目前的節奏補震
+
+    signalLog.update(now, elapsed, tg.osJumps, tg.timerJumps, tg.stalls, bpm, gsrSmooth, wear.worn(), now - pluggedAt <= 3000, ws.count());
 
     // 基準
     if (baseline.update(now, wear.worn(), wear.cold(), bpm, gsrSmooth)) {
