@@ -41,7 +41,7 @@
 #include "beibei_font.h"
 #include "pet_lines.h"
 
-#define FW_VERSION "1.7"
+#define FW_VERSION "1.7.1"
 
 #define SCR 466
 #define CX  (SCR / 2)
