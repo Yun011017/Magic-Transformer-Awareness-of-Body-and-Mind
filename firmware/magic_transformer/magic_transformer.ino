@@ -396,6 +396,14 @@ void setupServer() {
              (unsigned)(saved.crashUptimeMs / 1000), (unsigned)(tg.osJumps + tg.timerJumps + tg.stalls));
     req->send(200, "application/json", buf);
   });
+  // 測試用：/api/test?motor=0&ring=0 關掉馬達、燈環，1 打開；當機重開後保留，斷電才恢復
+  server.on("/api/test", HTTP_GET, [](AsyncWebServerRequest* req) {
+    if (req->hasParam("motor")) saved.testMotorOff = req->getParam("motor")->value() == "0";
+    if (req->hasParam("ring")) saved.testRingOff = req->getParam("ring")->value() == "0";
+    char buf[48];
+    snprintf(buf, sizeof(buf), "{\"motor\":%d,\"ring\":%d}", !saved.testMotorOff, !saved.testRingOff);
+    req->send(200, "application/json", buf);
+  });
   server.onNotFound([](AsyncWebServerRequest* req) { req->send(404, "text/plain", "Not found"); });
   server.begin();
 }
