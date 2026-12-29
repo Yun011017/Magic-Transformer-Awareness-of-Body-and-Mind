@@ -68,7 +68,7 @@ WebSocket `/ws` 每 40 ms 送一筆：
 | `beats` | 心跳累計次數（中斷計數，網頁用它判斷每一次心跳） |
 | `level` | GSR 相對基準的分級 0／1／2（基準由網頁送 `{"cmd":"baseline"}` 觸發） |
 
-另有 `GET /api/status` 回傳目前狀態（JSON）。
+另有 `GET /api/status` 回傳目前狀態（JSON）。`restarts` 是通電後當機重開的次數，`crashReason`、`crashStep`、`crashUptime`（秒）是最近一次當機的紀錄；用電池、看不到 Serial 時可以從這裡查。
 
 ### 螢幕設定中繼（圓形 AMOLED 螢幕）
 
