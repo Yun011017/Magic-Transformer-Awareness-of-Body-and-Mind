@@ -38,6 +38,7 @@ const MOVES = [
 
 // ---------- 場景：快轉到那個時候 ----------
 const STRETCH_MIN = 10;
+const CLOCK = '從角色旁邊往右滑一次就到，會一直開著。點一下可以換字；時間由手機網頁對。';
 const HEALTH = '左右滑換頁，點一下到下一頁，30 秒沒碰會自己回到角色。這是示範資料。';
 const SCENES = [
   ['沒接感測器', (s) => { s.board = 0; skip(s, 3); }],
@@ -60,7 +61,11 @@ const SCENES = [
   ['健康紀錄：今天', (s) => health(s, 1), HEALTH],
   ['健康紀錄：本週', (s) => health(s, 2), HEALTH],
   ['健康紀錄：本月', (s) => health(s, 3), HEALTH],
-  ['時鐘', (s) => health(s, 4), '從角色旁邊往右滑一次就到，會一直開著；時間由手機網頁對。'],
+  ['時鐘', (s) => health(s, 5), CLOCK],
+  ['時鐘：點陣字', (s) => clock(s, 233), CLOCK],
+  ['時鐘：指針', (s) => clock(s, 350), CLOCK],
+  ['時鐘：電子字', (s) => clock(s, 116), CLOCK],
+  ['時鐘設定', (s) => health(s, 4), '在時鐘上點一下就到這裡，可以選三種字。'],
 ];
 // 健康紀錄用示範資料；真的螢幕由網頁對時後，顯示自己記下來的
 function health(s, page) {
@@ -68,6 +73,9 @@ function health(s, page) {
   calm(s);
   s._sim_page(page);
 }
+
+// 到設定頁選一種字，再回到時鐘
+function clock(s, x) { health(s, 4); press1(s, x, 169); skip(s, 0.3); s._sim_page(5); }
 
 // ---------- 陪伴流程：照著點螢幕上的按鈕，跳到那一步（編號是 care.h 的感受順序） ----------
 const YES = [168, 382], NO = [298, 382];
