@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>魔法生物寵物 · 華麗加飾版（低多邊形試做）</title>
-  <link rel="stylesheet" href="pets.css?v=2" />
+  <link rel="stylesheet" href="pets.css?v=3" />
   <link rel="stylesheet" href="outfit.css?v=2" />
   <link rel="stylesheet" href="favorites.css" />
   <link rel="stylesheet" href="bgfx.css" />
@@ -27,7 +27,8 @@
         "three/addons/": "./vendor/addons/",
         "./js/backgrounds.js": "./js/backgrounds.js?v=2",
         "./js/pets/core.js": "./js/pets/core.js?v=6",
-        "./js/pets/accessories.js": "./js/pets/accessories.js?v=9",
+        "./js/pets/accessories.js": "./js/pets/accessories.js?v=10",
+        "./js/pets/festival.js": "./js/pets/festival.js?v=1",
         "./js/pets/layers.js": "./js/pets/layers.js?v=2",
         "./js/pets/fit.js": "./js/pets/fit.js?v=7",
         "./js/pets/refit.js": "./js/pets/refit.js?v=3",
@@ -45,7 +46,7 @@
         "./js/pets/stp.js": "./js/pets/stp.js?v=2",
         "./js/pets/species/ray.js": "./js/pets/species/ray.js?v=7",
         "./js/pets/species/ray_shape.js": "./js/pets/species/ray_shape.js?v=2",
-        "./js/pets/fantasy.js": "./js/pets/lowpoly/fantasy.js?v=4"
+        "./js/pets/fantasy.js": "./js/pets/lowpoly/fantasy.js?v=5"
     } }
   </script>
 </head>
@@ -88,6 +89,7 @@
         <button data-state="sleep">打瞌睡</button>
       </div>
 
+      <div class="sound-box" id="soundBox"></div>
       <button class="present" id="presentBtn" title="隱藏面板（再按一次或按 Esc 回來）">展示模式</button>
     </section>
 
@@ -131,6 +133,6 @@
     </aside>
   </main>
 
-  <script type="module" src="js/pets/demo.js?v=5"></script>
+  <script type="module" src="js/pets/demo.js?v=6"></script>
 </body>
 </html>

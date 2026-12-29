@@ -2008,3 +2008,6 @@ export const FANTASY_SETS = [
   { id: 'set_current_weave', name: '洋流織帶', pet: 'ray', scene: 'star_river', items: ['current_back_tunic', 'current_fin_sleeves', 'current_tail_tassel', 'current_crystal_pin'] },
   { id: 'set_fern_shade', name: '雨林蕨影', pet: 'snail', scene: 'moss_garden', items: ['fern_shell_mantle', 'fern_rain_collar', 'fern_dew_cuffs', 'fern_sprout_charm'] },
 ].map((s) => ({ ...s, deluxe: true }));
+
+// 供新系列沿用衣片、掛點和裝飾幾何。
+export { G, add, ball, pearl, soft, sparkle, crescent, leafShape, flower, pipe, fit3, cloth, sc, headSpot };
