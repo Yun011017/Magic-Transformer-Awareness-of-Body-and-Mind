@@ -474,7 +474,7 @@ export class PetStage {
   tickShow(dt) {
     const s = this.show;
     s.t += dt;
-    if (s.t >= s.seconds || this.quiet || this.pet.state === 'comfort') { this.stopShow(s.t >= s.seconds); return; }
+    if (s.t >= s.seconds || (this.quiet && !s.calm) || this.pet.state === 'comfort') { this.stopShow(s.t >= s.seconds); return; }
     this.pet.singing = { mouth: s.mouth(s.t) };
     if (!this.drag) this.lookAtViewer();
     const beat = Math.floor(s.beatAt(s.t));

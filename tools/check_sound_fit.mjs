@@ -10,7 +10,7 @@ const pets = [...h.match(/PET_SOUNDS\[\] = \{([\s\S]*?)\n\};/)[1].matchAll(/\{(\
 const IDS = ['beibei', 'rabbit', 'axolotl', 'dragon', 'jelly', 'sprout', 'moth', 'ray', 'snail'], CALL = { curious: 1, happy: 2, protest: 3, petted: 4, cuddle: 5 };
 const clipMs = (file, i) => read(`web/screen/${file}.bin`).readUInt16LE(48 + i * 5 + 2);
 const LONG = web.match(/LONG = \[([^\]]*)\]/)[1], POUT = +web.match(/POUT_MS = (\d+)/)[1];
-const hums = [...h.matchAll(/"♪ [^"]*", "[^"]*", \d+, (\d+)\}/g)].map((m) => +m[1]);
+const songs = [...h.matchAll(/"♪ [^"]*", "[^"]*", \d+, (\d+), \d+, (\d+), \d+\}/g)], hums = songs.map((m) => +m[1]), calms = songs.map((m) => +m[2]);
 let bad = 0, n = 0;
 IDS.forEach((id, i) => {
   const p = pets[i], act = clipMs(id, 14), show = clipMs(`${id}-show`, 0), call = (c) => ms[p.first + CALL[c]];
@@ -26,7 +26,8 @@ IDS.forEach((id, i) => {
   test('湊近', call('curious') + 400, 3000);
   test('轉身', call('curious'), clipMs(`${id}-show`, 1));
   if (!(hums[i] >= 1500 && hums[i] <= 5000)) { bad++; console.log(`✗ ${id} 哼的一句 ${hums[i]} ms`); }
-  console.log(`${id}：哼歌 ${hums[i]}、招牌動作 ${act}、招牌表演 ${show}、撒嬌 ${coy}（叫聲 ${Math.round(call('cuddle'))}）、抗議 ${Math.round(pout)}（叫聲 ${Math.round(call('protest'))}）`);
+  if (!(calms[i] >= 8000 && calms[i] <= 9300)) { bad++; console.log(`✗ ${id} 建立基準唱的 ${calms[i]} ms，要在 10 秒內唱完`); }
+  console.log(`${id}：哼歌 ${hums[i]}、建立基準 ${calms[i]}、招牌動作 ${act}、招牌表演 ${show}、撒嬌 ${coy}（叫聲 ${Math.round(call('cuddle'))}）、抗議 ${Math.round(pout)}（叫聲 ${Math.round(call('protest'))}）`);
 });
 console.log(bad ? `${bad} 個超出` : `${n} 項都在動作裡播完`);
 process.exit(bad ? 1 : 0);

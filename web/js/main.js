@@ -18,6 +18,7 @@ import { mountFavorites } from './pets/favorites.js';
 import { mountHealth } from './health_page.js';
 import { mountExplore, planName } from './explore.js';
 import { sound, attachPet, mountSoundControl, mountShow, mountTaps } from './sound/game.js';
+import { SONGS } from './sound/songs.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -316,7 +317,7 @@ function petLine() {
   if (!source) return '按右上角「連線」開始。';
   if (explore.text) return explore.text;   // 練習中：角色也說這一步
   if (!state.fingerOn()) return rotate(L.sleep);
-  if (state.collecting) return '正在認識你…保持放鬆 ✨';
+  if (state.collecting) return pet.stage.show?.calm ? `♪ ${SONGS[pet.stage.def.id].title}…聽我唱歌，保持放鬆 ✨` : '正在認識你…保持放鬆 ✨';
   if (!state.baseline && state.settle > 0) return '指套正在暖機，等倒數完就能建立基準喔！';
   if (!state.baseline && state.board) return '先放鬆一下，等心跳穩定，就會自動建立基準。';
   if (!state.baseline) return '共鳴連結成功！按「開始建立基準」吧。';
@@ -332,11 +333,13 @@ function tick() {
   }
   if (state.collecting !== collectWas) {
     collectWas = state.collecting;
+    pet.stage.emit('calm', !!collectWas);      // 角色唱歌陪你；拿下手指就停
     if (collectWas) baselineStarted();
     else if (!state.board || state.board.base < 2) $('baselineInfo').textContent = '尚未建立基準';   // 記錄到一半拿下手指
   }
   if (state.updateBaseline()) {
     collectWas = null;
+    pet.stage.emit('calm', false);
     const b = state.baseline;
     $('baselineInfo').textContent = `基準完成：心率 ${fmtBpm(b.bpm)} BPM、GSR ${b.gsr.toFixed(2)} V`;
     baselineText = '重新建立基準';

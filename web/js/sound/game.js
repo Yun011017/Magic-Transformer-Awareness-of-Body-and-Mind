@@ -6,7 +6,7 @@
 import { play, stop, setVolume } from './player.js';
 import { soundOf, PICKS } from './bank.js';
 import { VOICES } from './voices.js';
-import { SONGS, scoreOf, humOf, beatAt } from './songs.js';
+import { SONGS, scoreOf, humOf, calmOf, beatAt } from './songs.js';
 
 const KEY = 'magicSound';
 const S = { on: false, vol: 40 };
@@ -25,7 +25,7 @@ export const sound = {
   play(name, { aux = false, level = 1, onend } = {}) {
     if (!S.on || document.hidden || navigator.userActivation?.hasBeenActive === false) return; // 還沒按過任何東西時瀏覽器不讓出聲
     const { layers, gain, tune } = soundOf(name);
-    play(name, layers, { ...tune, gain: gain * level, aux, song: /\.(song|hum)$/.test(name), onend });
+    play(name, layers, { ...tune, gain: gain * level, aux, song: /\.(song|hum|calm)$/.test(name), onend });
     return true;
   },
   sys(key) {
@@ -48,7 +48,7 @@ export const sound = {
 /** 讓舞台上的角色出聲 */
 export function attachPet(stage) {
   let show = null, hops = null, state = stage.petState, mood = null, moodAt = -1e9;
-  // 互動時哼一句自己的歌：點牠輪到、摸久一點、穿上整套新造型。安撫、建立基準、呼吸時不唱
+  // 互動時哼一句自己的歌：點牠輪到、摸久一點、穿上整套新造型。安撫、呼吸時不唱；建立基準時唱另一段（calm）
   // 摸久一點哼的歌隔 30 秒才會再哼；換套裝每次都唱
   let humAt = -1e9, humNo = 0, dressAt = 0;   // dressAt：換好套裝、等著開唱的時間，0 表示沒有
   const hush = () => { if (sound.singing === 'hum') { sound.singing = false; stop('song'); } };
@@ -63,14 +63,28 @@ export function attachPet(stage) {
     stage.startShow({ ...s.dance, twist: why === 'dressed' ? 0.8 : s.dance.twist, hum: true, beatAt: (t) => beatAt(s, t), seconds: part.seconds + 0.3, mouth: (t) => part.notes.some((n) => n.sung && t >= n.t && t < n.t + n.d * 0.8) });
   };
   stage.on('hum', hum);
+  // 建立基準的十秒：輕輕唱、小幅搖擺，讓人放鬆。螢幕自己會唱的時候，網頁只跳舞
+  let calmTimer = 0;
+  stage.on('calm', (on) => {
+    clearTimeout(calmTimer);
+    if (!on) { if (stage.show?.calm) stage.stopShow(); return; }
+    calmTimer = setTimeout(() => {             // 等「開始記錄」的音效響完
+      if (stage.petState === 'comfort' || !stage.quiet) return;
+      const id = stage.def.id, d = SONGS[id].dance, part = calmOf(id), sung = part.notes.filter((n) => n.sung);
+      stage.stopShow();
+      const no = ++humNo;
+      if (!sound.screenPlays() && sound.play(`${id}.calm`, { onend: () => { if (no === humNo && sound.singing === 'hum') sound.singing = false; } })) sound.singing = 'hum';
+      stage.startShow({ every: d.every, sway: d.sway * 0.8, hop: d.hop * 0.35, twist: d.twist * 0.6, hum: true, calm: true, beatAt: part.beatAt, seconds: part.seconds + 1.5, mouth: (t) => sung.some((n) => t >= n.t && t < n.t + n.d * 0.8) });
+    }, 500);
+  });
   // 換上套裝：停掉正在哼的，等換裝的音效響完再唱；連續換的時候只唱最後一套。「才藝表演」唱到一半就讓牠唱完
   const stopHum = () => { if (stage.show?.hum) stage.stopShow(); hush(); };
-  stage.on('dressed', () => { if (stage.show && !stage.show.hum) return; stopHum(); dressAt = performance.now() + 700; });
+  stage.on('dressed', () => { if (stage.show && (!stage.show.hum || stage.show.calm)) return; stopHum(); dressAt = performance.now() + 700; });
   const singDressed = () => {
     if (!dressAt || performance.now() < dressAt) return;
     if (stage.pet.act >= 0 || stage.moves?.kind === 'act' || stage.drag) return; // 招牌動作演完、手放開再唱
     dressAt = 0;
-    if (stage.show && !stage.show.hum) return;
+    if (stage.show && (!stage.show.hum || stage.show.calm)) return;
     stopHum();
     hum('dressed');
   };

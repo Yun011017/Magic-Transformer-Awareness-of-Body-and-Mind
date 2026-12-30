@@ -61,6 +61,7 @@
 | 開機、連上和斷線、換角色、收到設定、進入省電 | 系統音效 |
 | 放上手指、開始和完成基準、邀請深呼吸、吸氣和吐氣、心率偏快、伸展 | 系統音效，九隻都一樣 |
 | 點牠輪到、摸超過 2.6 秒、同步完轉身、做完練習選「舒服一些」 | 哼自己那首歌的第一句（2.4～4.8 秒），邊哼邊跟著節拍晃。歌的資料和才藝表演共用，長度是 `songs.js` 的 `hum`；呼吸、建立基準、安靜陪伴時不哼 |
+| 建立基準的十秒 | 輕輕唱自己那首歌的一段（約 9 秒，多半放慢）、小幅搖擺；拿下手指、點牠或記錄完就停，螢幕中途才連上時不唱。聲音關著時只搖擺（`songs.js` 的 `calm`） |
 | 才藝表演 | 角色用自己的聲音唱一小段古典名曲，唱完叫一聲謝幕 |
 | 沒人理時自己動的小動作、原地聆聽 | 不出聲 |
 
@@ -132,7 +133,7 @@ Arduino 的 Serial Monitor 開著時序列埠會被占用，要先關掉。用 U
 | --- | --- |
 | 網頁 → 感測器板 | `{"cmd":"settings","v":1,"rev":N,"palette":"ocean",...}`（`rev` 是送出當下的秒數） |
 | 感測器板 → 網頁 | `{"evt":"settingsSaved","rev":N,"screenOnline":true}` |
-| 螢幕 → 感測器板（連上時） | `{"cmd":"hello","device":"amoled","fw":"2.8","settingsRev":M,"eco":0,"snd":1}`（`snd` 1 = 找得到音訊晶片），板子存的比 `M` 新就補送設定 |
+| 螢幕 → 感測器板（連上時） | `{"cmd":"hello","device":"amoled","fw":"2.9","settingsRev":M,"eco":0,"snd":1}`（`snd` 1 = 找得到音訊晶片），板子存的比 `M` 新就補送設定 |
 | 螢幕 → 感測器板（套用後） | `{"cmd":"settingsAck","rev":N}` |
 | 感測器板 → 所有網頁 | `{"evt":"screen","online":true,"settingsRev":N,"boardRev":N}` |
 | 網頁 → 螢幕（帶放鬆練習，2.4 版起） | `{"cmd":"health","care":"shoulder"}`：馬上開始這個練習。`care` 可以是 `breath`（可加 `"rounds":3`）、`senses`、`shoulder`、`hands`、`feet`、`stretch`、`walk`、`water`、`talk`、`quiet`、`hug`、`joy`、`rest`，或 `pause`、`resume`、`stop`。借用 `health` 是因為感測器板已經會轉送它 |

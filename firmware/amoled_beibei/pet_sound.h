@@ -53,12 +53,12 @@ struct SongVoice {
   uint32_t pos = 0, step = 0, hold = 0, fade = 0;   // pos 是兩個取樣之間的位置（4096 = 一格）
   int32_t a = 0, b = 0, gain = 0;
   bool on = false;
-  void start(const SongNote &n) {
+  void start(const SongNote &n, uint32_t slow) {
     const SongClip &c = SONG_CLIPS[n.clip];
     *this = SongVoice();
     src.src = SOUND_DATA + c.at; src.n = c.n; src.gain = 256; src.fade = 4096;
     step = n.rate; gain = n.gain; on = true;
-    hold = n.len * (SOUND_RATE / 1000);
+    hold = (n.len * slow >> 12) * (SOUND_RATE / 1000);
     fade = SONG_RELEASE_MS * (SOUND_RATE / 1000);
     a = src.next(); b = src.next();
   }
@@ -82,6 +82,7 @@ void soundTask(void *) {
   const PetSong *song = nullptr;
   uint32_t songEnd = 0;                         // 唱到第幾個音為止
   uint32_t songAt = 0, songNote = 0;            // 唱到第幾個取樣、第幾個音
+  uint32_t slow = 4096;                         // 放慢幾倍（4096 = 原速）
   int32_t songGain = 0;
   static int16_t out[256 * 2];
   bool on = false;
@@ -92,7 +93,7 @@ void soundTask(void *) {
       if (c.ch == 2 || c.clip < 0) {
         for (auto &x : sv) if (x.on) x.leave();
         song = nullptr;
-        if (c.ch == 2 && c.clip >= 0) { song = &PET_SONGS[c.clip % HUM]; songEnd = c.clip >= HUM ? song->humN : song->n; songAt = songNote = 0; songGain = c.gain; }
+        if (c.ch == 2 && c.clip >= 0) { song = &PET_SONGS[c.clip % HUM]; songEnd = c.clip >= CALM ? song->calmN : c.clip >= HUM ? song->humN : song->n; slow = c.clip >= CALM ? 4096u * song->bpm / song->calmBpm : 4096; songAt = songNote = 0; songGain = c.gain; }
       }
       if (c.ch != 2) for (auto &x : v) if (x.src && (c.clip < 0 || x.ch == c.ch)) x.leaving = true;
       if (c.clip >= 0 && c.ch != 2) {
@@ -126,11 +127,11 @@ void soundTask(void *) {
         any = true;
         while (songNote < songEnd) {
           const SongNote &n = SONG_NOTES[song->first + songNote];
-          if (n.ms * (SOUND_RATE / 1000u) > songAt) break;
+          if ((n.ms * slow >> 12) * (SOUND_RATE / 1000u) > songAt) break;
           SongVoice *to = nullptr;
           for (auto &x : sv) if (!x.on) { to = &x; break; }
           if (!to) { to = sv; for (auto &x : sv) if (x.hold < to->hold) to = &x; }   // 都在響：換掉最快要結束的
-          to->start(n);
+          to->start(n, slow);
           songNote++;
         }
         songAt++;
@@ -242,7 +243,7 @@ void showStart(uint32_t now) {
   if (breathing || careActive() || sig.collecting) { tapMsg = "先放鬆，等一下再表演"; tapMsgUntil = now + 2500; return; }
   humStop();
   gig.on = true;
-  gig.hum = false;
+  gig.hum = gig.calm = false;
   gig.at = now;
   gig.pet = soundPet();
   gig.note = canSing() ? song().say : "聲音關著，先跳舞給你看";
@@ -256,7 +257,7 @@ void showStart(uint32_t now) {
 }
 void showStop(uint32_t now, bool done) {        // done：演完了，叫一聲謝幕
   if (!gig.on) return;
-  gig.on = false;
+  gig.on = gig.calm = false;
   idleAt = now + 12000;
   if (gig.hum && done) return;                  // 只哼一句：不用謝幕
   humUntil = 0;
@@ -265,12 +266,13 @@ void showStop(uint32_t now, bool done) {        // done：演完了，叫一聲�
   Serial.println("# sound: stop");
 }
 // 互動時哼一句自己的歌。dance：跟著節拍小小跳一下；不跳舞時角色照樣做原本的動作（被摸、轉身）
-bool humBlocked() { return breathing || careRunning() || careQuiet() || sig.collecting; }
+bool humBlocked() { return breathing || careRunning() || careQuiet() || (sig.collecting && !gig.calm); }
 void humSing(uint32_t now, bool dance) {
   if (gig.on || humBlocked() || !(dance || canSing())) return;
   gig.at = humAt = now;
   gig.pet = soundPet();
   gig.hum = true;
+  gig.calm = false;
   if (dance) { gig.on = true; tapMsg = nullptr; happyUntil = poutUntil = 0; stopMove(); }
   if (!canSing()) return;
   humUntil = now + song().humMs;
@@ -278,28 +280,57 @@ void humSing(uint32_t now, bool dance) {
   soundSend(gig.pet + HUM, 2, (uint16_t)(v * sqrtf(v) * 205 * SOUND_BOOST));
   Serial.printf("# sound: %.*s.hum\n", (int)(strchr(song().name, '.') - song().name), song().name);
 }
+// 建立基準的十秒：輕輕唱、小幅搖擺，讓人放鬆。聲音關著或省電時只搖擺
+void calmSing(uint32_t now) {
+  gig.on = gig.hum = gig.calm = true;
+  gig.at = humAt = now;
+  gig.pet = soundPet();
+  tapMsg = nullptr;
+  happyUntil = poutUntil = 0;
+  stopMove();
+  if (!canSing()) return;
+  humUntil = now + song().calmMs;
+  float v = S.vol / 100.0f;
+  soundSend(gig.pet + CALM, 2, (uint16_t)(v * sqrtf(v) * 166 * SOUND_BOOST));
+  Serial.printf("# sound: %.*s.calm\n", (int)(strchr(song().name, '.') - song().name), song().name);
+}
+// 開始記錄後半秒（等音效響完）唱起來；拿下手指、重來、記錄完就停
+void calmWatch(uint32_t now) {
+  static bool was = false;
+  static uint32_t at = 0;
+  if (sig.collecting != was) {
+    was = sig.collecting;
+    if (gig.on) showStop(now, gig.calm && now - gig.at >= song().calmMs);
+    at = was && !(sig.board && sig.progress > 20) ? now + 500 : 0;   // 螢幕中途才連上就不唱了
+  }
+  if (!at || now < at) return;
+  at = 0;
+  if (!breathing && !careActive() && !careQuiet()) { humStop(); calmSing(now); }
+}
 float showHumMs() { return song().humMs; }
-uint32_t gigMs() { return gig.hum ? song().humMs + 300u : song().ms + 700u; }
+uint32_t gigMs() { return gig.calm ? song().calmMs + 1500u : gig.hum ? song().humMs + 300u : song().ms + 700u; }
 
 void updateShow(uint32_t now) {
+  calmWatch(now);
   if (humUntil && now >= humUntil) humUntil = 0;
   if (humUntil && (humBlocked() || !canSing())) humStop();
   if (!gig.on) return;
   wake(now);
-  if (breathing || careActive() || sig.collecting) showStop(now, false);
+  if (breathing || careActive() || (sig.collecting && !gig.calm)) showStop(now, false);
   else if (now - gig.at >= gigMs()) showStop(now, true);
 }
 const char *showLine(uint32_t now) { return !gig.hum && now - gig.at < 2600 ? gig.note : song().title; }
 // 現在是第幾拍
 float showBeat(uint32_t now) {
   const PetSong &s = song();
+  if (gig.calm) return (now - gig.at) * s.calmBpm / 60000.0f;
   float b = (now - gig.at) * s.bpm / 60000.0f;
   return b < s.rushAt ? b : s.rushAt + (b - s.rushAt) * s.rush / s.bpm;
 }
 float showLeft(uint32_t now) { return ((int32_t)(gig.at + gigMs() - now)) / 1000.0f; }
-float showPace() { return song().rush / 60.0f; }   // 結尾時每秒幾拍
-float showSway() { return song().sway / 100.0f; }
-float showHop() { return song().hop / 100.0f; }
+float showPace() { return (gig.calm ? song().calmBpm : song().rush) / 60.0f; }   // 結尾時每秒幾拍
+float showSway() { return song().sway * (gig.calm ? 0.8f : 1) / 100.0f; }
+float showHop() { return song().hop * (gig.calm ? 0.35f : 1) / 100.0f; }
 float showTurn(uint32_t now) { return showBeat(now) / song().every; }   // 左右搖了幾個來回
 
 void soundBeat() {
