@@ -133,7 +133,7 @@ Arduino 的 Serial Monitor 開著時序列埠會被占用，要先關掉。用 U
 | --- | --- |
 | 網頁 → 感測器板 | `{"cmd":"settings","v":1,"rev":N,"palette":"ocean",...}`（`rev` 是送出當下的秒數） |
 | 感測器板 → 網頁 | `{"evt":"settingsSaved","rev":N,"screenOnline":true}` |
-| 螢幕 → 感測器板（連上時） | `{"cmd":"hello","device":"amoled","fw":"2.8","settingsRev":M,"eco":0,"snd":1}`（`snd` 1 = 找得到音訊晶片），板子存的比 `M` 新就補送設定 |
+| 螢幕 → 感測器板（連上時） | `{"cmd":"hello","device":"amoled","fw":"2.9","settingsRev":M,"eco":0,"snd":1}`（`snd` 1 = 找得到音訊晶片），板子存的比 `M` 新就補送設定 |
 | 螢幕 → 感測器板（套用後） | `{"cmd":"settingsAck","rev":N}` |
 | 感測器板 → 所有網頁 | `{"evt":"screen","online":true,"settingsRev":N,"boardRev":N}` |
 | 網頁 → 螢幕（帶放鬆練習，2.4 版起） | `{"cmd":"health","care":"shoulder"}`：馬上開始這個練習。`care` 可以是 `breath`（可加 `"rounds":3`）、`senses`、`shoulder`、`hands`、`feet`、`stretch`、`walk`、`water`、`talk`、`quiet`、`hug`、`joy`、`rest`，或 `pause`、`resume`、`stop`。借用 `health` 是因為感測器板已經會轉送它 |
@@ -150,7 +150,7 @@ Arduino 的 Serial Monitor 開著時序列埠會被占用，要先關掉。用 U
 
 | 場景 | 表情動作 |
 | --- | --- |
-| 等待手指 | 打瞌睡，飄出 z |
+| 等手指放上（搜尋心跳中…） | 打瞌睡，飄出 z |
 | 剛連結 | 睜大眼睛跳起來 |
 | 有變化 | 湊近、睜大眼睛，左右歪頭 |
 | 平穩、建立基準 | 正面看著你、會眨眼，位置不晃 |

@@ -44,7 +44,7 @@
 #include "pet_lines.h"
 #include "care_rules.h"
 
-#define FW_VERSION "2.8"
+#define FW_VERSION "2.9"
 
 #define SCR 466
 #define CX  (SCR / 2)
@@ -1116,7 +1116,7 @@ void drawHud(uint32_t now, const Scene &s, RGB col) {
     }
   }
   // 狀態
-  const char *st = !s.live ? "等待手指" : sig.collecting ? "建立基準中" : !sig.hasBaseline ? (sig.board ? "等待穩定" : "已連結") : LEVEL_TEXT[level()];
+  const char *st = !s.live ? "搜尋心跳中…" : sig.collecting ? "建立基準中" : !sig.hasBaseline ? (sig.board ? "等待穩定" : "已連結") : LEVEL_TEXT[level()];
   if (sig.settle > 0) return;              // 感測器還在暖機：不顯示狀態，專心歡迎（倒數在手機網頁上看）
   int sw = textWidth(BB_FONT_S, st) + 24, dw = mode == DEMO ? textWidth(BB_FONT_S, "模擬") + 12 : 0;
   int sx = CX - (sw + dw) / 2;
