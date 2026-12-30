@@ -21,6 +21,7 @@
 - [魔法變身器主頁](https://yun011017.github.io/Magic-Transformer-Awareness-of-Body-and-Mind/)：3D 夥伴、即時波形與四階段體驗，上方可以切換「夥伴／健康紀錄／螢幕設定」
 - [健康紀錄](https://yun011017.github.io/Magic-Transformer-Awareness-of-Body-and-Mind/#health)：每天、每週、每月的心率、訊號狀態、配戴時間和深呼吸（沒有紀錄時可以看[示範資料](https://yun011017.github.io/Magic-Transformer-Awareness-of-Body-and-Mind/#health-demo)）
 - [角色試做頁](https://yun011017.github.io/Magic-Transformer-Awareness-of-Body-and-Mind/pets.html)：九款角色，可以換裝、換背景（[詳細說明](docs/pets.md)）
+- [唱跳展示](https://yun011017.github.io/Magic-Transformer-Awareness-of-Body-and-Mind/demo.html)：九款角色在夜晚的舞台上唱原創歌〈噗通噗通〉、跟著節拍跳舞，也能選一隻獨唱，適合展示時全螢幕循環播放（[詳細說明](docs/demo.md)）
 - [圓形螢幕動作預覽](https://yun011017.github.io/Magic-Transformer-Awareness-of-Body-and-Mind/screen.html)：不用接螢幕，就能看九款角色在圓形螢幕上的動作、觸碰反應和各種場景
 - [3D 列印輸出平台](https://yun011017.github.io/Magic-Transformer-Awareness-of-Body-and-Mind/print.html)：把搭配好的角色匯出成 3MF、STL、STEP（[使用教學](https://yun011017.github.io/Magic-Transformer-Awareness-of-Body-and-Mind/print-guide.html)・[詳細說明](docs/print.md)）
 
