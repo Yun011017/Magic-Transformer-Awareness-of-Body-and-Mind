@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>魔法變身器｜唱跳展示</title>
+  <link rel="icon" href="favicon.svg" type="image/svg+xml" />
+  <link rel="stylesheet" href="demo.css?v=1" />
+  <!-- 改過的模組加版本號，重新整理時瀏覽器才不會拿到暫存的舊檔 -->
+  <script type="importmap">
+    { "imports": { "three": "./vendor/three.module.min.js", "three/addons/": "./vendor/addons/",
+        "./js/backgrounds.js": "./js/backgrounds.js?v=2",
+        "./js/pets/core.js": "./js/pets/core.js?v=8",
+        "./js/pets/accessories.js": "./js/pets/accessories.js?v=11",
+        "./js/pets/festival.js": "./js/pets/festival.js?v=2",
+        "./js/pets/holiday.js": "./js/pets/holiday.js?v=1",
+        "./js/pets/fantasy.js": "./js/pets/fantasy.js?v=5",
+        "./js/pets/layers.js": "./js/pets/layers.js?v=2",
+        "./js/pets/fit.js": "./js/pets/fit.js?v=7",
+        "./js/pets/refit.js": "./js/pets/refit.js?v=3",
+        "./js/pets/species/axolotl.js": "./js/pets/species/axolotl.js?v=3",
+        "./js/pets/species/dragon.js": "./js/pets/species/dragon.js?v=3",
+        "./js/pets/species/jelly.js": "./js/pets/species/jelly.js?v=4",
+        "./js/pets/species/moth.js": "./js/pets/species/moth.js?v=2",
+        "./js/pets/species/rabbit.js": "./js/pets/species/rabbit.js?v=2",
+        "./js/pets/species/shell.js": "./js/pets/species/shell.js?v=2",
+        "./js/pets/species/snail.js": "./js/pets/species/snail.js?v=3",
+        "./js/pets/species/sprout.js": "./js/pets/species/sprout.js?v=2",
+        "./js/pets/favorites.js": "./js/pets/favorites.js?v=3",
+        "./js/pets/stage.js": "./js/pets/stage.js?v=12",
+        "./js/pets/meshio.js": "./js/pets/meshio.js?v=2",
+        "./js/pets/stp.js": "./js/pets/stp.js?v=2",
+        "./js/pets/species/ray.js": "./js/pets/species/ray.js?v=7",
+        "./js/pets/species/ray_shape.js": "./js/pets/species/ray_shape.js?v=2" } }
+  </script>
+</head>
+<body>
+  <main class="app" id="app" data-mode="open">
+    <div class="stage" id="stage"></div>
+
+    <nav class="pages" aria-label="頁面"><a href="index.html">魔法變身器主頁</a><a href="pets.html">角色頁</a></nav>
+
+    <section class="open" aria-label="開場">
+      <h1>魔法生物唱跳展示</h1>
+      <p><span id="song"></span><span id="who"></span></p>
+      <button type="button" class="start" id="startBtn">▶ 開始表演</button>
+      <div class="meter" aria-hidden="true"><i id="meter"></i></div>
+      <small>有聲音，記得打開喇叭。表演中點角色，牠會跳起來回應你。</small>
+    </section>
+
+    <div class="words" aria-live="off"><b id="singer"></b><p id="lyric"></p></div>
+
+    <div class="bar" aria-label="播放控制">
+      <div class="time" aria-hidden="true"><i id="bar"></i></div>
+      <div class="cast" id="cast" role="group" aria-label="誰上台"></div>
+      <div class="tools">
+        <button type="button" id="playBtn">▶ 播放</button>
+        <button type="button" id="againBtn">⏮ 從頭</button>
+        <button type="button" id="loopBtn"></button>
+        <label>服裝 <select id="dress"><option value="show">表演服</option><option value="mine">主頁的搭配</option><option value="none">不穿</option></select></label>
+        <label>音量 <input type="range" id="vol" min="0" max="100" step="5" /></label>
+        <button type="button" id="fullBtn">⛶ 全螢幕</button>
+      </div>
+    </div>
+  </main>
+  <script type="module" src="js/show/main.js?v=1"></script>
+</body>
+</html>
